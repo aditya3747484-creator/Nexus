@@ -33,6 +33,7 @@ import { loadDisguiseSettings } from './utils/disguise.js';
 import { NEXUS_LAYOUTS, normalizeLayout } from './utils/layouts.js';
 import { subscribeToWebPush } from './utils/pushClient.js';
 import { getSocket } from './utils/socket.js';
+import { startServerHealthMonitor } from './utils/serverHealth.js';
 import { loadE2eeState, encryptText, decryptText, isEncryptedPayload } from './utils/e2ee.js';
 import {
   NEXUS_THEMES,
@@ -161,6 +162,7 @@ export default function App() {
   const [nextubeWatchTogether, setNextubeWatchTogether] = useState(false);
   const [nextubeRemoteSync, setNextubeRemoteSync] = useState(null);
   const isMusicSyncLeaderRef = useRef(false);
+  const remoteSyncSuppressUntilRef = useRef(0);
   const activeNextubeVideoRef = useRef(null);
   const [nextubePipPos, setNextubePipPos] = useState({ x: 16, y: 80 });
   const nextubePipDragRef = useRef({ active: false, startX: 0, startY: 0, origX: 16, origY: 80 });
@@ -617,6 +619,7 @@ export default function App() {
     const onMusicSync = (state) => {
       if (isStealthRef.current || !listenTogetherRef.current || !state?.track || (state.senderSocketId && state.senderSocketId === socket.id)) return;
       isMusicSyncLeaderRef.current = false;
+      remoteSyncSuppressUntilRef.current = Date.now() + 2500;
       const elapsed = state.isPlaying ? Math.max(0, (Date.now() - (state.updatedAt || Date.now())) / 1000) : 0;
       const targetPos = (Number(state.positionSec) || 0) + elapsed;
       const cur = currentTrackRef.current;
@@ -630,26 +633,31 @@ export default function App() {
         const yt = ytPlayerRef.current;
         if (yt) {
           const curPos = yt.getCurrentTime?.() || 0;
-          if (Math.abs(curPos - targetPos) > 1.8) yt.seekTo?.(targetPos, true);
+          if (Math.abs(curPos - targetPos) > 3.5) yt.seekTo?.(targetPos, true);
+          const ytState = yt.getPlayerState?.();
           if (state.isPlaying) {
-            yt.playVideo?.();
+            if (ytState !== 1) yt.playVideo?.();
             setIsPlaying(true);
           } else {
-            yt.pauseVideo?.();
+            if (ytState === 1 || ytState === 3) yt.pauseVideo?.();
             setIsPlaying(false);
           }
         }
       } else if (audioRef.current) {
         const el = audioRef.current;
-        if (Math.abs((el.currentTime || 0) - targetPos) > 1.8) el.currentTime = targetPos;
+        if (Math.abs((el.currentTime || 0) - targetPos) > 3.5) el.currentTime = targetPos;
         if (state.isPlaying) {
-          el.play().then(() => {
+          if (el.paused) {
+            el.play().then(() => {
             setIsPlaying(true);
             setNeedsSyncTap(false);
-          }).catch(() => {
-            setIsPlaying(false);
-            setNeedsSyncTap(true);
-          });
+            }).catch(() => {
+              setIsPlaying(false);
+              setNeedsSyncTap(true);
+            });
+          } else {
+            setIsPlaying(true);
+          }
         } else {
           el.pause();
           setIsPlaying(false);
@@ -833,6 +841,7 @@ export default function App() {
 
   const emitMusicSync = useCallback((trackObj, playing, posSec, force = false) => {
     if (!force && (!listenTogetherRef.current || isStealthRef.current)) return;
+    if (!force && Date.now() < remoteSyncSuppressUntilRef.current) return;
     try {
       const sock = getSocket();
       sock?.emit('music:sync', {
