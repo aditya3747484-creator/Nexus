@@ -889,6 +889,55 @@ export default function SettingsPrivacyView({
                   {serverSaveMsg && <div className="text-xs text-emerald-400">{serverSaveMsg}</div>}
                 </div>
 
+
+                {/* Learned Recommendation Profile */}
+                {(syncSummary?.topTopics?.length > 0 || syncSummary?.topArtists?.length > 0 || syncSummary?.topChannels?.length > 0) && (
+                  <div className="rounded-3xl border nx-card p-5 sm:p-6 space-y-3">
+                    <h2 className="text-base font-bold">Learned Recommendation Profile</h2>
+                    <p className="text-xs nx-text-muted">
+                      Top interests learned across your synchronized devices (shared between Fedora and Android).
+                    </p>
+                    <div className="space-y-2.5">
+                      {syncSummary?.topTopics?.length > 0 && (
+                        <div>
+                          <div className="text-[11px] font-semibold nx-text-muted mb-1">Top Topics</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {syncSummary.topTopics.map((t) => (
+                              <span key={t.name} className="px-2.5 py-1 rounded-full text-xs font-medium nx-subtle border border-[var(--nx-border)]">
+                                {t.name} ({t.score})
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {syncSummary?.topArtists?.length > 0 && (
+                        <div>
+                          <div className="text-[11px] font-semibold nx-text-muted mb-1">Top Artists (NexTune)</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {syncSummary.topArtists.map((a) => (
+                              <span key={a.name} className="px-2.5 py-1 rounded-full text-xs font-medium nx-subtle border border-[var(--nx-border)]">
+                                {a.name} ({a.score})
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {syncSummary?.topChannels?.length > 0 && (
+                        <div>
+                          <div className="text-[11px] font-semibold nx-text-muted mb-1">Top Channels (Nextube)</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {syncSummary.topChannels.map((c) => (
+                              <span key={c.name} className="px-2.5 py-1 rounded-full text-xs font-medium nx-subtle border border-[var(--nx-border)]">
+                                {c.name} ({c.score})
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* Registered Devices */}
                 <div className="rounded-3xl border nx-card p-5 sm:p-6 space-y-3">
                   <div className="flex items-center gap-2">

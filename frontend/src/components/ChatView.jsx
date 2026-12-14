@@ -34,7 +34,8 @@ import {
   Clock,
   Star,
   Copy,
-  ArrowLeft
+  ArrowLeft,
+  Disc3
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import EmojiPicker from './EmojiPicker.jsx';

@@ -180,6 +180,23 @@ export function startSyncEngine(userId) {
   const onVisible = () => {
     if (document.visibilityState === 'visible') runSyncCycle(userId).catch(() => {});
   };
+
+  let capAppHandle = null;
+  let capNetHandle = null;
+  if (isNativeApp()) {
+    const capPlugins = typeof window !== 'undefined' ? window.Capacitor?.Plugins : null;
+    if (capPlugins?.App?.addListener) {
+      capPlugins.App.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) runSyncCycle(userId).catch(() => {});
+      }).then((h) => { capAppHandle = h; }).catch(() => {});
+    }
+    if (capPlugins?.Network?.addListener) {
+      capPlugins.Network.addListener('networkStatusChange', (status) => {
+        if (status?.connected) runSyncCycle(userId).catch(() => {});
+      }).then((h) => { capNetHandle = h; }).catch(() => {});
+    }
+  }
+
   window.addEventListener('online', onOnline);
   document.addEventListener('visibilitychange', onVisible);
 
@@ -190,16 +207,25 @@ export function startSyncEngine(userId) {
     }
     window.removeEventListener('online', onOnline);
     document.removeEventListener('visibilitychange', onVisible);
+    capAppHandle?.remove?.();
+    capNetHandle?.remove?.();
   };
 }
 
 
 export async function getSyncStatusSummary(userId = getActiveUserId()) {
   if (!userId) return null;
-  const [meta, pending] = await Promise.all([
+  const [meta, pending, model] = await Promise.all([
     getSyncMeta(userId).catch(() => ({})),
-    getPendingActivityEvents(userId, 500).catch(() => [])
+    getPendingActivityEvents(userId, 500).catch(() => []),
+    getLocalModel(userId).catch(() => null)
   ]);
+  const topEntries = (mapObj) =>
+    Object.entries(mapObj || {})
+      .filter(([, score]) => Number(score) > 0)
+      .sort((a, b) => Number(b[1]) - Number(a[1]))
+      .slice(0, 4)
+      .map(([name, score]) => ({ name, score: Math.round(Number(score) * 10) / 10 }));
   return {
     deviceId: getOrCreateDeviceId(),
     isNative: isNativeApp(),
@@ -208,6 +234,9 @@ export async function getSyncStatusSummary(userId = getActiveUserId()) {
     localUpdated: Boolean(meta?.localUpdated),
     syncState: meta?.syncState || 'current',
     lastSyncAt: meta?.lastSyncAt || null,
-    pendingCount: Array.isArray(pending) ? pending.length : 0
+    pendingCount: Array.isArray(pending) ? pending.length : 0,
+    topTopics: topEntries(model?.profile?.topics),
+    topArtists: topEntries(model?.profile?.artists),
+    topChannels: topEntries(model?.profile?.channels)
   };
 }
