@@ -28,6 +28,8 @@ services:
       dockerfile: Containerfile
     container_name: nexus-backend
     restart: unless-stopped
+    extra_hosts:
+      - "host.containers.internal:host-gateway"
     user: "0:0"
     depends_on:
       postgres:

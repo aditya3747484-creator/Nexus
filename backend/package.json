@@ -1,6 +1,6 @@
 {
   "name": "nexus-chat-backend",
-  "version": "0.2.0",
+  "version": "5.0.0",
   "description": "Nexus Chat private messaging backend",
   "type": "module",
   "main": "src/index.js",

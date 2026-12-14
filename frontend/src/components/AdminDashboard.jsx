@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Shield,
   UserPlus,
@@ -32,9 +32,17 @@ import {
   Megaphone,
   Pin,
   Cloud,
-  Lock
+  Lock,
+  Eye,
+  EyeOff,
+  MessageSquare,
+  StickyNote,
+  BookmarkPlus,
+  BookmarkCheck
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
+import { getSocket } from '../utils/socket.js';
+import { APP_VERSION } from '../utils/appVersion.js';
 
 function DeviceIcon({ type = '' }) {
   const lower = type.toLowerCase();
@@ -105,18 +113,34 @@ export default function AdminDashboard() {
   const [ncConfig, setNcConfig] = useState({ serverUrl: 'http://host.containers.internal:8080', username: '', appPassword: '', baseFolder: '/' });
   const [ncConfigured, setNcConfigured] = useState(false);
   const [savingNcConfig, setSavingNcConfig] = useState(false);
+  const [testingNcConfig, setTestingNcConfig] = useState(false);
+  const [showNcPassword, setShowNcPassword] = useState(false);
+  const ncConfigInitializedRef = useRef(false);
+  const [chatThreads, setChatThreads] = useState([]);
+  const [selectedThreadUserId, setSelectedThreadUserId] = useState('');
+  const [threadMessages, setThreadMessages] = useState([]);
+  const [loadingThreadMsgs, setLoadingThreadMsgs] = useState(false);
+  const [adminChatInput, setAdminChatInput] = useState('');
+  const [adminChatEnquiryMode, setAdminChatEnquiryMode] = useState(false);
+  const [adminChatCategory, setAdminChatCategory] = useState('feature');
+  const [sendingAdminChat, setSendingAdminChat] = useState(false);
+  const [adminNotes, setAdminNotes] = useState([]);
+  const [newNoteForm, setNewNoteForm] = useState({ title: '', category: 'general', content: '' });
+  const [savingNote, setSavingNote] = useState(false);
 
   const loadAll = useCallback(async (filter = loginFilter) => {
     setRefreshing(true);
     try {
-      const [uRes, sRes, sessRes, loginRes, dbRes, annRes, ncRes] = await Promise.all([
+      const [uRes, sRes, sessRes, loginRes, dbRes, annRes, ncRes, chatThreadsRes, notesRes] = await Promise.all([
         apiFetch('/api/admin/users'),
         apiFetch('/api/admin/system'),
         apiFetch('/api/admin/sessions'),
         apiFetch(`/api/admin/login-events?status=${encodeURIComponent(filter)}&limit=100`),
         apiFetch('/api/admin/database'),
         apiFetch('/api/admin/announcements').catch(() => ({ announcements: [] })),
-        apiFetch('/api/admin/nextcloud/config').catch(() => null)
+        apiFetch('/api/admin/nextcloud/config').catch(() => null),
+        apiFetch('/api/admin-chat/threads').catch(() => ({ threads: [] })),
+        apiFetch('/api/admin-chat/notes').catch(() => ({ notes: [] }))
       ]);
       setUsers(uRes.users || []);
       setSystem(sRes);
@@ -130,14 +154,21 @@ export default function AdminDashboard() {
       });
       setDbData(dbRes);
       setAnnouncements(annRes.announcements || []);
+      const loadedThreads = chatThreadsRes?.threads || [];
+      setChatThreads(loadedThreads);
+      setSelectedThreadUserId((prev) => prev || loadedThreads[0]?.id || '');
+      setAdminNotes(notesRes?.notes || []);
       if (ncRes) {
         setNcConfigured(Boolean(ncRes.configured));
-        setNcConfig((prev) => ({
-          serverUrl: ncRes.serverUrl || prev.serverUrl,
-          username: ncRes.username || '',
-          appPassword: '',
-          baseFolder: ncRes.baseFolder || '/'
-        }));
+        if (!ncConfigInitializedRef.current) {
+          ncConfigInitializedRef.current = true;
+          setNcConfig((prev) => ({
+            serverUrl: ncRes.serverUrl || prev.serverUrl,
+            username: ncRes.username || '',
+            appPassword: '',
+            baseFolder: ncRes.baseFolder || '/'
+          }));
+        }
       }
     } catch (err) {
       setFeedback({ type: 'error', text: err.message });
@@ -400,11 +431,56 @@ export default function AdminDashboard() {
       (dbData.cleanable.old_login_events || 0)
     : 0;
 
+  useEffect(() => {
+    if (!selectedThreadUserId) {
+      setThreadMessages([]);
+      return;
+    }
+    let active = true;
+    setLoadingThreadMsgs(true);
+    apiFetch(`/api/admin-chat/threads/${selectedThreadUserId}/messages`)
+      .then((res) => {
+        if (active) setThreadMessages(res.messages || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingThreadMsgs(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedThreadUserId]);
+
+  useEffect(() => {
+    const socket = getSocket();
+    const onAdminChatMsg = (msg) => {
+      if (msg.userId === selectedThreadUserId) {
+        setThreadMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      }
+      apiFetch('/api/admin-chat/threads')
+        .then((res) => setChatThreads(res.threads || []))
+        .catch(() => {});
+    };
+    const onNotesUpdated = () => {
+      apiFetch('/api/admin-chat/notes')
+        .then((res) => setAdminNotes(res.notes || []))
+        .catch(() => {});
+    };
+    socket.on('admin_chat:message', onAdminChatMsg);
+    socket.on('admin_notes:updated', onNotesUpdated);
+    return () => {
+      socket.off('admin_chat:message', onAdminChatMsg);
+      socket.off('admin_notes:updated', onNotesUpdated);
+    };
+  }, [selectedThreadUserId]);
+
   const tabs = [
     { id: 'overview', label: 'Overview', icon: Activity },
     { id: 'sessions', label: `Sessions & Logins (${activeSessions.length})`, icon: MonitorSmartphone },
     { id: 'accounts', label: `Accounts (${users.length})`, icon: Users },
     { id: 'announcements', label: `Announcements (${announcements.length})`, icon: Megaphone },
+    { id: 'admin-chat', label: 'Admin Chat', icon: MessageSquare },
+    { id: 'notes', label: `Notes (${adminNotes.length})`, icon: StickyNote },
     { id: 'database', label: 'Database & Cleanup', icon: Database }
   ];
 
@@ -425,7 +501,7 @@ export default function AdminDashboard() {
             <Shield className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-base sm:text-lg font-bold tracking-tight">Nexus Administration</h1>
+            <h1 className="text-base sm:text-lg font-bold tracking-tight">Nexus Administration <span className="text-xs font-medium nx-accent-text">v{APP_VERSION}</span></h1>
             <p className="text-xs nx-banner-sub">
               System health, active devices, login audit, accounts, and safe database maintenance
             </p>
@@ -1010,7 +1086,7 @@ export default function AdminDashboard() {
         return (
           <div className="space-y-5">
             {/* Nextcloud Server Configuration */}
-            <section className="rounded-2xl border nx-card p-5 space-y-3">
+            <section className="rounded-2xl border nx-card p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-bold flex items-center gap-2">
@@ -1021,44 +1097,97 @@ export default function AdminDashboard() {
                     </span>
                   </h2>
                   <p className="text-xs nx-text-muted mt-0.5">
-                    Only pairs marked &quot;Nextcloud: Allowed&quot; below can access Nextcloud. All others see an admin restriction notice.
+                    Connect your Nextcloud WebDAV server below and choose which pairs are allowed to access it.
                   </p>
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                <input
-                  type="url"
-                  value={ncConfig.serverUrl}
-                  onChange={(e) => setNcConfig((c) => ({ ...c, serverUrl: e.target.value }))}
-                  placeholder="http://host.containers.internal:8080"
-                  className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
-                />
-                <input
-                  type="text"
-                  value={ncConfig.username}
-                  onChange={(e) => setNcConfig((c) => ({ ...c, username: e.target.value }))}
-                  placeholder="Nextcloud username"
-                  className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
-                />
-                <input
-                  type="password"
-                  value={ncConfig.appPassword}
-                  onChange={(e) => setNcConfig((c) => ({ ...c, appPassword: e.target.value }))}
-                  placeholder={ncConfigured ? 'App password (leave blank to keep)' : 'Nextcloud app password'}
-                  className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
-                />
-                <input
-                  type="text"
-                  value={ncConfig.baseFolder}
-                  onChange={(e) => setNcConfig((c) => ({ ...c, baseFolder: e.target.value }))}
-                  placeholder="Base folder (e.g. /)"
-                  className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium nx-text-muted">Server URL</label>
+                  <input
+                    type="url"
+                    name="nc_server_url"
+                    autoComplete="off"
+                    value={ncConfig.serverUrl}
+                    onChange={(e) => setNcConfig((c) => ({ ...c, serverUrl: e.target.value }))}
+                    placeholder="http://host.containers.internal:8080"
+                    className="w-full rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium nx-text-muted">Nextcloud Username</label>
+                  <input
+                    type="text"
+                    name="nc_username"
+                    autoComplete="off"
+                    value={ncConfig.username}
+                    onChange={(e) => setNcConfig((c) => ({ ...c, username: e.target.value }))}
+                    placeholder="e.g. aditya"
+                    className="w-full rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium nx-text-muted">App Password</label>
+                  <div className="relative">
+                    <input
+                      type={showNcPassword ? 'text' : 'password'}
+                      name="nc_app_password"
+                      autoComplete="new-password"
+                      value={ncConfig.appPassword}
+                      onChange={(e) => setNcConfig((c) => ({ ...c, appPassword: e.target.value }))}
+                      placeholder={ncConfigured ? 'Saved (enter to replace)' : 'Nextcloud app password'}
+                      className="w-full rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 pr-8 text-xs outline-none focus:border-[var(--nx-accent)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNcPassword((v) => !v)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 nx-text-muted hover:text-[var(--nx-text)]"
+                      aria-label={showNcPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showNcPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium nx-text-muted">Base Folder</label>
+                  <input
+                    type="text"
+                    name="nc_base_folder"
+                    autoComplete="off"
+                    value={ncConfig.baseFolder}
+                    onChange={(e) => setNcConfig((c) => ({ ...c, baseFolder: e.target.value }))}
+                    placeholder="Base folder (e.g. /)"
+                    className="w-full rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                  />
+                </div>
               </div>
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
-                  disabled={savingNcConfig || !ncConfig.serverUrl.trim() || !ncConfig.username.trim()}
+                  disabled={testingNcConfig || savingNcConfig || !ncConfig.serverUrl.trim() || !ncConfig.username.trim()}
+                  onClick={async () => {
+                    setTestingNcConfig(true);
+                    setFeedback({ type: '', text: '' });
+                    try {
+                      const res = await apiFetch('/api/admin/nextcloud/test', {
+                        method: 'POST',
+                        body: JSON.stringify(ncConfig)
+                      });
+                      setFeedback({ type: 'success', text: res.message || 'Nextcloud connection succeeded!' });
+                    } catch (err) {
+                      setFeedback({ type: 'error', text: err.message || 'Nextcloud test failed.' });
+                    } finally {
+                      setTestingNcConfig(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border nx-card-interactive text-xs font-semibold disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${testingNcConfig ? 'animate-spin' : ''}`} />
+                  <span>{testingNcConfig ? 'Testing...' : 'Test Connection'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={savingNcConfig || testingNcConfig || !ncConfig.serverUrl.trim() || !ncConfig.username.trim()}
                   onClick={async () => {
                     setSavingNcConfig(true);
                     setFeedback({ type: '', text: '' });
@@ -1079,8 +1208,67 @@ export default function AdminDashboard() {
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
                 >
                   <Cloud className="h-3.5 w-3.5" />
-                  <span>{savingNcConfig ? 'Testing...' : 'Save & Test Nextcloud'}</span>
+                  <span>{savingNcConfig ? 'Saving...' : 'Save & Connect Nextcloud'}</span>
                 </button>
+              </div>
+
+              {/* Quick Pair Access Permissions */}
+              <div className="pt-3 border-t border-[var(--nx-border)] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold">Pair Nextcloud Access</span>
+                  <span className="text-[11px] nx-text-muted">Grant or revoke Nextcloud for each pair</span>
+                </div>
+                {pairs.length === 0 ? (
+                  <p className="text-xs nx-text-muted">No connected pairs yet. Pair two accounts below to grant Nextcloud access.</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {pairs.map(([a, b], idx) => {
+                      const bothAllowed = Boolean(a.nextcloudAllowed && b.nextcloudAllowed);
+                      return (
+                        <div
+                          key={`nc-pair-${a.id}-${b.id}`}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[var(--nx-border)] bg-black/15 px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">
+                              Pair #{idx + 1}: @{a.username} ↔ @{b.username}
+                            </div>
+                            <div className="text-[10px] nx-text-muted">
+                              {bothAllowed ? 'Allowed to browse & upload' : 'Blocked by Admin'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextAllowed = !bothAllowed;
+                              try {
+                                await apiFetch(`/api/admin/users/${a.id}/nextcloud-access`, {
+                                  method: 'POST',
+                                  body: JSON.stringify({ allowed: nextAllowed, applyToPartner: true })
+                                });
+                                setFeedback({
+                                  type: 'success',
+                                  text: `Nextcloud ${nextAllowed ? 'enabled' : 'blocked'} for @${a.username} ↔ @${b.username}.`
+                                });
+                                await loadAll();
+                              } catch (err) {
+                                setFeedback({ type: 'error', text: err.message });
+                              }
+                            }}
+                            className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold ${
+                              bothAllowed
+                                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                                : 'border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20'
+                            }`}
+                          >
+                            {bothAllowed ? <Cloud className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                            <span>{bothAllowed ? 'Allowed' : 'Blocked'}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </section>
 
@@ -1827,6 +2015,371 @@ export default function AdminDashboard() {
                       </div>
                     </div>
                     <p className="text-xs whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">{a.body}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+      {subTab === 'admin-chat' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Threads Sidebar */}
+          <section className="lg:col-span-4 rounded-2xl border nx-card p-3 space-y-2 max-h-[540px] overflow-y-auto">
+            <div className="flex items-center justify-between px-2 py-1">
+              <h2 className="text-xs font-bold uppercase tracking-wider nx-text-muted">User Chats &amp; Requests</h2>
+              <span className="text-[11px] nx-text-muted">{chatThreads.length}</span>
+            </div>
+            {chatThreads.length === 0 ? (
+              <p className="text-xs nx-text-muted p-3">No messaging users yet.</p>
+            ) : (
+              chatThreads.map((t) => {
+                const selected = t.id === selectedThreadUserId;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSelectedThreadUserId(t.id)}
+                    className={`w-full text-left rounded-xl border p-3 transition-all ${
+                      selected
+                        ? 'border-[var(--nx-accent)] bg-[var(--nx-accent)]/10'
+                        : 'border-[var(--nx-border)] hover:bg-black/10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold truncate">@{t.username}</span>
+                      {t.openEnquiries > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 text-[10px] font-bold">
+                          {t.openEnquiries} req
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] nx-text-muted truncate mt-0.5">
+                      {t.lastMessageBody || 'No messages yet'}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </section>
+
+          {/* Active Chat Pane */}
+          <section className="lg:col-span-8 rounded-2xl border nx-card flex flex-col h-[540px] overflow-hidden">
+            <div className="shrink-0 border-b border-[var(--nx-border)] px-4 py-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <MessageSquare className="h-4 w-4 nx-accent-text shrink-0" />
+                <span className="text-sm font-bold truncate">
+                  {selectedThreadUserId
+                    ? `@${chatThreads.find((t) => t.id === selectedThreadUserId)?.username || 'User'}`
+                    : 'Select a user'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('notes')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border nx-card-interactive text-[11px] font-semibold"
+              >
+                <StickyNote className="h-3.5 w-3.5" />
+                <span>Open Notes ({adminNotes.length})</span>
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {loadingThreadMsgs ? (
+                <div className="text-center py-8 text-xs nx-text-muted">Loading conversation...</div>
+              ) : threadMessages.length === 0 ? (
+                <div className="text-center py-10 text-xs nx-text-muted">
+                  No messages in this Admin Chat yet. Send a message or enquiry below.
+                </div>
+              ) : (
+                threadMessages.map((m) => {
+                  const isAdminMsg = m.senderRole === 'admin';
+                  return (
+                    <div key={m.id} className={`flex flex-col ${isAdminMsg ? 'items-end' : 'items-start'}`}>
+                      <div
+                        className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs space-y-1.5 ${
+                          isAdminMsg ? 'nx-accent-bg rounded-br-md' : 'border border-[var(--nx-border)] bg-black/20 rounded-bl-md'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-bold opacity-80">
+                            {isAdminMsg ? 'Administrator' : `@${m.senderUsername || 'user'}`}
+                          </span>
+                          {m.messageType === 'enquiry' && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 text-[9px] font-bold uppercase">
+                              {m.enquiryCategory || 'enquiry'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{m.body}</p>
+                        <div className="flex items-center justify-between gap-3 pt-1">
+                          <span className="text-[10px] opacity-70">{formatDateTime(m.createdAt)}</span>
+                          <button
+                            type="button"
+                            disabled={Boolean(m.savedToNoteId)}
+                            onClick={async () => {
+                              try {
+                                const res = await apiFetch(`/api/admin-chat/messages/${m.id}/add-to-notes`, {
+                                  method: 'POST',
+                                  body: JSON.stringify({})
+                                });
+                                setThreadMessages((prev) =>
+                                  prev.map((item) =>
+                                    item.id === m.id ? { ...item, savedToNoteId: res.note.id, enquiryStatus: 'noted' } : item
+                                  )
+                                );
+                                setAdminNotes((prev) => [res.note, ...prev.filter((n) => n.id !== res.note.id)]);
+                                setFeedback({ type: 'success', text: 'Saved enquiry to Admin Notes tab!' });
+                              } catch (err) {
+                                setFeedback({ type: 'error', text: err.message });
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                              m.savedToNoteId
+                                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                                : 'border-white/20 hover:bg-white/10'
+                            }`}
+                          >
+                            {m.savedToNoteId ? <BookmarkCheck className="h-3 w-3" /> : <BookmarkPlus className="h-3 w-3" />}
+                            <span>{m.savedToNoteId ? 'Added to Notes' : 'Add to Notes'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {selectedThreadUserId && (
+              <div className="shrink-0 border-t border-[var(--nx-border)] p-3 space-y-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setAdminChatEnquiryMode((v) => !v)}
+                    className={`px-2.5 py-1 rounded-full border text-[10px] font-semibold ${
+                      adminChatEnquiryMode
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-400'
+                        : 'border-[var(--nx-border)] nx-text-muted'
+                    }`}
+                  >
+                    {adminChatEnquiryMode ? 'Enquiry Tag: ON' : 'Tag as Enquiry'}
+                  </button>
+                  {adminChatEnquiryMode && (
+                    <select
+                      value={adminChatCategory}
+                      onChange={(e) => setAdminChatCategory(e.target.value)}
+                      className="rounded-lg border border-[var(--nx-border)] bg-black/30 px-2 py-1 text-[10px] outline-none"
+                    >
+                      <option value="feature">Feature</option>
+                      <option value="bug">Bug</option>
+                      <option value="access">Access</option>
+                      <option value="general">General</option>
+                    </select>
+                  )}
+                </div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const clean = adminChatInput.trim();
+                    if (!clean || sendingAdminChat) return;
+                    setSendingAdminChat(true);
+                    try {
+                      const res = await apiFetch(`/api/admin-chat/threads/${selectedThreadUserId}/messages`, {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          body: clean,
+                          messageType: adminChatEnquiryMode ? 'enquiry' : 'chat',
+                          enquiryCategory: adminChatEnquiryMode ? adminChatCategory : null
+                        })
+                      });
+                      if (res.message) {
+                        setThreadMessages((prev) =>
+                          prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+                        );
+                      }
+                      setAdminChatInput('');
+                    } catch (err) {
+                      setFeedback({ type: 'error', text: err.message });
+                    } finally {
+                      setSendingAdminChat(false);
+                    }
+                  }}
+                  className="flex items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    value={adminChatInput}
+                    onChange={(e) => setAdminChatInput(e.target.value)}
+                    placeholder="Reply to user..."
+                    className="flex-1 rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sendingAdminChat || !adminChatInput.trim()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Send</span>
+                  </button>
+                </form>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {subTab === 'notes' && (
+        <div className="space-y-5">
+          {/* New Admin Note */}
+          <section className="rounded-2xl border nx-card p-5 space-y-3">
+            <h2 className="text-sm font-bold flex items-center gap-2">
+              <StickyNote className="h-4 w-4 nx-accent-text" />
+              <span>Admin Notes &amp; Saved Enquiries</span>
+            </h2>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newNoteForm.content.trim() || savingNote) return;
+                setSavingNote(true);
+                try {
+                  const res = await apiFetch('/api/admin-chat/notes', {
+                    method: 'POST',
+                    body: JSON.stringify(newNoteForm)
+                  });
+                  setAdminNotes((prev) => [res.note, ...prev]);
+                  setNewNoteForm({ title: '', category: 'general', content: '' });
+                  setFeedback({ type: 'success', text: 'Note saved!' });
+                } catch (err) {
+                  setFeedback({ type: 'error', text: err.message });
+                } finally {
+                  setSavingNote(false);
+                }
+              }}
+              className="space-y-2.5"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input
+                  type="text"
+                  value={newNoteForm.title}
+                  onChange={(e) => setNewNoteForm((f) => ({ ...f, title: e.target.value }))}
+                  placeholder="Note title..."
+                  className="sm:col-span-2 rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                />
+                <select
+                  value={newNoteForm.category}
+                  onChange={(e) => setNewNoteForm((f) => ({ ...f, category: e.target.value }))}
+                  className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none"
+                >
+                  <option value="general">General</option>
+                  <option value="feature">Feature Request</option>
+                  <option value="bug">Bug Report</option>
+                  <option value="access">Access / Nextcloud</option>
+                </select>
+              </div>
+              <textarea
+                rows={2}
+                value={newNoteForm.content}
+                onChange={(e) => setNewNoteForm((f) => ({ ...f, content: e.target.value }))}
+                placeholder="Write an admin note or app todo..."
+                className="w-full rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingNote || !newNoteForm.content.trim()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
+                >
+                  <StickyNote className="h-3.5 w-3.5" />
+                  <span>{savingNote ? 'Saving...' : 'Add Note'}</span>
+                </button>
+              </div>
+            </form>
+          </section>
+
+          {/* Notes List */}
+          <section className="rounded-2xl border nx-card p-5 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider nx-text-muted">
+              Saved Notes ({adminNotes.length})
+            </h3>
+            {adminNotes.length === 0 ? (
+              <p className="text-xs nx-text-muted py-4">
+                No notes yet. Click &quot;Add to Notes&quot; on any user message in Admin Chat or add a note above.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {adminNotes.map((note) => (
+                  <div key={note.id} className="rounded-xl border border-[var(--nx-border)] p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2 flex-wrap">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold">{note.title}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-sky-500/15 text-sky-400">
+                            {note.category}
+                          </span>
+                          {note.sourceUsername && (
+                            <span className="text-[11px] nx-text-muted">from @{note.sourceUsername}</span>
+                          )}
+                        </div>
+                        <div className="text-[10px] nx-text-muted mt-0.5">{formatDateTime(note.updatedAt)}</div>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <select
+                          value={note.status}
+                          onChange={async (e) => {
+                            const nextStatus = e.target.value;
+                            try {
+                              const res = await apiFetch(`/api/admin-chat/notes/${note.id}`, {
+                                method: 'PATCH',
+                                body: JSON.stringify({ status: nextStatus })
+                              });
+                              setAdminNotes((prev) => prev.map((n) => (n.id === note.id ? res.note : n)));
+                            } catch (err) {
+                              setFeedback({ type: 'error', text: err.message });
+                            }
+                          }}
+                          className="rounded-lg border border-[var(--nx-border)] bg-black/25 px-2 py-1 text-[11px] font-semibold outline-none"
+                        >
+                          <option value="open">Open</option>
+                          <option value="in_progress">In Progress</option>
+                          <option value="done">Done</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await apiFetch(`/api/admin-chat/notes/${note.id}`, {
+                                method: 'PATCH',
+                                body: JSON.stringify({ isPinned: !note.isPinned })
+                              });
+                              setAdminNotes((prev) => prev.map((n) => (n.id === note.id ? res.note : n)));
+                            } catch (err) {
+                              setFeedback({ type: 'error', text: err.message });
+                            }
+                          }}
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-medium ${
+                            note.isPinned ? 'border-amber-500/40 bg-amber-500/10 text-amber-400' : 'border-[var(--nx-border)] nx-text-muted'
+                          }`}
+                        >
+                          <Pin className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await apiFetch(`/api/admin-chat/notes/${note.id}`, { method: 'DELETE' });
+                              setAdminNotes((prev) => prev.filter((n) => n.id !== note.id));
+                            } catch (err) {
+                              setFeedback({ type: 'error', text: err.message });
+                            }
+                          }}
+                          className="px-2 py-1 rounded-lg border border-rose-500/30 text-rose-400 hover:bg-rose-500/10 text-[11px]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-xs whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{note.content}</p>
                   </div>
                 ))}
               </div>

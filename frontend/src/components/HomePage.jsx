@@ -17,7 +17,9 @@ import {
   Film,
   Megaphone,
   Pin,
-  Cloud
+  Cloud,
+  AlertCircle,
+  Shield
 } from 'lucide-react';
 import { getSocket } from '../utils/socket.js';
 import { apiFetch } from '../api/client.js';
@@ -377,6 +379,12 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
       icon: LayoutGrid
     },
     {
+      id: 'admin-chat',
+      label: 'Admin Chat',
+      desc: 'Requests & support',
+      icon: Shield
+    },
+    {
       id: 'settings',
       label: 'Settings',
       desc: 'Personalise Nexus',
@@ -483,6 +491,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                     try {
                       localStorage.setItem(`nexus_last_seen_ann_${currentUser.id}`, String(maxId));
                     } catch {}
+                    window.dispatchEvent(new CustomEvent('nexus:announcements-seen', { detail: { maxId } }));
                   }
                 }}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
@@ -491,7 +500,11 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                     : 'nx-text-muted hover:text-[var(--nx-text)]'
                 }`}
               >
-                <Megaphone className="h-3.5 w-3.5" />
+                {announcements.some((a) => Number(a.id) > lastSeenAnnId) ? (
+                  <AlertCircle className="h-3.5 w-3.5 text-rose-500 animate-pulse" />
+                ) : (
+                  <Megaphone className="h-3.5 w-3.5" />
+                )}
                 <span>Announcements</span>
                 {announcements.length > 0 && (
                   <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
@@ -499,7 +512,9 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                       ? 'bg-rose-500 text-white animate-pulse'
                       : 'bg-black/20'
                   }`}>
-                    {announcements.some((a) => Number(a.id) > lastSeenAnnId) ? 'NEW' : announcements.length}
+                    {announcements.some((a) => Number(a.id) > lastSeenAnnId)
+                      ? `${announcements.filter((a) => Number(a.id) > lastSeenAnnId).length} NEW`
+                      : announcements.length}
                   </span>
                 )}
               </button>
@@ -517,6 +532,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                   try {
                     localStorage.setItem(`nexus_last_seen_ann_${currentUser.id}`, String(maxId));
                   } catch {}
+                  window.dispatchEvent(new CustomEvent('nexus:announcements-seen', { detail: { maxId } }));
                 }
               }}
               className="w-full text-left rounded-2xl border border-[var(--nx-accent)]/35 nx-card p-3.5 flex items-center justify-between gap-3 hover:border-[var(--nx-accent)] transition-colors"

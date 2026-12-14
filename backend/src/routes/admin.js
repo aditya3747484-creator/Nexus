@@ -1155,32 +1155,101 @@ adminRouter.get('/nextcloud/config', async (_req, res, next) => {
   }
 });
 
-adminRouter.put('/nextcloud/config', async (req, res, next) => {
+function normalizeNcServerUrl(raw = '') {
+  const trimmed = String(raw || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `http://${trimmed}`;
+}
+
+async function verifyNextcloudConnection(serverUrl, username, appPassword, baseFolder = '/') {
+  const token = Buffer.from(`${username}:${appPassword}`).toString('base64');
+  const cleanFolder = String(baseFolder || '/').replace(/^\/+|\/+$/g, '');
+  const encodedFolder = cleanFolder
+    ? cleanFolder.split('/').filter(Boolean).map((s) => encodeURIComponent(s)).join('/') + '/'
+    : '';
+  const testUrl = `${serverUrl}/remote.php/dav/files/${encodeURIComponent(username)}/${encodedFolder}`;
+
+  let testResp;
+  try {
+    testResp = await fetch(testUrl, {
+      method: 'PROPFIND',
+      headers: { Authorization: `Basic ${token}`, Depth: '0' },
+      signal: AbortSignal.timeout(9000)
+    });
+  } catch (err) {
+    const code = err?.cause?.code || err?.code || '';
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      return { ok: false, error: `Nextcloud timed out at ${serverUrl}. Verify the server is running and reachable from the Nexus backend container.` };
+    }
+    if (code === 'ECONNREFUSED') {
+      return { ok: false, error: `Connection refused at ${serverUrl}. If Nextcloud only listens on 127.0.0.1:8080, bind it to 0.0.0.0:8080 or use your Tailscale/LAN URL.` };
+    }
+    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+      return { ok: false, error: `Host not found for ${serverUrl}. Check the Server URL.` };
+    }
+    return { ok: false, error: `Cannot reach Nextcloud (${err?.message || code || 'network error'}).` };
+  }
+
+  if (testResp.status === 401 || testResp.status === 403) {
+    return { ok: false, error: `Nextcloud authentication failed (${testResp.status}). Check your Nextcloud username and App Password.` };
+  }
+  if (testResp.status === 400) {
+    return { ok: false, error: `Nextcloud rejected the request (400). If using host.containers.internal or a custom host, add it to Nextcloud's trusted_domains in config.php.` };
+  }
+  if (testResp.status === 404) {
+    return { ok: false, error: `Nextcloud path not found (404) at ${testUrl}. Check the Server URL, username, or base folder.` };
+  }
+  if (!testResp.ok && testResp.status !== 207) {
+    return { ok: false, error: `Nextcloud returned HTTP ${testResp.status}. Check URL, username, and App Password.` };
+  }
+  return { ok: true, testedUrl: testUrl };
+}
+
+adminRouter.post('/nextcloud/test', async (req, res, next) => {
   try {
     await ensureNextcloudSchema();
-    const serverUrl = String(req.body?.serverUrl || '').trim().replace(/\/+$/, '');
+    const serverUrl = normalizeNcServerUrl(req.body?.serverUrl || '');
     const username = String(req.body?.username || '').trim();
     const rawPassword = String(req.body?.appPassword || '').trim();
     const baseFolder = String(req.body?.baseFolder || '/').trim() || '/';
     if (!serverUrl || !username) {
-      return res.status(400).json({ error: 'Nextcloud serverUrl and username are required.' });
+      return res.status(400).json({ error: 'Nextcloud Server URL and username are required.' });
     }
     const existing = await pool.query(`SELECT app_password FROM nextcloud_config WHERE id = 1`);
     const appPassword = rawPassword || existing.rows[0]?.app_password || '';
     if (!appPassword) {
-      return res.status(400).json({ error: 'Nextcloud app password is required.' });
+      return res.status(400).json({ error: 'Nextcloud App Password is required.' });
+    }
+    const check = await verifyNextcloudConnection(serverUrl, username, appPassword, baseFolder);
+    if (!check.ok) {
+      return res.status(400).json({ error: check.error });
+    }
+    return res.status(200).json({ ok: true, message: 'Nextcloud WebDAV connection succeeded!' });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.put('/nextcloud/config', async (req, res, next) => {
+  try {
+    await ensureNextcloudSchema();
+    const serverUrl = normalizeNcServerUrl(req.body?.serverUrl || '');
+    const username = String(req.body?.username || '').trim();
+    const rawPassword = String(req.body?.appPassword || '').trim();
+    const baseFolder = String(req.body?.baseFolder || '/').trim() || '/';
+    if (!serverUrl || !username) {
+      return res.status(400).json({ error: 'Nextcloud Server URL and username are required.' });
+    }
+    const existing = await pool.query(`SELECT app_password FROM nextcloud_config WHERE id = 1`);
+    const appPassword = rawPassword || existing.rows[0]?.app_password || '';
+    if (!appPassword) {
+      return res.status(400).json({ error: 'Nextcloud App Password is required.' });
     }
 
-    // Verify WebDAV connection
-    const token = Buffer.from(`${username}:${appPassword}`).toString('base64');
-    const testUrl = `${serverUrl}/remote.php/dav/files/${encodeURIComponent(username)}/`;
-    const testResp = await fetch(testUrl, {
-      method: 'PROPFIND',
-      headers: { Authorization: `Basic ${token}`, Depth: '0' },
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!testResp.ok && testResp.status !== 207) {
-      return res.status(400).json({ error: `Nextcloud connection failed (${testResp.status}). Check URL/username/app password.` });
+    const check = await verifyNextcloudConnection(serverUrl, username, appPassword, baseFolder);
+    if (!check.ok) {
+      return res.status(400).json({ error: check.error });
     }
 
     await pool.query(

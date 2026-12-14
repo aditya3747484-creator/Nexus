@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { getApiBase } from '../utils/serverConfig.js';
-import { ImagePlus, Plus, Trash2, X, Calendar, Heart } from 'lucide-react';
+import { ImagePlus, Plus, Trash2, X, Calendar, Heart, Play, Pause, ChevronLeft, ChevronRight } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 
 function compressMemoryPhoto(file) {
@@ -37,6 +37,9 @@ export default function MemoriesView({ currentUser }) {
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [lightbox, setLightbox] = useState(null);
+  const [slideshowOpen, setSlideshowOpen] = useState(false);
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [slidePlaying, setSlidePlaying] = useState(true);
 
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
@@ -61,6 +64,26 @@ export default function MemoriesView({ currentUser }) {
     });
     return () => socket.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (!slideshowOpen || !slidePlaying || memories.length <= 1) return undefined;
+    const t = setInterval(() => {
+      setSlideIdx((i) => (i + 1) % memories.length);
+    }, 4000);
+    return () => clearInterval(t);
+  }, [slideshowOpen, slidePlaying, memories.length]);
+
+  useEffect(() => {
+    if (!slideshowOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setSlideshowOpen(false);
+      else if (e.key === 'ArrowRight') setSlideIdx((i) => (i + 1) % Math.max(1, memories.length));
+      else if (e.key === 'ArrowLeft') setSlideIdx((i) => (i - 1 + Math.max(1, memories.length)) % Math.max(1, memories.length));
+      else if (e.key === ' ') { e.preventDefault(); setSlidePlaying((p) => !p); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [slideshowOpen, memories.length]);
 
   const handleFileChange = async (file) => {
     if (!file) return;
@@ -124,14 +147,30 @@ export default function MemoriesView({ currentUser }) {
               A shared timeline of your favorite moments together
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl nx-accent-bg text-xs font-semibold shadow-sm hover:opacity-95"
-          >
-            <Plus className="h-4 w-4" />
-            Add Memory
-          </button>
+          <div className="flex items-center gap-2">
+            {memories.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSlideIdx(0);
+                  setSlidePlaying(true);
+                  setSlideshowOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border nx-card-interactive text-xs font-semibold"
+              >
+                <Play className="h-3.5 w-3.5 nx-accent-text" />
+                Slideshow
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAdd(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl nx-accent-bg text-xs font-semibold shadow-sm hover:opacity-95"
+            >
+              <Plus className="h-4 w-4" />
+              Add Memory
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -320,6 +359,73 @@ export default function MemoriesView({ currentUser }) {
           </div>
         </div>
       )}
+
+      {slideshowOpen && memories.length > 0 && (() => {
+        const cur = memories[slideIdx % memories.length];
+        return (
+          <div className="fixed inset-0 z-50 bg-black/95 flex flex-col justify-between p-4 sm:p-6">
+            <div className="flex items-center justify-between text-white">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <Heart className="h-4 w-4 text-pink-500" />
+                <span>Memories Slideshow · {(slideIdx % memories.length) + 1} / {memories.length}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSlidePlaying((p) => !p)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium"
+                >
+                  {slidePlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                  <span>{slidePlaying ? 'Pause' : 'Play'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSlideshowOpen(false)}
+                  className="p-2 rounded-full bg-white/10 hover:bg-white/20"
+                  aria-label="Close slideshow"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="relative flex-1 flex items-center justify-center my-4 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setSlideIdx((i) => (i - 1 + memories.length) % memories.length)}
+                className="absolute left-2 sm:left-4 z-10 p-2.5 rounded-full bg-black/50 hover:bg-black/80 text-white"
+                aria-label="Previous slide"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+
+              <img
+                key={cur.id}
+                src={cur.imageUrl}
+                alt={cur.title}
+                className="max-h-[72vh] max-w-full rounded-2xl object-contain shadow-2xl transition-all duration-500"
+              />
+
+              <button
+                type="button"
+                onClick={() => setSlideIdx((i) => (i + 1) % memories.length)}
+                className="absolute right-2 sm:right-4 z-10 p-2.5 rounded-full bg-black/50 hover:bg-black/80 text-white"
+                aria-label="Next slide"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="text-center text-white space-y-1 max-w-xl mx-auto">
+              <h3 className="text-base font-bold">{cur.title}</h3>
+              {cur.caption && <p className="text-xs text-zinc-300">{cur.caption}</p>}
+              <p className="text-[11px] text-zinc-400">
+                {new Date(cur.memoryDate).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })} · Added by {cur.authorName}
+              </p>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

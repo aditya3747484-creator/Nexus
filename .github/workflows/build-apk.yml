@@ -87,7 +87,10 @@ jobs:
           gradle = Path('android/app/build.gradle')
           gtext = gradle.read_text()
           run_num = os.environ.get('RUN_NUM', '1')
+          import json
+          pkg_ver = json.loads(Path('package.json').read_text()).get('version', '5.0.0')
           gtext = re.sub(r'versionCode\s+\d+', f'versionCode {run_num}', gtext, count=1)
+          gtext = re.sub(r'versionName\s+"[^"]+"', f'versionName "{pkg_ver}"', gtext, count=1)
           gradle.write_text(gtext)
           PY
 

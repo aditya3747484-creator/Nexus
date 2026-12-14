@@ -56,6 +56,7 @@ import MusicPlayerBar from './components/MusicPlayerBar.jsx';
 import GamesView from './components/GamesView.jsx';
 import JellyfinView from './components/JellyfinView.jsx';
 import NextcloudView from './components/NextcloudView.jsx';
+import AdminChatView from './components/AdminChatView.jsx';
 import NextubeView from './components/NextubeView.jsx';
 import DisguiseShell from './components/DisguiseShell.jsx';
 import NextubePlayer from './components/NextubePlayer.jsx';
@@ -75,6 +76,7 @@ export default function App() {
   );
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [user, setUser] = useState(null);
+  const [unreadAnnCount, setUnreadAnnCount] = useState(0);
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return sessionStorage.getItem('nexus_active_tab') || 'home';
@@ -1331,6 +1333,38 @@ export default function App() {
     );
   }
 
+  useEffect(() => {
+    if (!user || user.role !== 'user') {
+      setUnreadAnnCount(0);
+      return;
+    }
+    let mounted = true;
+    const getLastSeen = () => {
+      try { return Number(localStorage.getItem(`nexus_last_seen_ann_${user.id}`) || '0') || 0; } catch { return 0; }
+    };
+    const refreshAnnCount = async () => {
+      try {
+        const res = await apiFetch('/api/space/announcements');
+        if (!mounted || !Array.isArray(res?.announcements)) return;
+        const seen = getLastSeen();
+        setUnreadAnnCount(res.announcements.filter((a) => Number(a.id) > seen).length);
+      } catch {}
+    };
+    refreshAnnCount();
+    const socket = getSocket();
+    const onCreated = () => {
+      setUnreadAnnCount((c) => c + 1);
+    };
+    const onSeen = () => setUnreadAnnCount(0);
+    socket.on('system:announcement_created', onCreated);
+    window.addEventListener('nexus:announcements-seen', onSeen);
+    return () => {
+      mounted = false;
+      socket.off('system:announcement_created', onCreated);
+      window.removeEventListener('nexus:announcements-seen', onSeen);
+    };
+  }, [user?.id, user?.role]);
+
   if (!user) {
     return (
       <LoginPage
@@ -1389,7 +1423,7 @@ export default function App() {
 
   activeNextubeVideoRef.current = activeNextubeVideo;
   const isStealth = user.role === 'user' && stealthLocked;
-  const isFullScreenTab = user.role === 'user' && (activeTab === 'chat' || activeTab === 'music' || activeTab === 'nextube');
+  const isFullScreenTab = user.role === 'user' && (activeTab === 'chat' || activeTab === 'music' || activeTab === 'nextube' || activeTab === 'admin-chat');
   const isTopBarLayout = appLayout === 'command' || appLayout === 'bento' || appLayout === 'cyberhud';
   const isDockLayout = appLayout === 'macos' || appLayout === 'minimal' || appLayout === 'pocket';
   const isRailLayout = appLayout === 'rail';
@@ -1624,7 +1658,12 @@ export default function App() {
                     active ? 'nx-accent-bg shadow-sm' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/10'
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
+                  <span className="relative inline-flex">
+                    <Icon className="h-4 w-4" />
+                    {item.id === 'home' && unreadAnnCount > 0 && (
+                      <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-rose-500 animate-pulse ring-2 ring-[var(--nx-surface)]" title="New announcement" />
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -1870,6 +1909,7 @@ export default function App() {
         )}
         {user.role === 'user' && activeTab === 'jellyfin' && <JellyfinView currentUser={user} />}
         {user.role === 'user' && activeTab === 'nextcloud' && <NextcloudView onBack={() => setActiveTab('home')} />}
+        {user.role === 'user' && activeTab === 'admin-chat' && <AdminChatView currentUser={user} onBack={() => setActiveTab('home')} />}
         {user.role === 'user' && activeTab === 'games' && <GamesView currentUser={user} />}
         {user.role === 'user' && activeTab === 'plans' && <PlansView />}
         {user.role === 'user' && activeTab === 'collections' && <CollectionsView currentUser={user} />}

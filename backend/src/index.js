@@ -19,6 +19,7 @@ import { nextubeRouter } from './routes/nextube.js';
 import { gamesRouter } from './routes/games.js';
 import { jellyfinRouter } from './routes/jellyfin.js';
 import { nextcloudRouter } from './routes/nextcloud.js';
+import { adminChatRouter } from './routes/adminChat.js';
 import { soundboardRouter } from './routes/soundboard.js';
 import { securityRouter } from './routes/security.js';
 import { accountRouter } from './routes/account.js';
@@ -121,6 +122,7 @@ app.use('/api/sync', syncRouter);
 app.use('/api/games', gamesRouter);
 app.use('/api/jellyfin', jellyfinRouter);
 app.use('/api/nextcloud', nextcloudRouter);
+app.use('/api/admin-chat', adminChatRouter);
 app.use('/api/soundboard', soundboardRouter);
 
 app.use((_req, res) => {
@@ -165,6 +167,7 @@ io.use(async (socket, next) => {
 
 io.on('connection', (socket) => {
   socket.join(`user:${socket.user.id}`);
+  if (socket.user.role === 'admin') socket.join('admins');
   registerPresenceHandlers(io, socket);
   socket.emit('system:status', { phase: 7, authenticated: true, userId: socket.user.id });
 });

@@ -23,6 +23,7 @@ import {
 import { loadDisguiseSettings, saveDisguiseSettings } from '../utils/disguise.js';
 import { loadCustomWallpaper, saveCustomWallpaper, compressWallpaperFile } from '../utils/wallpaper.js';
 import { apiFetch } from '../api/client.js';
+import { APP_VERSION } from '../utils/appVersion.js';
 import { getApiBase, setCustomServerUrl, isNativeApp } from '../utils/serverConfig.js';
 import { getSyncStatusSummary, runSyncCycle } from '../utils/syncEngine.js';
 import { subscribeToWebPush, sendTestWebPush } from '../utils/pushClient.js';
@@ -818,7 +819,7 @@ export default function SettingsPrivacyView({
                           {fedoraOnline === null ? 'Checking Fedora Server...' : fedoraOnline ? 'Fedora Server Online' : 'Offline — Local Intelligence Active'}
                         </h2>
                         <p className="text-xs nx-text-muted">
-                          {isNativeApp() ? 'Running as Android APK' : 'Running as Web Client'} • Model v{syncSummary?.authoritativeVersion || 0}
+                          Nexus v{APP_VERSION} • {isNativeApp() ? 'Android APK' : 'Web Client'} • Model v{syncSummary?.authoritativeVersion || 0}
                         </p>
                       </div>
                     </div>
