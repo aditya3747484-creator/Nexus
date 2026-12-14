@@ -112,7 +112,8 @@ export default function NextubePlayer({
           modestbranding: 1,
           start: Math.max(0, Math.floor(startSeconds || 0)),
           loop: isShort ? 1 : 0,
-          playlist: isShort ? video.videoId : undefined
+          playlist: isShort ? video.videoId : undefined,
+          origin: typeof window !== 'undefined' ? window.location.origin : undefined
         },
         events: {
           onReady: (ev) => {
@@ -225,5 +226,5 @@ export default function NextubePlayer({
     );
   }
 
-  return <div ref={hostRef} className="w-full h-full" />;
+  return <div ref={hostRef} className="w-full h-full min-h-[200px]" />;
 }

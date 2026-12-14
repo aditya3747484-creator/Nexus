@@ -107,7 +107,7 @@ export default function DisguiseShell({
             onExternalVideoProgress={onExternalVideoProgress}
             watchTogether={false}
             onSyncVideo={null}
-            isPipMinimized={nextubePipMinimized}
+            isPipMinimized={false}
             onMinimizePip={onMinimizePip}
             onRestorePip={onRestorePip}
             onShareToChat={null}

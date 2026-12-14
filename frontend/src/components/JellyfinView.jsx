@@ -13,6 +13,7 @@ import {
   Radio
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
+import { resolveApiUrl } from '../utils/serverConfig.js';
 import { getSocket } from '../utils/socket.js';
 
 export default function JellyfinView({ currentUser }) {
@@ -513,7 +514,7 @@ export default function JellyfinView({ currentUser }) {
                   <div className="rounded-3xl border nx-card p-5 flex flex-col sm:flex-row gap-4">
                     {activeShow.artUrl && (
                       <img
-                        src={activeShow.artUrl}
+                        src={resolveApiUrl(activeShow.artUrl)}
                         alt={activeShow.name}
                         className="w-28 h-40 object-cover rounded-2xl shrink-0"
                       />
@@ -616,7 +617,7 @@ export default function JellyfinView({ currentUser }) {
                       <div className="aspect-[2/3] w-full nx-subtle relative overflow-hidden flex items-center justify-center">
                         {item.artUrl ? (
                           <img
-                            src={item.artUrl}
+                            src={resolveApiUrl(item.artUrl)}
                             alt={item.name}
                             loading="lazy"
                             className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -736,7 +737,8 @@ export default function JellyfinView({ currentUser }) {
               <video
                 ref={videoRef}
                 key={`${playingItem.id}-${transcode ? 'tx' : 'direct'}`}
-                src={`/api/jellyfin/video/${encodeURIComponent(playingItem.id)}${transcode ? '?transcode=1' : ''}`}
+                src={resolveApiUrl(`/api/jellyfin/video/${encodeURIComponent(playingItem.id)}${transcode ? '?transcode=1' : ''}`)}
+                crossOrigin="use-credentials"
                 controls
                 autoPlay
                 playsInline

@@ -2086,6 +2086,7 @@ export default function App() {
       {user.role === 'user' && !isStealth && (
         <FloatingDisguiseButton currentUser={user} onTrigger={() => {
           try { sessionStorage.removeItem(`nexus_stealth_unlocked_${user.id}`); } catch {}
+          setNextubePipMinimized(false);
           setStealthLocked(true);
         }} />
       )}

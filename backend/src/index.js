@@ -32,6 +32,7 @@ app.set('trust proxy', env.trustProxy);
 
 app.use(
   helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
