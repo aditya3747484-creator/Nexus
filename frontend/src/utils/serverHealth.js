@@ -1,10 +1,28 @@
 import { resolveApiUrl } from './serverConfig.js';
 import { getSocket } from './socket.js';
-import { DEFAULT_RELAY_URL, fetchRelayHealth } from './relayClient.js';
+
+const DEFAULT_RELAY_URL = 'https://nexus-relay.aditya-nexus-2026.workers.dev';
+
+async function probeRelayHealth() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch(`${DEFAULT_RELAY_URL}/relay/health`, {
+      method: 'GET',
+      signal: controller.signal
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 let currentState = {
   online: typeof navigator !== 'undefined' ? navigator.onLine : true,
-  mode: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'online', // 'online' | 'relay' | 'offline'
+  mode: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'online',
   checkedAt: 0
 };
 
@@ -15,21 +33,13 @@ let heartbeatTimer = null;
 
 function notify() {
   for (const fn of listeners) {
-    try {
-      fn(currentState);
-    } catch {
-      // Ignore subscriber errors
-    }
+    try { fn(currentState); } catch {}
   }
 }
 
 function setState(nextOnline, nextMode) {
   const changed = currentState.online !== nextOnline || currentState.mode !== nextMode;
-  currentState = {
-    online: nextOnline,
-    mode: nextMode,
-    checkedAt: Date.now()
-  };
+  currentState = { online: nextOnline, mode: nextMode, checkedAt: Date.now() };
   if (changed) notify();
 }
 
@@ -39,11 +49,7 @@ export function getServerStatus() {
 
 export function subscribeServerStatus(listener) {
   listeners.add(listener);
-  try {
-    listener(currentState);
-  } catch {
-    // Ignore
-  }
+  try { listener(currentState); } catch {}
   return () => listeners.delete(listener);
 }
 
@@ -56,9 +62,7 @@ export async function checkServerHealthNow({ timeoutMs = 1800 } = {}) {
     setState(false, 'offline');
     return currentState;
   }
-
   if (inFlightProbe) return inFlightProbe;
-
   inFlightProbe = (async () => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -81,14 +85,10 @@ export async function checkServerHealthNow({ timeoutMs = 1800 } = {}) {
     } finally {
       clearTimeout(timer);
     }
-
-    const relay = await fetchRelayHealth(DEFAULT_RELAY_URL).catch(() => null);
+    const relay = await probeRelayHealth();
     setState(false, (relay?.ok || relay?.relay === 'online') ? 'relay' : 'offline');
     return currentState;
-  })().finally(() => {
-    inFlightProbe = null;
-  });
-
+  })().finally(() => { inFlightProbe = null; });
   return inFlightProbe;
 }
 
@@ -99,29 +99,19 @@ export function markServerOfflineMaybe() {
 export function startServerHealthMonitor() {
   if (monitorStarted || typeof window === 'undefined') return;
   monitorStarted = true;
-
   const socket = getSocket();
-  if (socket.connected) {
-    setState(true, 'online');
-  } else {
-    checkServerHealthNow({ timeoutMs: 1800 });
-  }
+  if (socket.connected) setState(true, 'online');
+  else checkServerHealthNow({ timeoutMs: 1800 });
 
   socket.on('connect', () => setState(true, 'online'));
   socket.on('disconnect', () => checkServerHealthNow({ timeoutMs: 1500 }));
   socket.on('connect_error', () => checkServerHealthNow({ timeoutMs: 1500 }));
-
   window.addEventListener('online', () => checkServerHealthNow({ timeoutMs: 1800 }));
   window.addEventListener('offline', () => setState(false, 'offline'));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      checkServerHealthNow({ timeoutMs: 1800 });
-    }
+    if (document.visibilityState === 'visible') checkServerHealthNow({ timeoutMs: 1800 });
   });
-
   heartbeatTimer = setInterval(() => {
-    if (document.visibilityState === 'visible') {
-      checkServerHealthNow({ timeoutMs: 1800 });
-    }
+    if (document.visibilityState === 'visible') checkServerHealthNow({ timeoutMs: 1800 });
   }, 4000);
 }
