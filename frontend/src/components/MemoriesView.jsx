@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
+import { getApiBase } from '../utils/serverConfig.js';
 import { ImagePlus, Plus, Trash2, X, Calendar, Heart } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 
@@ -51,7 +52,7 @@ export default function MemoriesView({ currentUser }) {
       .catch(() => {})
       .finally(() => setLoading(false));
 
-    const socket = io({ withCredentials: true, transports: ['websocket', 'polling'] });
+    const socket = io(getApiBase() || '/', { withCredentials: true, transports: ['websocket', 'polling'] });
     socket.on('space:memory_created', ({ memory }) => {
       setMemories((prev) => (prev.some((m) => m.id === memory.id) ? prev : [memory, ...prev]));
     });

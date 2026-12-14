@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { io } from 'socket.io-client';
+import { getSocket } from '../utils/socket.js';
 import {
   Send,
   Smile,
@@ -842,15 +842,9 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   }, [markMessagesRead]);
 
   useEffect(() => {
-    const socket = io('/', {
-      withCredentials: true,
-      transports: ['polling', 'websocket'],
-      reconnection: true,
-      reconnectionAttempts: Infinity,
-      reconnectionDelay: 1000,
-      reconnectionDelayMax: 5000
-    });
+    const socket = getSocket();
     socketRef.current = socket;
+    setSocketConnected(Boolean(socket.connected));
 
     const heartbeatInterval = setInterval(() => {
       if (socket.connected) {
@@ -858,7 +852,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
       }
     }, 25000);
 
-    socket.on('connect', () => {
+    const onConnect = () => {
       setSocketConnected(true);
       socket.emit('presence:heartbeat');
       Promise.all([
@@ -879,16 +873,16 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           markMessagesRead();
         })
         .catch(() => {});
-    });
+    };
 
-    socket.on('disconnect', (reason) => {
+    const onDisconnect = (reason) => {
       setSocketConnected(false);
       setPartnerTyping(false);
       if (reason !== 'io client disconnect' && hasChatLockRef.current) {
         sessionStorage.removeItem(unlockSessionKey);
         setIsChatLocked(true);
       }
-    });
+    };
 
     const handleWindowOffline = () => {
       if (hasChatLockRef.current) {
@@ -898,7 +892,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     };
     window.addEventListener('offline', handleWindowOffline);
 
-    socket.on('presence:update', ({ userId, isOnline, lastSeenAt }) => {
+    const onPresenceUpdate = ({ userId, isOnline, lastSeenAt }) => {
       setPartner((prev) => {
         if (!prev || prev.id !== userId) return prev;
         return {
@@ -907,18 +901,18 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           lastSeenAt: isOnline ? prev.lastSeenAt : lastSeenAt || new Date().toISOString()
         };
       });
-    });
+    };
 
-    socket.on('typing:update', ({ userId, isTyping }) => {
+    const onTypingUpdate = ({ userId, isTyping }) => {
       setPartner((prev) => {
         if (prev && prev.id === userId) {
           setPartnerTyping(Boolean(isTyping));
         }
         return prev;
       });
-    });
+    };
 
-    socket.on('message:new', (msg) => {
+    const onMessageNew = (msg) => {
       setMessages((prev) => {
         if (prev.some((m) => m.id === msg.id)) return prev;
         return [...prev, msg];
@@ -937,22 +931,22 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
         }
       }
       setTimeout(() => scrollToBottom('smooth'), 50);
-    });
+    };
 
-    socket.on('messages:read', ({ messageIds, readAt }) => {
+    const onMessagesRead = ({ messageIds, readAt }) => {
       const idSet = new Set(messageIds);
       setMessages((prev) =>
         prev.map((m) => (idSet.has(m.id) ? { ...m, readAt } : m))
       );
-    });
+    };
 
-    socket.on('message:reaction', ({ messageId, reactions }) => {
+    const onMessageReaction = ({ messageId, reactions }) => {
       setMessages((prev) =>
         prev.map((m) => (m.id === messageId ? { ...m, reactions } : m))
       );
-    });
+    };
 
-    socket.on('message:updated', (updated) => {
+    const onMessageUpdated = (updated) => {
       setMessages((prev) =>
         prev.map((m) =>
           m.id === updated.id
@@ -960,9 +954,9 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
             : m
         )
       );
-    });
+    };
 
-    socket.on('message:deleted', (deleted) => {
+    const onMessageDeleted = (deleted) => {
       setMessages((prev) =>
         prev.map((m) =>
           m.id === deleted.id
@@ -970,27 +964,53 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
             : m
         )
       );
-    });
+    };
 
-    socket.on('message:scheduled_sent', ({ scheduledId }) => {
+    const onScheduledSent = ({ scheduledId }) => {
       setScheduledMessages((prev) => prev.filter((s) => s.id !== scheduledId));
-    });
+    };
 
-    socket.on('chat:cleared', () => {
+    const onChatCleared = () => {
       setMessages([]);
       setHasMore(false);
       setNextCursor(null);
       setReplyTo(null);
       setEditingMsg(null);
       setSelectedMsgId(null);
-    });
+    };
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('presence:update', onPresenceUpdate);
+    socket.on('typing:update', onTypingUpdate);
+    socket.on('message:new', onMessageNew);
+    socket.on('messages:read', onMessagesRead);
+    socket.on('message:reaction', onMessageReaction);
+    socket.on('message:updated', onMessageUpdated);
+    socket.on('message:deleted', onMessageDeleted);
+    socket.on('message:scheduled_sent', onScheduledSent);
+    socket.on('chat:cleared', onChatCleared);
+
+    if (socket.connected) {
+      onConnect();
+    }
 
     return () => {
       window.removeEventListener('offline', handleWindowOffline);
       clearInterval(heartbeatInterval);
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       if (recordTimerRef.current) clearInterval(recordTimerRef.current);
-      socket.disconnect();
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('presence:update', onPresenceUpdate);
+      socket.off('typing:update', onTypingUpdate);
+      socket.off('message:new', onMessageNew);
+      socket.off('messages:read', onMessagesRead);
+      socket.off('message:reaction', onMessageReaction);
+      socket.off('message:updated', onMessageUpdated);
+      socket.off('message:deleted', onMessageDeleted);
+      socket.off('message:scheduled_sent', onScheduledSent);
+      socket.off('chat:cleared', onChatCleared);
     };
   }, [currentUser.id, scrollToBottom, markMessagesRead]);
 

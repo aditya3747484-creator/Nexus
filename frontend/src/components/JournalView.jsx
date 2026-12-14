@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
+import { getApiBase } from '../utils/serverConfig.js';
 import { BookOpen, Plus, Trash2, X, Calendar } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { loadE2eeState, encryptText, decryptText, isEncryptedPayload } from '../utils/e2ee.js';
@@ -46,7 +47,7 @@ export default function JournalView({ currentUser }) {
       .catch(() => {})
       .finally(() => setLoading(false));
 
-    const socket = io({ withCredentials: true, transports: ['websocket', 'polling'] });
+    const socket = io(getApiBase() || '/', { withCredentials: true, transports: ['websocket', 'polling'] });
     socket.on('space:journal_created', ({ entry }) => {
       setEntries((prev) => (prev.some((e) => e.id === entry.id) ? prev : [entry, ...prev]));
     });

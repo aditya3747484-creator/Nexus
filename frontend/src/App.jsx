@@ -27,6 +27,7 @@ import {
 import { apiFetch, setCsrfToken } from './api/client.js';
 import { ensureRelaySession } from './utils/relayClient.js';
 import { startSyncEngine, runSyncCycle, recordActivity } from './utils/syncEngine.js';
+import { resolveApiUrl } from './utils/serverConfig.js';
 import { loadCustomWallpaper, saveCustomWallpaper } from './utils/wallpaper.js';
 import { loadDisguiseSettings } from './utils/disguise.js';
 import { NEXUS_LAYOUTS, normalizeLayout } from './utils/layouts.js';
@@ -711,7 +712,7 @@ export default function App() {
       try { muted = localStorage.getItem('nexus_soundboard_muted') === 'true'; } catch {}
       if (!muted) {
         try {
-          const audio = new Audio(`/api/soundboard/${evt.clipId}/audio`);
+          const audio = new Audio(resolveApiUrl(`/api/soundboard/${evt.clipId}/audio`));
           audio.play().catch(() => {});
         } catch {}
       }

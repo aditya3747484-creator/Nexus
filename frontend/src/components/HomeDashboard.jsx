@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { io } from 'socket.io-client';
+import { getApiBase } from '../utils/serverConfig.js';
 import {
   Sparkles,
   Pin,
@@ -83,7 +84,7 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
   }, [loadLiveStatus]);
 
   useEffect(() => {
-    const socket = io({
+    const socket = io(getApiBase() || '/', {
       withCredentials: true,
       transports: ['websocket', 'polling']
     });

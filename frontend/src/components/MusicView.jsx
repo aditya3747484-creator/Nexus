@@ -20,6 +20,7 @@ import {
   Shuffle
 } from 'lucide-react';
 import { io } from 'socket.io-client';
+import { getApiBase } from '../utils/serverConfig.js';
 import { apiFetch } from '../api/client.js';
 import AddToPlaylistMenu from './AddToPlaylistMenu.jsx';
 
@@ -139,7 +140,7 @@ export default function MusicView({
   }, [loadMusic]);
 
   useEffect(() => {
-    const socket = io({ withCredentials: true, transports: ['websocket', 'polling'] });
+    const socket = io(getApiBase() || '/', { withCredentials: true, transports: ['websocket', 'polling'] });
     socket.on('music:tracks_updated', () => {
       apiFetch('/api/music/tracks')
         .then((res) => setTracks(res.tracks || []))

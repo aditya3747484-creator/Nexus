@@ -17,6 +17,7 @@ import {
   Flag
 } from 'lucide-react';
 import { io } from 'socket.io-client';
+import { getApiBase } from '../utils/serverConfig.js';
 import { apiFetch } from '../api/client.js';
 import ChessPiece from './ChessPiece.jsx';
 import { playChessSound } from '../utils/chessSound.js';
@@ -171,7 +172,7 @@ export default function GamesView({ currentUser }) {
   }, [loadGame]);
 
   useEffect(() => {
-    const socket = io({ withCredentials: true, transports: ['websocket', 'polling'] });
+    const socket = io(getApiBase() || '/', { withCredentials: true, transports: ['websocket', 'polling'] });
     socket.on('games:state_updated', ({ gameKey, state }) => {
       if (!state) return;
       if (gameKey === 'chess' && Array.isArray(state.board)) {

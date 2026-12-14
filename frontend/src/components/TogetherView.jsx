@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { io } from 'socket.io-client';
+import { getApiBase } from '../utils/serverConfig.js';
 import {
   Sparkles,
   Plus,
@@ -61,7 +62,7 @@ export default function TogetherView({ currentUser }) {
   }, [loadTogether]);
 
   useEffect(() => {
-    const socket = io({ withCredentials: true, transports: ['websocket', 'polling'] });
+    const socket = io(getApiBase() || '/', { withCredentials: true, transports: ['websocket', 'polling'] });
     socket.on('status:live_updated', ({ userId, status }) => {
       if (userId === currentUser.id) setMyStatus(status);
       else setPartnerStatus(status);
