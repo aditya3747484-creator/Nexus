@@ -1,0 +1,21 @@
+{
+  "appId": "com.nexus.companion",
+  "appName": "Nexus",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": [
+      "fedora.tailb01a30.ts.net",
+      "*.youtube.com",
+      "*.youtube-nocookie.com",
+      "*.googlevideo.com",
+      "*.ytimg.com",
+      "nexus-relay.aditya-nexus-2026.workers.dev"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

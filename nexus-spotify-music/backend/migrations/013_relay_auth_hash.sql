@@ -1,0 +1,2 @@
+ALTER TABLE users ADD COLUMN IF NOT EXISTS relay_pwd_salt TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS relay_pwd_hash TEXT;

@@ -1,0 +1,336 @@
+import { useState } from 'react';
+import {
+  UserCog,
+  ShieldCheck,
+  Laptop,
+  Bell,
+  Palette,
+  ArrowLeft,
+  ChevronRight,
+  Monitor,
+  Check,
+  ImagePlus,
+  Trash2
+} from 'lucide-react';
+import { loadCustomWallpaper, saveCustomWallpaper, compressWallpaperFile } from '../utils/wallpaper.js';
+import { NEXUS_THEMES } from '../utils/themes.js';
+import AccountSettings from './AccountSettings.jsx';
+import SecurityDashboard from './SecurityDashboard.jsx';
+
+export default function SettingsPrivacyView({
+  user,
+  onUserUpdated,
+  themeMode,
+  effectiveTheme,
+  onThemeChange,
+  onLogout
+}) {
+  const [activeSection, setActiveSection] = useState(null); // null | 'account' | 'privacy' | 'sessions' | 'notifications' | 'appearance'
+  const [soundChime, setSoundChime] = useState(() => localStorage.getItem('nexus_sound_chime') !== 'false');
+  const [wallpaper, setWallpaper] = useState(() => loadCustomWallpaper());
+  const [wallpaperError, setWallpaperError] = useState('');
+
+  const cards = [
+    {
+      id: 'account',
+      title: 'Account',
+      desc: 'Profile name, avatar, password & sign out',
+      icon: UserCog
+    },
+    {
+      id: 'privacy',
+      title: 'Privacy',
+      desc: 'Read receipts, online status & security',
+      icon: ShieldCheck
+    },
+    {
+      id: 'sessions',
+      title: 'Active Sessions',
+      desc: 'Manage logged-in devices & sessions',
+      icon: Laptop
+    },
+    {
+      id: 'notifications',
+      title: 'Notifications',
+      desc: 'Message chimes and alert preferences',
+      icon: Bell
+    },
+    {
+      id: 'appearance',
+      title: 'Appearance',
+      desc: 'Midnight, Paper, AMOLED, Warm & System',
+      icon: Palette
+    }
+  ];
+
+  const activeMeta = cards.find((c) => c.id === activeSection);
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden nx-bg">
+      {!activeSection ? (
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          <div className="max-w-5xl mx-auto space-y-6">
+            <div className="space-y-1 px-1">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Settings</h1>
+              <p className="text-xs sm:text-sm nx-text-muted">
+                Personalise Nexus, privacy, and your account
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+              {cards.map((card) => {
+                const Icon = card.icon;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => setActiveSection(card.id)}
+                    className="group text-left rounded-3xl border nx-card-interactive p-5 sm:p-6 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between gap-5 min-h-[168px]"
+                  >
+                    <div className="h-14 w-14 rounded-2xl nx-accent-pill border border-[var(--nx-border)] flex items-center justify-center group-hover:scale-105 transition-transform">
+                      <Icon className="h-7 w-7" />
+                    </div>
+
+                    <div className="flex items-end justify-between gap-3">
+                      <div className="space-y-1">
+                        <h2 className="text-base sm:text-lg font-semibold">{card.title}</h2>
+                        <p className="text-xs nx-text-muted leading-relaxed">
+                          {card.desc}
+                        </p>
+                      </div>
+                      <span className="h-8 w-8 rounded-full nx-accent-pill flex items-center justify-center shrink-0 transition-colors">
+                        <ChevronRight className="h-4 w-4" />
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="shrink-0 border-b nx-surface px-4 py-3">
+            <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveSection(null)}
+                className="inline-flex items-center gap-2 text-sm font-semibold hover:opacity-80 transition-opacity"
+              >
+                <ArrowLeft className="h-5 w-5" />
+                <span>{activeMeta?.title}</span>
+              </button>
+              <span className="text-xs nx-text-muted hidden sm:inline">{activeMeta?.desc}</span>
+            </div>
+          </div>
+
+          {activeSection === 'account' && (
+            <AccountSettings
+              user={user}
+              onUserUpdated={onUserUpdated}
+              themeMode={themeMode}
+              onThemeChange={onThemeChange}
+              onOpenSecurity={() => setActiveSection('privacy')}
+              onLogout={onLogout}
+            />
+          )}
+
+          {(activeSection === 'privacy' || activeSection === 'sessions') && <SecurityDashboard />}
+
+          {activeSection === 'notifications' && (
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
+              <div className="max-w-2xl mx-auto rounded-3xl border nx-card p-6 space-y-4">
+                <h2 className="text-base font-semibold">Notification Preferences</h2>
+                <div className="flex items-center justify-between gap-4 py-2">
+                  <div>
+                    <p className="text-sm font-medium">Message Sound Chime</p>
+                    <p className="text-xs nx-text-muted">
+                      Play a soft chime when your partner sends a message
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !soundChime;
+                      setSoundChime(next);
+                      localStorage.setItem('nexus_sound_chime', String(next));
+                    }}
+                    className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                      soundChime ? 'nx-accent-bg' : 'nx-subtle nx-text-muted'
+                    }`}
+                  >
+                    {soundChime ? 'On' : 'Off'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-w-2xl mx-auto rounded-3xl border nx-card p-6 space-y-4 mt-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-semibold">Custom Photo Wallpaper</h2>
+                    <p className="text-xs nx-text-muted mt-0.5">
+                      Pick any photo from your device to use as your personal Nexus background.
+                    </p>
+                  </div>
+                  {wallpaper?.dataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        saveCustomWallpaper(null);
+                        setWallpaper(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-500/30 text-xs text-rose-500 hover:bg-rose-500/10"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+
+                {wallpaperError && (
+                  <p className="text-xs text-rose-500">{wallpaperError}</p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="cursor-pointer inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl nx-accent-bg text-xs font-semibold hover:opacity-90">
+                    <ImagePlus className="h-4 w-4" />
+                    <span>{wallpaper?.dataUrl ? 'Change Photo' : 'Choose Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setWallpaperError('');
+                        try {
+                          const dataUrl = await compressWallpaperFile(file);
+                          const next = { dataUrl, dim: wallpaper?.dim ?? 0.55 };
+                          saveCustomWallpaper(next);
+                          setWallpaper(next);
+                        } catch (err) {
+                          setWallpaperError(err.message || 'Could not set wallpaper.');
+                        }
+                      }}
+                    />
+                  </label>
+
+                  {wallpaper?.dataUrl && (
+                    <div className="h-16 w-28 rounded-xl overflow-hidden border border-[var(--nx-border)] shrink-0">
+                      <img src={wallpaper.dataUrl} alt="Wallpaper preview" className="h-full w-full object-cover" />
+                    </div>
+                  )}
+                </div>
+
+                {wallpaper?.dataUrl && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between text-xs nx-text-muted">
+                      <span>Background Dim / Readability</span>
+                      <span>{Math.round((wallpaper.dim ?? 0.55) * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.15}
+                      max={0.85}
+                      step={0.05}
+                      value={wallpaper.dim ?? 0.55}
+                      onChange={(e) => {
+                        const next = { ...wallpaper, dim: Number(e.target.value) };
+                        saveCustomWallpaper(next);
+                        setWallpaper(next);
+                      }}
+                      className="w-full accent-[var(--nx-accent)] cursor-pointer"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeSection === 'appearance' && (
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
+              <div className="max-w-2xl mx-auto rounded-3xl border nx-card p-6 space-y-5">
+                <div>
+                  <h2 className="text-base font-semibold">Nexus Theme</h2>
+                  <p className="text-xs nx-text-muted mt-0.5">
+                    Switches instantly across every app and saves automatically.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {NEXUS_THEMES.map((theme) => {
+                    const selected = themeMode === theme.id;
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        onClick={() => onThemeChange(theme.id)}
+                        className={`text-left p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${
+                          selected
+                            ? 'border-[var(--nx-accent)] bg-[var(--nx-accent-soft)]'
+                            : 'border-[var(--nx-border)] hover:border-[var(--nx-border-strong)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            {theme.swatches.map((hex) => (
+                              <span
+                                key={hex}
+                                className="h-4 w-4 rounded-full border border-white/20 shadow-xs"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </div>
+                          {selected && (
+                            <span className="h-5 w-5 rounded-full nx-accent-bg flex items-center justify-center">
+                              <Check className="h-3 w-3" />
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <div className="text-sm font-semibold">{theme.name}</div>
+                          <div className="text-xs nx-text-muted mt-0.5 leading-snug">
+                            {theme.desc}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onThemeChange('system')}
+                  className={`w-full text-left p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                    themeMode === 'system'
+                      ? 'border-[var(--nx-accent)] bg-[var(--nx-accent-soft)]'
+                      : 'border-[var(--nx-border)] hover:border-[var(--nx-border-strong)]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="h-9 w-9 rounded-xl nx-subtle flex items-center justify-center">
+                      <Monitor className="h-4 w-4 nx-accent-text" />
+                    </div>
+                    <div>
+                      <div className="text-sm font-semibold">Auto (Match System)</div>
+                      <div className="text-xs nx-text-muted">
+                        Uses Nexus Paper during the day and Nexus Midnight in dark mode
+                        {themeMode === 'system' ? ` (currently ${effectiveTheme})` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  {themeMode === 'system' && (
+                    <span className="h-5 w-5 rounded-full nx-accent-bg flex items-center justify-center shrink-0">
+                      <Check className="h-3 w-3" />
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

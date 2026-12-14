@@ -1,0 +1,7 @@
+[Unit]
+Description=Nexus Chat Daily PostgreSQL & Config Backup
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/srv/server/projects/nexus-chat/scripts/backup.sh

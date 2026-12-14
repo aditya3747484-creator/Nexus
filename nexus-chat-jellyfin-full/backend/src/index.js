@@ -1,0 +1,145 @@
+import http from 'node:http';
+import express from 'express';
+import helmet from 'helmet';
+import cors from 'cors';
+import { Server as SocketIOServer } from 'socket.io';
+import { env } from './config/env.js';
+import { pool } from './db/pool.js';
+import { sessionMiddleware, hydrateSessionUser } from './middleware/session.js';
+import { csrfProtection } from './middleware/csrf.js';
+import { healthRouter } from './routes/health.js';
+import { authRouter } from './routes/auth.js';
+import { adminRouter } from './routes/admin.js';
+import { messagesRouter, processDueScheduledMessages } from './routes/messages.js';
+import { statusRouter } from './routes/status.js';
+import { spaceRouter } from './routes/space.js';
+import { musicRouter } from './routes/music.js';
+import { gamesRouter } from './routes/games.js';
+import { jellyfinRouter } from './routes/jellyfin.js';
+import { securityRouter } from './routes/security.js';
+import { accountRouter } from './routes/account.js';
+import { registerPresenceHandlers } from './realtime/presence.js';
+
+const app = express();
+const server = http.createServer(app);
+
+app.set('trust proxy', env.trustProxy);
+
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        connectSrc: ["'self'", 'ws:', 'wss:'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        mediaSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
+        frameSrc: ["'self'", 'https://www.youtube.com', 'https://www.youtube-nocookie.com'],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        scriptSrc: ["'self'", 'https://www.youtube.com', 'https://s.ytimg.com']
+      }
+    }
+  })
+);
+
+app.use(
+  cors({
+    origin: env.appOrigin,
+    credentials: true
+  })
+);
+
+app.use('/api/messages', express.json({ limit: '10mb' }));
+app.use('/api/status', express.json({ limit: '5mb' }));
+app.use('/api/space', express.json({ limit: '5mb' }));
+app.use('/api/music', express.json({ limit: '25mb' }));
+app.use(express.json({ limit: '512kb' }));
+app.use(sessionMiddleware);
+app.use(hydrateSessionUser);
+app.use(csrfProtection);
+
+const io = new SocketIOServer(server, {
+  pingInterval: 10000,
+  pingTimeout: 8000,
+  cors: {
+    origin: env.appOrigin,
+    credentials: true
+  }
+});
+
+app.set('io', io);
+
+app.use('/api', healthRouter);
+app.use('/api/auth', authRouter);
+app.use('/api/admin', adminRouter);
+app.use('/api/messages', messagesRouter);
+app.use('/api/security', securityRouter);
+app.use('/api/account', accountRouter);
+app.use('/api/status', statusRouter);
+app.use('/api/space', spaceRouter);
+app.use('/api/music', musicRouter);
+app.use('/api/games', gamesRouter);
+app.use('/api/jellyfin', jellyfinRouter);
+
+app.use((_req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
+app.use((err, _req, res, _next) => {
+  console.error('Unhandled error:', err.message);
+  res.status(500).json({ error: 'Internal server error' });
+});
+
+// Share Express session with Socket.IO handshake
+io.engine.use(sessionMiddleware);
+
+io.use(async (socket, next) => {
+  const userId = socket.request.session?.userId;
+  const sid = socket.request.sessionID;
+  if (!userId || !sid) {
+    return next(new Error('Unauthorized'));
+  }
+  try {
+    const { rows } = await pool.query(
+      `SELECT u.id, u.username, u.role, u.is_active, s.is_revoked
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.sid = $1 AND s.user_id = $2 AND s.expire > NOW()`,
+      [sid, userId]
+    );
+    const record = rows[0];
+    if (!record || record.is_revoked || !record.is_active) {
+      return next(new Error('Unauthorized'));
+    }
+    socket.user = { id: record.id, username: record.username, role: record.role };
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+});
+
+io.on('connection', (socket) => {
+  socket.join(`user:${socket.user.id}`);
+  registerPresenceHandlers(io, socket);
+  socket.emit('system:status', { phase: 7, authenticated: true, userId: socket.user.id });
+});
+
+const scheduledTimer = setInterval(() => {
+  processDueScheduledMessages(io);
+}, 10000);
+
+server.listen(env.port, '0.0.0.0', () => {
+  console.log(`Nexus Chat backend listening on port ${env.port} (${env.nodeEnv})`);
+});
+
+async function shutdown(signal) {
+  console.log(`Received ${signal}, shutting down gracefully...`);
+  clearInterval(scheduledTimer);
+  io.close();
+  server.close(async () => {
+    await pool.end();
+    process.exit(0);
+  });
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

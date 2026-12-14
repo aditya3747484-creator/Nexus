@@ -1,0 +1,981 @@
+import { useEffect, useState } from 'react';
+import {
+  Search,
+  Play,
+  Pause,
+  Heart,
+  ListMusic,
+  Clock,
+  Sparkles,
+  Plus,
+  Trash2,
+  X,
+  Radio,
+  Music2,
+  Loader2,
+  Home,
+  Disc,
+  Mic2,
+  ArrowLeft
+} from 'lucide-react';
+import { apiFetch } from '../api/client.js';
+
+const DISCOVERY_MOODS = [
+  { label: 'Trending Hits', query: 'top trending songs 2026', grad: 'from-rose-500/30 to-amber-500/20' },
+  { label: 'Romantic Vibes', query: 'hindi romantic lofi songs', grad: 'from-pink-500/30 to-fuchsia-500/20' },
+  { label: 'Late Night Chill', query: 'late night chill lofi beats', grad: 'from-indigo-500/30 to-cyan-500/20' },
+  { label: 'Bollywood Mix', query: 'latest bollywood hit songs', grad: 'from-orange-500/30 to-rose-500/20' },
+  { label: 'Pop Anthems', query: 'english pop hits playlist', grad: 'from-emerald-500/30 to-teal-500/20' },
+  { label: 'Workout Energy', query: 'gym workout phonk hype music', grad: 'from-amber-500/30 to-red-500/20' }
+];
+
+function toPlayableTrack(item) {
+  return {
+    id: `nextune:${item.videoId}`,
+    provider: 'nextune',
+    sourceType: 'youtube',
+    youtubeVideoId: item.videoId,
+    youtubeId: item.videoId,
+    videoId: item.videoId,
+    title: item.title || 'Untitled Track',
+    artist: item.artist || 'YouTube Music',
+    album: 'NexTune',
+    coverUrl: item.thumbnailUrl || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+    durationText: item.durationText || ''
+  };
+}
+
+export default function NexTuneView({
+  currentTrack = null,
+  isPlaying = false,
+  onPlayTrack,
+  onTogglePlay,
+  listenTogether = false,
+  onSyncPlayTrack = null
+}) {
+  const [section, setSection] = useState('home'); // 'home' | 'search' | 'artists' | 'albums' | 'liked' | 'playlists' | 'history'
+  const [searchFilter, setSearchFilter] = useState('all'); // 'all' | 'songs' | 'artists' | 'albums'
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [results, setResults] = useState([]);
+  const [artistResults, setArtistResults] = useState([]);
+  const [albumResults, setAlbumResults] = useState([]);
+
+  const [selectedArtist, setSelectedArtist] = useState(null);
+  const [artistTracks, setArtistTracks] = useState([]);
+  const [loadingArtist, setLoadingArtist] = useState(false);
+
+  const [selectedAlbum, setSelectedAlbum] = useState(null);
+  const [albumTracks, setAlbumTracks] = useState([]);
+  const [loadingAlbum, setLoadingAlbum] = useState(false);
+
+  const [liked, setLiked] = useState([]);
+  const [playlists, setPlaylists] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [loadingLibrary, setLoadingLibrary] = useState(true);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [creatingPl, setCreatingPl] = useState(false);
+  const [activePlaylistId, setActivePlaylistId] = useState(null);
+  const [playlistPickerTrack, setPlaylistPickerTrack] = useState(null);
+  const [notice, setNotice] = useState('');
+
+  const loadLibrary = async () => {
+    setLoadingLibrary(true);
+    try {
+      const data = await apiFetch('/api/nextune/library');
+      setLiked(data.liked || []);
+      setPlaylists(data.playlists || []);
+      setHistory(data.history || []);
+    } catch {
+      // Ignore
+    } finally {
+      setLoadingLibrary(false);
+    }
+  };
+
+  useEffect(() => {
+    loadLibrary();
+  }, []);
+
+  const runSearch = async (qText, typeOverride = searchFilter) => {
+    const clean = String(qText || '').trim();
+    if (!clean) return;
+    setSection('search');
+    setSelectedArtist(null);
+    setSelectedAlbum(null);
+    setSearching(true);
+    setSearchError('');
+    try {
+      const data = await apiFetch(
+        `/api/nextune/search?q=${encodeURIComponent(clean)}&type=${encodeURIComponent(typeOverride)}`
+      );
+      setResults(data.items || []);
+      setArtistResults(data.artists || []);
+      setAlbumResults(data.albums || []);
+      if (!data.items?.length && !data.artists?.length && !data.albums?.length) {
+        setSearchError('No results found. Try another song, artist, or album.');
+      }
+    } catch (err) {
+      setSearchError(err.message || 'Search failed.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    runSearch(query, searchFilter);
+  };
+
+  const openArtistDetail = async (artistObj) => {
+    setSelectedArtist(artistObj);
+    setSection('artists');
+    setLoadingArtist(true);
+    try {
+      const data = await apiFetch(
+        `/api/nextune/search?q=${encodeURIComponent(artistObj.name)}&type=songs`
+      );
+      setArtistTracks(data.items || []);
+    } catch {
+      setArtistTracks([]);
+    } finally {
+      setLoadingArtist(false);
+    }
+  };
+
+  const openAlbumDetail = async (albumObj) => {
+    setSelectedAlbum(albumObj);
+    setSection('albums');
+    setLoadingAlbum(true);
+    try {
+      const data = await apiFetch(
+        `/api/nextune/album-tracks?listId=${encodeURIComponent(albumObj.listId)}`
+      );
+      setAlbumTracks(data.items || []);
+    } catch {
+      setAlbumTracks([]);
+    } finally {
+      setLoadingAlbum(false);
+    }
+  };
+
+  const handlePlayItem = (item, list) => {
+    const track = toPlayableTrack(item);
+    const active = currentTrack?.id === track.id;
+    if (active) {
+      onTogglePlay?.();
+      return;
+    }
+    const queue = (list || [item]).map(toPlayableTrack);
+    onPlayTrack?.(track, queue);
+    apiFetch('/api/nextune/history', {
+      method: 'POST',
+      body: JSON.stringify({
+        videoId: item.videoId,
+        title: item.title,
+        artist: item.artist,
+        thumbnailUrl: item.thumbnailUrl,
+        durationText: item.durationText
+      })
+    })
+      .then(() => {
+        setHistory((prev) =>
+          [{ ...item, id: `local-${Date.now()}` }, ...prev.filter((h) => h.videoId !== item.videoId)].slice(
+            0,
+            40
+          )
+        );
+      })
+      .catch(() => {});
+  };
+
+  const likedIds = new Set(liked.map((t) => t.videoId));
+
+  const toggleLike = async (item) => {
+    const isLiked = likedIds.has(item.videoId);
+    try {
+      if (isLiked) {
+        await apiFetch(`/api/nextune/liked/${encodeURIComponent(item.videoId)}`, { method: 'DELETE' });
+        setLiked((prev) => prev.filter((t) => t.videoId !== item.videoId));
+      } else {
+        await apiFetch('/api/nextune/liked', {
+          method: 'POST',
+          body: JSON.stringify({
+            videoId: item.videoId,
+            title: item.title,
+            artist: item.artist,
+            thumbnailUrl: item.thumbnailUrl,
+            durationText: item.durationText
+          })
+        });
+        setLiked((prev) => [item, ...prev.filter((t) => t.videoId !== item.videoId)]);
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  const createPlaylist = async (e) => {
+    e.preventDefault();
+    const name = newPlaylistName.trim();
+    if (!name || creatingPl) return;
+    setCreatingPl(true);
+    try {
+      const data = await apiFetch('/api/nextune/playlists', {
+        method: 'POST',
+        body: JSON.stringify({ name })
+      });
+      if (data.playlist) {
+        setPlaylists((prev) => [data.playlist, ...prev]);
+        setNewPlaylistName('');
+      }
+    } catch {
+      // Ignore
+    } finally {
+      setCreatingPl(false);
+    }
+  };
+
+  const addTrackToPlaylist = async (playlistId, item) => {
+    try {
+      await apiFetch(`/api/nextune/playlists/${playlistId}/items`, {
+        method: 'POST',
+        body: JSON.stringify({
+          videoId: item.videoId,
+          title: item.title,
+          artist: item.artist,
+          thumbnailUrl: item.thumbnailUrl,
+          durationText: item.durationText
+        })
+      });
+      setPlaylistPickerTrack(null);
+      setNotice(`Added "${item.title}" to playlist.`);
+      setTimeout(() => setNotice(''), 2500);
+      loadLibrary();
+    } catch {
+      // Ignore
+    }
+  };
+
+  const deletePlaylist = async (playlistId) => {
+    try {
+      await apiFetch(`/api/nextune/playlists/${playlistId}`, { method: 'DELETE' });
+      setPlaylists((prev) => prev.filter((p) => p.id !== playlistId));
+      if (activePlaylistId === playlistId) setActivePlaylistId(null);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const renderSongRow = (item, list) => {
+    const active = currentTrack?.id === `nextune:${item.videoId}`;
+    const isLiked = likedIds.has(item.videoId);
+    return (
+      <div
+        key={`${item.videoId}-${item.id || ''}`}
+        onClick={() => handlePlayItem(item, list)}
+        className={`group flex items-center justify-between gap-2.5 sm:gap-3 px-2.5 sm:px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer ${
+          active
+            ? 'bg-emerald-500/15 border border-emerald-500/30'
+            : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+        }`}
+      >
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="h-11 w-11 sm:h-12 sm:w-12 rounded-lg shrink-0 overflow-hidden relative bg-zinc-800/50">
+            <img
+              src={item.thumbnailUrl || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`}
+              alt=""
+              className="h-full w-full object-cover"
+            />
+            <div
+              className={`absolute inset-0 bg-black/45 flex items-center justify-center transition-opacity ${
+                active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+              }`}
+            >
+              {active && isPlaying ? (
+                <Pause className="h-5 w-5 text-white" />
+              ) : (
+                <Play className="h-5 w-5 text-white ml-0.5" />
+              )}
+            </div>
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className={`text-sm font-semibold truncate ${active ? 'text-emerald-400' : ''}`}>
+              {item.title}
+            </div>
+            <div className="text-xs nx-text-muted truncate mt-0.5">
+              {item.artist}
+              {item.durationText ? ` • ${item.durationText}` : ''}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+          {onSyncPlayTrack && (
+            <button
+              type="button"
+              onClick={() => {
+                const track = toPlayableTrack(item);
+                const queue = (list || [item]).map(toPlayableTrack);
+                onSyncPlayTrack(track, queue);
+              }}
+              title="Play & Sync with partner"
+              className={`inline-flex items-center gap-1 p-2 sm:px-2.5 sm:py-1.5 rounded-full text-xs font-bold transition-all ${
+                active && listenTogether
+                  ? 'bg-gradient-to-r from-rose-500 to-fuchsia-600 text-white shadow-sm'
+                  : 'border border-[var(--nx-border-strong)] hover:border-emerald-500/60 hover:text-emerald-500 nx-text-muted'
+              }`}
+            >
+              <Radio className={`h-3.5 w-3.5 ${active && listenTogether && isPlaying ? 'animate-pulse' : ''}`} />
+              <span className="hidden sm:inline">{active && listenTogether ? 'Synced' : 'Sync'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => toggleLike(item)}
+            title={isLiked ? 'Remove from NexTune Liked' : 'Save to NexTune Liked'}
+            className={`p-2 rounded-full transition-colors ${
+              isLiked ? 'text-rose-500' : 'nx-text-muted hover:text-[var(--nx-text)]'
+            }`}
+          >
+            <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setPlaylistPickerTrack(item)}
+            title="Add to NexTune Playlist"
+            className="p-2 rounded-full nx-text-muted hover:text-[var(--nx-text)]"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  // Derive known artists from search + library if user opens Artists tab directly
+  const derivedArtists = artistResults.length > 0
+    ? artistResults
+    : Array.from(
+        new Map(
+          [...history, ...liked]
+            .filter((t) => t.artist && t.artist !== 'YouTube Music')
+            .map((t) => [t.artist, { channelId: t.artist, name: t.artist, avatarUrl: t.thumbnailUrl, subtitle: 'From your listening' }])
+        ).values()
+      ).slice(0, 12);
+
+  const activePlaylist = playlists.find((p) => p.id === activePlaylistId) || null;
+
+  return (
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 pb-28">
+      <div className="max-w-5xl mx-auto space-y-5">
+        {/* NexTune Hero + Prominent Search Bar + Navigation */}
+        <div className="rounded-3xl border border-[var(--nx-border)] bg-gradient-to-br from-rose-600/20 via-[var(--nx-surface)] to-indigo-600/20 p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-rose-500 to-amber-500 text-white shadow-lg flex items-center justify-center shrink-0">
+                <Radio className="h-6 w-6" />
+              </div>
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-widest text-rose-400">
+                  Your Personal Music Stream
+                </div>
+                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">NexTune</h1>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5 max-w-full">
+              {[
+                { id: 'home', label: 'Home', icon: Home },
+                { id: 'search', label: 'Search', icon: Search },
+                { id: 'artists', label: 'Artists', icon: Mic2 },
+                { id: 'albums', label: 'Albums', icon: Disc },
+                { id: 'playlists', label: `Playlists (${playlists.length})`, icon: ListMusic },
+                { id: 'liked', label: `Liked (${liked.length})`, icon: Heart },
+                { id: 'history', label: 'Recent', icon: Clock }
+              ].map((t) => {
+                const Icon = t.icon;
+                const active = section === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setSection(t.id);
+                      setActivePlaylistId(null);
+                      setSelectedArtist(null);
+                      setSelectedAlbum(null);
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-all ${
+                      active
+                        ? 'nx-accent-bg shadow-sm'
+                        : 'nx-subtle border border-[var(--nx-border)] nx-text-muted hover:text-[var(--nx-text)]'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3" />
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Search Bar */}
+          <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="h-4 w-4 nx-text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search songs, artists, albums, or playlists..."
+                className="w-full rounded-2xl border border-[var(--nx-border)] bg-black/20 dark:bg-black/35 pl-10 pr-9 py-2.5 text-sm outline-none focus:border-[var(--nx-accent)]"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 nx-text-muted hover:text-[var(--nx-text)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              disabled={searching || !query.trim()}
+              className="px-4 py-2.5 rounded-2xl nx-accent-bg text-xs sm:text-sm font-bold shadow-md disabled:opacity-50 inline-flex items-center gap-1.5 shrink-0"
+            >
+              {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+              <span>Search</span>
+            </button>
+          </form>
+
+          {/* Search Type Filter Pills */}
+          {section === 'search' && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'songs', label: 'Songs' },
+                { id: 'artists', label: 'Artists' },
+                { id: 'albums', label: 'Albums & Playlists' }
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setSearchFilter(f.id);
+                    if (query.trim()) runSearch(query, f.id);
+                  }}
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all ${
+                    searchFilter === f.id
+                      ? 'bg-white text-black dark:bg-white dark:text-black'
+                      : 'nx-subtle border border-[var(--nx-border)] nx-text-muted'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {notice && (
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-medium text-emerald-400">
+            {notice}
+          </div>
+        )}
+
+        {/* HOME SECTION */}
+        {section === 'home' && (
+          <div className="space-y-5">
+            {/* Quick Mood / Mix Cards */}
+            <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-rose-400" />
+                  <span>Explore Mixes &amp; Moods</span>
+                </h2>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {DISCOVERY_MOODS.map((m) => (
+                  <button
+                    key={m.label}
+                    type="button"
+                    onClick={() => {
+                      setQuery(m.query);
+                      runSearch(m.query, 'all');
+                    }}
+                    className={`p-3.5 rounded-2xl border border-[var(--nx-border)] bg-gradient-to-br ${m.grad} text-left hover:scale-[1.01] transition-transform`}
+                  >
+                    <div className="text-xs sm:text-sm font-bold">{m.label}</div>
+                    <div className="text-[11px] nx-text-muted mt-0.5">Tap to discover</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Jump Back In (Recently Played) */}
+            {history.length > 0 && (
+              <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold">Jump Back In</h2>
+                  <button
+                    type="button"
+                    onClick={() => setSection('history')}
+                    className="text-xs nx-accent-text hover:underline"
+                  >
+                    See all
+                  </button>
+                </div>
+                <div className="space-y-1">
+                  {history.slice(0, 5).map((item) => renderSongRow(item, history))}
+                </div>
+              </div>
+            )}
+
+            {/* Quick Library Summary */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setSection('liked')}
+                className="p-4 rounded-3xl border nx-card-interactive text-left flex items-center justify-between gap-3"
+              >
+                <div>
+                  <div className="text-sm font-bold">Liked Songs</div>
+                  <div className="text-xs nx-text-muted mt-0.5">{liked.length} saved tracks</div>
+                </div>
+                <div className="h-10 w-10 rounded-2xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
+                  <Heart className="h-5 w-5 fill-current" />
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSection('playlists')}
+                className="p-4 rounded-3xl border nx-card-interactive text-left flex items-center justify-between gap-3"
+              >
+                <div>
+                  <div className="text-sm font-bold">NexTune Playlists</div>
+                  <div className="text-xs nx-text-muted mt-0.5">{playlists.length} playlists</div>
+                </div>
+                <div className="h-10 w-10 rounded-2xl nx-accent-pill flex items-center justify-center">
+                  <ListMusic className="h-5 w-5" />
+                </div>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* SEARCH SECTION */}
+        {section === 'search' && (
+          <div className="space-y-4">
+            {searching && (
+              <div className="rounded-3xl border nx-card py-12 flex items-center justify-center gap-2 text-xs nx-text-muted">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Searching YouTube Music...</span>
+              </div>
+            )}
+            {!searching && searchError && (
+              <div className="rounded-3xl border nx-card py-8 text-center text-xs text-amber-400">
+                {searchError}
+              </div>
+            )}
+            {!searching && !searchError && results.length === 0 && artistResults.length === 0 && albumResults.length === 0 && (
+              <div className="rounded-3xl border nx-card py-12 text-center space-y-2">
+                <Music2 className="h-9 w-9 mx-auto nx-text-muted opacity-60" />
+                <p className="text-xs nx-text-muted">
+                  Search any song, artist, or album above to start streaming.
+                </p>
+              </div>
+            )}
+
+            {!searching && artistResults.length > 0 && (searchFilter === 'all' || searchFilter === 'artists') && (
+              <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
+                <h2 className="text-sm font-bold">Artists</h2>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {artistResults.slice(0, 8).map((ar) => (
+                    <button
+                      key={ar.channelId}
+                      type="button"
+                      onClick={() => openArtistDetail(ar)}
+                      className="p-3 rounded-2xl border border-[var(--nx-border)] nx-card-interactive text-center space-y-2"
+                    >
+                      <div className="h-14 w-14 rounded-full mx-auto overflow-hidden bg-zinc-800/60 flex items-center justify-center">
+                        {ar.avatarUrl ? (
+                          <img src={ar.avatarUrl} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <Mic2 className="h-6 w-6 nx-text-muted" />
+                        )}
+                      </div>
+                      <div className="text-xs font-bold truncate">{ar.name}</div>
+                      <div className="text-[10px] nx-text-muted truncate">{ar.subtitle}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!searching && albumResults.length > 0 && (searchFilter === 'all' || searchFilter === 'albums') && (
+              <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
+                <h2 className="text-sm font-bold">Albums &amp; Playlists</h2>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {albumResults.slice(0, 8).map((al) => (
+                    <button
+                      key={al.listId}
+                      type="button"
+                      onClick={() => openAlbumDetail(al)}
+                      className="p-3 rounded-2xl border border-[var(--nx-border)] nx-card-interactive text-left space-y-2"
+                    >
+                      <div className="aspect-square rounded-xl overflow-hidden bg-zinc-800/60 flex items-center justify-center">
+                        {al.coverUrl ? (
+                          <img src={al.coverUrl} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <Disc className="h-8 w-8 nx-text-muted" />
+                        )}
+                      </div>
+                      <div className="text-xs font-bold truncate">{al.title}</div>
+                      <div className="text-[10px] nx-text-muted truncate">
+                        {al.artist} • {al.trackCountText}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!searching && results.length > 0 && (searchFilter === 'all' || searchFilter === 'songs') && (
+              <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
+                <h2 className="text-sm font-bold">Songs ({results.length})</h2>
+                <div className="space-y-1">{results.map((item) => renderSongRow(item, results))}</div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ARTISTS SECTION */}
+        {section === 'artists' && (
+          <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-4">
+            {selectedArtist ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSelectedArtist(null)}
+                  className="inline-flex items-center gap-1 text-xs nx-accent-text hover:underline"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>All Artists</span>
+                </button>
+                <div className="flex items-center gap-4">
+                  <div className="h-16 w-16 rounded-full overflow-hidden bg-zinc-800/60 shrink-0 flex items-center justify-center">
+                    {selectedArtist.avatarUrl ? (
+                      <img src={selectedArtist.avatarUrl} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <Mic2 className="h-7 w-7 nx-text-muted" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] uppercase tracking-wider font-bold text-rose-400">Artist</div>
+                    <h2 className="text-lg sm:text-xl font-extrabold truncate">{selectedArtist.name}</h2>
+                    <div className="text-xs nx-text-muted">{selectedArtist.subtitle}</div>
+                  </div>
+                </div>
+                {loadingArtist ? (
+                  <div className="py-8 text-center text-xs nx-text-muted">Loading artist tracks...</div>
+                ) : artistTracks.length === 0 ? (
+                  <div className="py-8 text-center text-xs nx-text-muted">No tracks found for this artist.</div>
+                ) : (
+                  <div className="space-y-1">
+                    {artistTracks.map((item) => renderSongRow(item, artistTracks))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <h2 className="text-sm font-bold">Artists</h2>
+                {derivedArtists.length === 0 ? (
+                  <div className="py-8 text-center text-xs nx-text-muted">
+                    Search for an artist or play songs to see artists here.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {derivedArtists.map((ar) => (
+                      <button
+                        key={ar.channelId}
+                        type="button"
+                        onClick={() => openArtistDetail(ar)}
+                        className="p-3.5 rounded-2xl border border-[var(--nx-border)] nx-card-interactive text-center space-y-2"
+                      >
+                        <div className="h-16 w-16 rounded-full mx-auto overflow-hidden bg-zinc-800/60 flex items-center justify-center">
+                          {ar.avatarUrl ? (
+                            <img src={ar.avatarUrl} alt="" className="h-full w-full object-cover" />
+                          ) : (
+                            <Mic2 className="h-6 w-6 nx-text-muted" />
+                          )}
+                        </div>
+                        <div className="text-xs font-bold truncate">{ar.name}</div>
+                        <div className="text-[10px] nx-text-muted truncate">{ar.subtitle}</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ALBUMS SECTION */}
+        {section === 'albums' && (
+          <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-4">
+            {selectedAlbum ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSelectedAlbum(null)}
+                  className="inline-flex items-center gap-1 text-xs nx-accent-text hover:underline"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>All Albums</span>
+                </button>
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                  <div className="flex items-center gap-4">
+                    <div className="h-20 w-20 rounded-2xl overflow-hidden bg-zinc-800/60 shrink-0 flex items-center justify-center">
+                      {selectedAlbum.coverUrl ? (
+                        <img src={selectedAlbum.coverUrl} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <Disc className="h-8 w-8 nx-text-muted" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider font-bold text-rose-400">Album / Playlist</div>
+                      <h2 className="text-lg font-extrabold truncate">{selectedAlbum.title}</h2>
+                      <div className="text-xs nx-text-muted">{selectedAlbum.artist}</div>
+                    </div>
+                  </div>
+                  {albumTracks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handlePlayItem(albumTracks[0], albumTracks)}
+                      className="px-4 py-2 rounded-full nx-accent-bg text-xs font-bold inline-flex items-center gap-1.5 self-start sm:self-auto"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>Play All</span>
+                    </button>
+                  )}
+                </div>
+                {loadingAlbum ? (
+                  <div className="py-8 text-center text-xs nx-text-muted">Loading album tracks...</div>
+                ) : albumTracks.length === 0 ? (
+                  <div className="py-8 text-center text-xs nx-text-muted">No tracks found in this album.</div>
+                ) : (
+                  <div className="space-y-1">
+                    {albumTracks.map((item) => renderSongRow(item, albumTracks))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold">Albums &amp; Curated Playlists</h2>
+                  <button
+                    type="button"
+                    onClick={() => runSearch(query.trim() || 'top music albums 2026', 'albums')}
+                    className="text-xs nx-accent-text hover:underline"
+                  >
+                    Discover Albums
+                  </button>
+                </div>
+                {albumResults.length === 0 ? (
+                  <div className="py-8 text-center space-y-2">
+                    <Disc className="h-9 w-9 mx-auto nx-text-muted opacity-60" />
+                    <p className="text-xs nx-text-muted">
+                      Search for an album or tap Discover Albums above to browse full tracklists.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {albumResults.map((al) => (
+                      <button
+                        key={al.listId}
+                        type="button"
+                        onClick={() => openAlbumDetail(al)}
+                        className="p-3 rounded-2xl border border-[var(--nx-border)] nx-card-interactive text-left space-y-2"
+                      >
+                        <div className="aspect-square rounded-xl overflow-hidden bg-zinc-800/60 flex items-center justify-center">
+                          {al.coverUrl ? (
+                            <img src={al.coverUrl} alt="" className="h-full w-full object-cover" />
+                          ) : (
+                            <Disc className="h-8 w-8 nx-text-muted" />
+                          )}
+                        </div>
+                        <div className="text-xs font-bold truncate">{al.title}</div>
+                        <div className="text-[10px] nx-text-muted truncate">
+                          {al.artist} • {al.trackCountText}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* LIKED SONGS */}
+        {section === 'liked' && (
+          <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
+            <h2 className="text-sm font-bold">NexTune Liked Songs ({liked.length})</h2>
+            {loadingLibrary ? (
+              <div className="py-8 text-center text-xs nx-text-muted">Loading...</div>
+            ) : liked.length === 0 ? (
+              <div className="py-8 text-center text-xs nx-text-muted">
+                Tap the heart on any NexTune song to save it here.
+              </div>
+            ) : (
+              <div className="space-y-1">{liked.map((item) => renderSongRow(item, liked))}</div>
+            )}
+          </div>
+        )}
+
+        {/* PLAYLISTS */}
+        {section === 'playlists' && (
+          <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-4">
+            {activePlaylist ? (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setActivePlaylistId(null)}
+                      className="text-xs nx-accent-text hover:underline mb-1"
+                    >
+                      ← All NexTune Playlists
+                    </button>
+                    <h2 className="text-base font-bold">{activePlaylist.name}</h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => deletePlaylist(activePlaylist.id)}
+                    className="p-2 rounded-xl text-rose-400 hover:bg-rose-500/10"
+                    title="Delete playlist"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+                {activePlaylist.items?.length ? (
+                  <div className="space-y-1">
+                    {activePlaylist.items.map((item) => renderSongRow(item, activePlaylist.items))}
+                  </div>
+                ) : (
+                  <div className="py-8 text-center text-xs nx-text-muted">
+                    This playlist is empty. Search songs and tap + to add tracks.
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <form onSubmit={createPlaylist} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newPlaylistName}
+                    onChange={(e) => setNewPlaylistName(e.target.value)}
+                    placeholder="New NexTune playlist name..."
+                    className="flex-1 rounded-xl border border-[var(--nx-border)] nx-subtle px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={creatingPl || !newPlaylistName.trim()}
+                    className="px-3.5 py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
+                  >
+                    Create
+                  </button>
+                </form>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {playlists.map((pl) => (
+                    <button
+                      key={pl.id}
+                      type="button"
+                      onClick={() => setActivePlaylistId(pl.id)}
+                      className="text-left p-4 rounded-2xl border border-[var(--nx-border)] nx-card-interactive flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold truncate">{pl.name}</div>
+                        <div className="text-xs nx-text-muted mt-0.5">
+                          {pl.items?.length || 0} tracks
+                        </div>
+                      </div>
+                      <ListMusic className="h-5 w-5 nx-accent-text shrink-0" />
+                    </button>
+                  ))}
+                  {playlists.length === 0 && (
+                    <div className="col-span-full py-6 text-center text-xs nx-text-muted">
+                      No NexTune playlists yet. Create one above!
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* RECENTLY PLAYED */}
+        {section === 'history' && (
+          <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
+            <h2 className="text-sm font-bold">Recently Played in NexTune</h2>
+            {history.length === 0 ? (
+              <div className="py-8 text-center text-xs nx-text-muted">
+                Songs you play in NexTune will appear here.
+              </div>
+            ) : (
+              <div className="space-y-1">{history.map((item) => renderSongRow(item, history))}</div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Add to Playlist Modal */}
+      {playlistPickerTrack && (
+        <div
+          onClick={() => setPlaylistPickerTrack(null)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border nx-card p-5 space-y-3 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold truncate">Add to NexTune Playlist</h3>
+              <button
+                type="button"
+                onClick={() => setPlaylistPickerTrack(null)}
+                className="p-1 rounded-lg nx-text-muted"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="text-xs nx-text-muted truncate">{playlistPickerTrack.title}</div>
+            <div className="space-y-1.5 max-h-60 overflow-y-auto">
+              {playlists.map((pl) => (
+                <button
+                  key={pl.id}
+                  type="button"
+                  onClick={() => addTrackToPlaylist(pl.id, playlistPickerTrack)}
+                  className="w-full text-left px-3 py-2.5 rounded-xl border border-[var(--nx-border)] hover:border-[var(--nx-accent)] text-xs font-semibold flex items-center justify-between"
+                >
+                  <span className="truncate">{pl.name}</span>
+                  <Plus className="h-3.5 w-3.5 shrink-0" />
+                </button>
+              ))}
+              {playlists.length === 0 && (
+                <div className="text-xs nx-text-muted py-4 text-center">
+                  Create a playlist in the Playlists tab first.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
