@@ -317,3 +317,41 @@ syncRouter.delete('/devices/:deviceId', async (req, res, next) => {
     return next(err);
   }
 });
+
+let announcementsTableChecked = false;
+async function ensureAnnouncementsTableSync() {
+  if (announcementsTableChecked) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS announcements (
+      id BIGSERIAL PRIMARY KEY,
+      title VARCHAR(160) NOT NULL,
+      body TEXT NOT NULL,
+      priority VARCHAR(24) NOT NULL DEFAULT 'normal',
+      is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_announcements_pinned_created
+      ON announcements (is_pinned DESC, created_at DESC);
+  `);
+  announcementsTableChecked = true;
+}
+
+syncRouter.get('/announcements', async (_req, res, next) => {
+  try {
+    await ensureAnnouncementsTableSync();
+    const { rows } = await pool.query(
+      `SELECT a.id, a.title, a.body, a.priority, a.is_pinned AS "isPinned",
+              a.created_at AS "createdAt", a.updated_at AS "updatedAt",
+              u.display_name AS "authorName", u.username AS "authorUsername"
+       FROM announcements a
+       LEFT JOIN users u ON u.id = a.created_by
+       ORDER BY a.is_pinned DESC, a.created_at DESC
+       LIMIT 30`
+    );
+    return res.status(200).json({ announcements: rows });
+  } catch (err) {
+    return next(err);
+  }
+});

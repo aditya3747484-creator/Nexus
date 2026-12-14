@@ -991,3 +991,144 @@ adminRouter.post('/broadcast-update', async (req, res) => {
   }
   return res.status(200).json({ ok: true, update: payload });
 });
+
+let announcementsReady = false;
+async function ensureAnnouncementsTable() {
+  if (announcementsReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS announcements (
+      id BIGSERIAL PRIMARY KEY,
+      title VARCHAR(160) NOT NULL,
+      body TEXT NOT NULL,
+      priority VARCHAR(24) NOT NULL DEFAULT 'normal',
+      is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_announcements_pinned_created
+      ON announcements (is_pinned DESC, created_at DESC);
+  `);
+  announcementsReady = true;
+}
+
+adminRouter.get('/announcements', async (_req, res, next) => {
+  try {
+    await ensureAnnouncementsTable();
+    const { rows } = await pool.query(
+      `SELECT a.id, a.title, a.body, a.priority, a.is_pinned AS "isPinned",
+              a.created_at AS "createdAt", a.updated_at AS "updatedAt",
+              u.display_name AS "authorName", u.username AS "authorUsername"
+       FROM announcements a
+       LEFT JOIN users u ON u.id = a.created_by
+       ORDER BY a.is_pinned DESC, a.created_at DESC
+       LIMIT 50`
+    );
+    return res.status(200).json({ announcements: rows });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.post('/announcements', async (req, res, next) => {
+  try {
+    await ensureAnnouncementsTable();
+    const title = String(req.body?.title || '').trim().slice(0, 160);
+    const body = String(req.body?.body || '').trim().slice(0, 4000);
+    const rawPriority = String(req.body?.priority || 'normal').trim().toLowerCase();
+    const priority = ['normal', 'important', 'urgent'].includes(rawPriority) ? rawPriority : 'normal';
+    const isPinned = Boolean(req.body?.isPinned);
+    if (!title || !body) {
+      return res.status(400).json({ error: 'Announcement title and message are required.' });
+    }
+    const { rows } = await pool.query(
+      `INSERT INTO announcements (title, body, priority, is_pinned, created_by)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, title, body, priority, is_pinned AS "isPinned",
+                 created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [title, body, priority, isPinned, req.user?.id || null]
+    );
+    const announcement = {
+      ...rows[0],
+      authorName: req.user?.displayName || req.user?.username || 'Admin',
+      authorUsername: req.user?.username || 'admin'
+    };
+    try {
+      req.app.get('io')?.emit('system:announcement_created', { announcement });
+    } catch {
+      // Ignore socket emit error
+    }
+    return res.status(201).json({ announcement });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.patch('/announcements/:id', async (req, res, next) => {
+  try {
+    await ensureAnnouncementsTable();
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid announcement id.' });
+    }
+    const existingRes = await pool.query(
+      `SELECT id, title, body, priority, is_pinned FROM announcements WHERE id = $1`,
+      [id]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      return res.status(404).json({ error: 'Announcement not found.' });
+    }
+    const title = req.body?.title !== undefined ? String(req.body.title).trim().slice(0, 160) : existing.title;
+    const body = req.body?.body !== undefined ? String(req.body.body).trim().slice(0, 4000) : existing.body;
+    const rawPriority = req.body?.priority !== undefined ? String(req.body.priority).trim().toLowerCase() : existing.priority;
+    const priority = ['normal', 'important', 'urgent'].includes(rawPriority) ? rawPriority : existing.priority;
+    const isPinned = req.body?.isPinned !== undefined ? Boolean(req.body.isPinned) : existing.is_pinned;
+    if (!title || !body) {
+      return res.status(400).json({ error: 'Announcement title and message cannot be empty.' });
+    }
+    const { rows } = await pool.query(
+      `UPDATE announcements
+       SET title = $1, body = $2, priority = $3, is_pinned = $4, updated_at = NOW()
+       WHERE id = $5
+       RETURNING id, title, body, priority, is_pinned AS "isPinned",
+                 created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [title, body, priority, isPinned, id]
+    );
+    const announcement = {
+      ...rows[0],
+      authorName: req.user?.displayName || req.user?.username || 'Admin',
+      authorUsername: req.user?.username || 'admin'
+    };
+    try {
+      req.app.get('io')?.emit('system:announcement_updated', { announcement });
+    } catch {
+      // Ignore socket emit error
+    }
+    return res.status(200).json({ announcement });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.delete('/announcements/:id', async (req, res, next) => {
+  try {
+    await ensureAnnouncementsTable();
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid announcement id.' });
+    }
+    const { rowCount } = await pool.query(`DELETE FROM announcements WHERE id = $1`, [id]);
+    if (!rowCount) {
+      return res.status(404).json({ error: 'Announcement not found.' });
+    }
+    try {
+      req.app.get('io')?.emit('system:announcement_deleted', { id });
+    } catch {
+      // Ignore socket emit error
+    }
+    return res.status(200).json({ ok: true, id });
+  } catch (err) {
+    return next(err);
+  }
+});

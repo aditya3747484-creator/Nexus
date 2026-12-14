@@ -14,7 +14,9 @@ import {
   Radio,
   Gamepad2,
   Plus,
-  Film
+  Film,
+  Megaphone,
+  Pin
 } from 'lucide-react';
 import { getSocket } from '../utils/socket.js';
 import { apiFetch } from '../api/client.js';
@@ -53,13 +55,36 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
   const [showStatusCreator, setShowStatusCreator] = useState(false);
   const [viewerTarget, setViewerTarget] = useState(null);
   const [customMoodText, setCustomMoodText] = useState('');
+  const [hubTab, setHubTab] = useState('overview'); // 'overview' | 'announcements'
+  const [announcements, setAnnouncements] = useState(() => {
+    try {
+      const raw = localStorage.getItem('nexus_cached_announcements');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [lastSeenAnnId, setLastSeenAnnId] = useState(() => {
+    try {
+      return Number(localStorage.getItem(`nexus_last_seen_ann_${currentUser.id}`) || 0);
+    } catch {
+      return 0;
+    }
+  });
 
   useEffect(() => {
     Promise.all([
       apiFetch('/api/messages/partner').catch(() => ({ partner: null })),
       apiFetch('/api/status/live').catch(() => ({ mine: null, partner: null })),
-      apiFetch('/api/status/stories').catch(() => ({ mine: [], partner: [] }))
-    ]).then(([pRes, lRes, sRes]) => {
+      apiFetch('/api/status/stories').catch(() => ({ mine: [], partner: [] })),
+      apiFetch('/api/sync/announcements').catch(() => null)
+    ]).then(([pRes, lRes, sRes, annRes]) => {
+      if (annRes && Array.isArray(annRes.announcements)) {
+        setAnnouncements(annRes.announcements);
+        try {
+          localStorage.setItem('nexus_cached_announcements', JSON.stringify(annRes.announcements));
+        } catch {}
+      }
       setPartner(pRes.partner || null);
       setMyStatus(lRes.mine || null);
       setPartnerStatus(lRes.partner || null);
@@ -203,6 +228,37 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
     socket.on('status:story_created', onStoryCreated);
     socket.on('status:story_viewed', onStoryViewed);
     socket.on('status:story_deleted', onStoryDeleted);
+    const sortAnnouncements = (list) =>
+      [...list].sort((a, b) => {
+        if (Boolean(b.isPinned) !== Boolean(a.isPinned)) return b.isPinned ? 1 : -1;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
+    const onAnnouncementCreated = ({ announcement }) => {
+      if (!announcement) return;
+      setAnnouncements((prev) => {
+        const next = sortAnnouncements([announcement, ...prev.filter((a) => a.id !== announcement.id)]);
+        try { localStorage.setItem('nexus_cached_announcements', JSON.stringify(next)); } catch {}
+        return next;
+      });
+    };
+    const onAnnouncementUpdated = ({ announcement }) => {
+      if (!announcement) return;
+      setAnnouncements((prev) => {
+        const next = sortAnnouncements(prev.map((a) => (a.id === announcement.id ? announcement : a)));
+        try { localStorage.setItem('nexus_cached_announcements', JSON.stringify(next)); } catch {}
+        return next;
+      });
+    };
+    const onAnnouncementDeleted = ({ id }) => {
+      setAnnouncements((prev) => {
+        const next = prev.filter((a) => Number(a.id) !== Number(id));
+        try { localStorage.setItem('nexus_cached_announcements', JSON.stringify(next)); } catch {}
+        return next;
+      });
+    };
+    socket.on('system:announcement_created', onAnnouncementCreated);
+    socket.on('system:announcement_updated', onAnnouncementUpdated);
+    socket.on('system:announcement_deleted', onAnnouncementDeleted);
 
     return () => {
       active = false;
@@ -218,6 +274,9 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
       socket.off('status:story_created', onStoryCreated);
       socket.off('status:story_viewed', onStoryViewed);
       socket.off('status:story_deleted', onStoryDeleted);
+      socket.off('system:announcement_created', onAnnouncementCreated);
+      socket.off('system:announcement_updated', onAnnouncementUpdated);
+      socket.off('system:announcement_deleted', onAnnouncementDeleted);
     };
   }, [currentUser.id]);
 
@@ -393,6 +452,142 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
               </div>
             </div>
           </div>
+
+          {/* Hub Sub-Tabs: Overview | Announcements */}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl border border-[var(--nx-border)] nx-card">
+              <button
+                type="button"
+                onClick={() => setHubTab('overview')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                  hubTab === 'overview'
+                    ? 'nx-accent-bg shadow-sm'
+                    : 'nx-text-muted hover:text-[var(--nx-text)]'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Hub</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHubTab('announcements');
+                  const maxId = announcements.reduce((m, a) => Math.max(m, Number(a.id) || 0), 0);
+                  if (maxId > lastSeenAnnId) {
+                    setLastSeenAnnId(maxId);
+                    try {
+                      localStorage.setItem(`nexus_last_seen_ann_${currentUser.id}`, String(maxId));
+                    } catch {}
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                  hubTab === 'announcements'
+                    ? 'nx-accent-bg shadow-sm'
+                    : 'nx-text-muted hover:text-[var(--nx-text)]'
+                }`}
+              >
+                <Megaphone className="h-3.5 w-3.5" />
+                <span>Announcements</span>
+                {announcements.length > 0 && (
+                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                    announcements.some((a) => Number(a.id) > lastSeenAnnId)
+                      ? 'bg-rose-500 text-white animate-pulse'
+                      : 'bg-black/20'
+                  }`}>
+                    {announcements.some((a) => Number(a.id) > lastSeenAnnId) ? 'NEW' : announcements.length}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {hubTab === 'overview' && announcements.length > 0 && (announcements[0].isPinned || announcements[0].priority === 'urgent' || Number(announcements[0].id) > lastSeenAnnId) && (
+            <button
+              type="button"
+              onClick={() => {
+                setHubTab('announcements');
+                const maxId = announcements.reduce((m, a) => Math.max(m, Number(a.id) || 0), 0);
+                if (maxId > lastSeenAnnId) {
+                  setLastSeenAnnId(maxId);
+                  try {
+                    localStorage.setItem(`nexus_last_seen_ann_${currentUser.id}`, String(maxId));
+                  } catch {}
+                }
+              }}
+              className="w-full text-left rounded-2xl border border-[var(--nx-accent)]/35 nx-card p-3.5 flex items-center justify-between gap-3 hover:border-[var(--nx-accent)] transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="h-8 w-8 rounded-xl nx-accent-bg flex items-center justify-center shrink-0">
+                  <Megaphone className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate">{announcements[0].title}</div>
+                  <div className="text-[11px] nx-text-muted truncate">{announcements[0].body}</div>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 nx-text-muted shrink-0" />
+            </button>
+          )}
+
+          {hubTab === 'announcements' ? (
+            <div className="rounded-3xl border nx-card p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Megaphone className="h-4 w-4 nx-accent-text" />
+                  <h2 className="text-sm sm:text-base font-bold">Nexus Announcements</h2>
+                </div>
+                <span className="text-[11px] nx-text-muted">{announcements.length} total</span>
+              </div>
+              {announcements.length === 0 ? (
+                <div className="py-10 text-center space-y-1.5">
+                  <Megaphone className="h-8 w-8 mx-auto nx-text-muted opacity-50" />
+                  <p className="text-xs font-medium">No announcements yet</p>
+                  <p className="text-[11px] nx-text-muted">Updates and notices from Admin will appear here for every pair account.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {announcements.map((a) => (
+                    <article
+                      key={a.id}
+                      className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-4 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        {a.isPinned && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                            <Pin className="h-2.5 w-2.5" />
+                            PINNED
+                          </span>
+                        )}
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            a.priority === 'urgent'
+                              ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                              : a.priority === 'important'
+                              ? 'bg-sky-500/15 text-sky-400 border border-sky-500/30'
+                              : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                          }`}
+                        >
+                          {a.priority || 'normal'}
+                        </span>
+                        <h3 className="text-sm font-bold">{a.title}</h3>
+                      </div>
+                      <p className="text-xs sm:text-sm whitespace-pre-wrap leading-relaxed">{a.body}</p>
+                      <div className="text-[11px] nx-text-muted pt-1">
+                        Posted by {a.authorName || a.authorUsername || 'Admin'} ·{' '}
+                        {new Date(a.createdAt).toLocaleString([], {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        })}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
 
           {/* Instagram-Style Circular 24-Hour Status Rings */}
           <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-4">
@@ -585,6 +780,8 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
               </div>
             </div>
           </div>
+            </>
+          )}
         </div>
 
         {/* Right / Secondary Widgets Column */}
