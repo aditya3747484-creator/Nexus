@@ -25,6 +25,7 @@ import { QUICK_REACT_EMOJIS, triggerEmojiBurst } from '../utils/emojiBurst.js';
 import { recordActivity, getActiveUserId } from '../utils/syncEngine.js';
 import { getEssentialCache, setEssentialCache, getLocalModel } from '../utils/nexusLocalDb.js';
 import { rankItemsWithProfile } from '../utils/recommender.js';
+import { searchOfflineYouTube } from '../utils/offlineProvider.js';
 
 const DISCOVERY_MOODS = [
   { label: 'Trending Hits', query: 'top trending songs 2026', grad: 'from-rose-500/30 to-amber-500/20' },
@@ -180,6 +181,14 @@ export default function NexTuneView({
         setSearchError('No results found. Try another song, artist, or album.');
       }
     } catch (err) {
+      const directItems = await searchOfflineYouTube(clean, { isMusic: true }).catch(() => []);
+      if (directItems.length > 0) {
+        const model = uid ? await getLocalModel(uid).catch(() => null) : null;
+        setResults(model?.profile ? rankItemsWithProfile(directItems, model.profile) : directItems);
+        setArtistResults([]);
+        setAlbumResults([]);
+        return;
+      }
       const qLow = clean.toLowerCase();
       const localPool = Array.from(
         new Map([...liked, ...history, ...localRecs].filter((x) => x?.videoId).map((x) => [x.videoId, x])).values()

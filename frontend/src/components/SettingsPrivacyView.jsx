@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   UserCog,
   ShieldCheck,
@@ -12,11 +12,18 @@ import {
   ImagePlus,
   Trash2,
   EyeOff,
-  Lock
+  Lock,
+  RefreshCw,
+  Server,
+  Smartphone,
+  Wifi,
+  WifiOff
 } from 'lucide-react';
 import { loadDisguiseSettings, saveDisguiseSettings } from '../utils/disguise.js';
 import { loadCustomWallpaper, saveCustomWallpaper, compressWallpaperFile } from '../utils/wallpaper.js';
 import { apiFetch } from '../api/client.js';
+import { getApiBase, setCustomServerUrl, isNativeApp } from '../utils/serverConfig.js';
+import { getSyncStatusSummary, runSyncCycle } from '../utils/syncEngine.js';
 import { subscribeToWebPush, sendTestWebPush } from '../utils/pushClient.js';
 import { NEXUS_THEMES } from '../utils/themes.js';
 import { NEXUS_LAYOUTS } from '../utils/layouts.js';
@@ -50,6 +57,31 @@ export default function SettingsPrivacyView({
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   );
   const [notifTestStatus, setNotifTestStatus] = useState('');
+  const [syncSummary, setSyncSummary] = useState(null);
+  const [fedoraOnline, setFedoraOnline] = useState(null);
+  const [devices, setDevices] = useState([]);
+  const [syncingNow, setSyncingNow] = useState(false);
+  const [serverUrlInput, setServerUrlInput] = useState(() => getApiBase() || 'https://fedora.tailb01a30.ts.net:8443');
+  const [serverSaveMsg, setServerSaveMsg] = useState('');
+
+  const refreshSyncPanel = async () => {
+    const summary = await getSyncStatusSummary(user?.id).catch(() => null);
+    setSyncSummary(summary);
+    try {
+      await apiFetch('/api/sync/ping', { timeoutMs: 3500 });
+      setFedoraOnline(true);
+      const devRes = await apiFetch('/api/sync/devices').catch(() => ({ devices: [] }));
+      setDevices(devRes?.devices || []);
+    } catch {
+      setFedoraOnline(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeSection === 'sync') {
+      refreshSyncPanel();
+    }
+  }, [activeSection]);
 
   const requestPhoneNotifications = async () => {
     setNotifTestStatus('Registering Web Push...');
@@ -132,6 +164,12 @@ export default function SettingsPrivacyView({
       title: 'Appearance',
       desc: 'Midnight, Paper, AMOLED, Warm & System',
       icon: Palette
+    },
+    {
+      id: 'sync',
+      title: 'Distributed Sync & Server',
+      desc: 'Fedora server URL, offline queue & devices',
+      icon: RefreshCw
     },
     ...(user?.role === 'user'
       ? [
@@ -761,6 +799,146 @@ export default function SettingsPrivacyView({
 
             </div>
           )}
+
+          {activeSection === 'sync' && (
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
+              <div className="max-w-3xl mx-auto space-y-5">
+                {/* Fedora Reachability & Sync Status */}
+                <div className="rounded-3xl border nx-card p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className={`h-11 w-11 rounded-2xl flex items-center justify-center ${
+                        fedoraOnline ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'
+                      }`}>
+                        {fedoraOnline ? <Wifi className="h-5 w-5" /> : <WifiOff className="h-5 w-5" />}
+                      </div>
+                      <div>
+                        <h2 className="text-base font-bold">
+                          {fedoraOnline === null ? 'Checking Fedora Server...' : fedoraOnline ? 'Fedora Server Online' : 'Offline — Local Intelligence Active'}
+                        </h2>
+                        <p className="text-xs nx-text-muted">
+                          {isNativeApp() ? 'Running as Android APK' : 'Running as Web Client'} • Model v{syncSummary?.authoritativeVersion || 0}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={syncingNow}
+                      onClick={async () => {
+                        setSyncingNow(true);
+                        await runSyncCycle(user?.id).catch(() => {});
+                        await refreshSyncPanel();
+                        setSyncingNow(false);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl nx-accent-bg text-xs font-bold shadow-sm disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${syncingNow ? 'animate-spin' : ''}`} />
+                      <span>{syncingNow ? 'Syncing...' : 'Sync Now'}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
+                    <div className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-3">
+                      <div className="text-[11px] nx-text-muted">Sync State</div>
+                      <div className="text-sm font-bold capitalize mt-0.5">{String(syncSummary?.syncState || 'current').replace(/_/g, ' ')}</div>
+                    </div>
+                    <div className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-3">
+                      <div className="text-[11px] nx-text-muted">Pending Queue</div>
+                      <div className="text-sm font-bold mt-0.5">{syncSummary?.pendingCount ?? 0} events</div>
+                    </div>
+                    <div className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-3 col-span-2 sm:col-span-1">
+                      <div className="text-[11px] nx-text-muted">Last Synced</div>
+                      <div className="text-xs font-semibold mt-1 truncate">
+                        {syncSummary?.lastSyncAt ? new Date(syncSummary.lastSyncAt).toLocaleString() : 'Not yet synced'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Fedora Server URL (for Android APK / custom Tailscale endpoint) */}
+                <div className="rounded-3xl border nx-card p-5 sm:p-6 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Server className="h-4 w-4 text-sky-400" />
+                    <h2 className="text-base font-bold">Fedora Server URL</h2>
+                  </div>
+                  <p className="text-xs nx-text-muted">
+                    Set the Tailscale or LAN HTTPS URL your Android APK connects to when Fedora is reachable.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="url"
+                      value={serverUrlInput}
+                      onChange={(e) => setServerUrlInput(e.target.value)}
+                      placeholder="https://fedora.tailb01a30.ts.net:8443"
+                      className="flex-1 rounded-2xl border border-[var(--nx-border)] bg-black/20 px-3.5 py-2 text-xs sm:text-sm outline-none focus:border-[var(--nx-accent)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setCustomServerUrl(serverUrlInput);
+                        setServerSaveMsg('Saved! Testing connection...');
+                        await refreshSyncPanel();
+                        setServerSaveMsg('Server URL updated.');
+                        setTimeout(() => setServerSaveMsg(''), 3000);
+                      }}
+                      className="px-4 py-2 rounded-2xl nx-accent-bg text-xs font-bold shrink-0"
+                    >
+                      Save &amp; Test
+                    </button>
+                  </div>
+                  {serverSaveMsg && <div className="text-xs text-emerald-400">{serverSaveMsg}</div>}
+                </div>
+
+                {/* Registered Devices */}
+                <div className="rounded-3xl border nx-card p-5 sm:p-6 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Smartphone className="h-4 w-4 text-rose-400" />
+                    <h2 className="text-base font-bold">Registered Devices ({devices.length})</h2>
+                  </div>
+                  {devices.length === 0 ? (
+                    <div className="text-xs nx-text-muted py-2">
+                      {fedoraOnline ? 'No registered devices yet.' : 'Connect to Fedora to view registered devices.'}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {devices.map((d) => {
+                        const isThisDevice = d.deviceId === syncSummary?.deviceId;
+                        return (
+                          <div key={d.deviceId} className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--nx-border)] nx-subtle px-3.5 py-2.5">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold flex items-center gap-1.5">
+                                <span className="truncate">{d.deviceName}</span>
+                                {isThisDevice && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-400">This device</span>
+                                )}
+                              </div>
+                              <div className="text-[11px] nx-text-muted mt-0.5">
+                                {d.platform} • Model v{d.lastAckedModelVersion || 0} • Seen {d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString() : 'recently'}
+                              </div>
+                            </div>
+                            {!isThisDevice && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await apiFetch(`/api/sync/devices/${encodeURIComponent(d.deviceId)}`, { method: 'DELETE' }).catch(() => {});
+                                  refreshSyncPanel();
+                                }}
+                                className="p-2 rounded-xl text-rose-400 hover:bg-rose-500/10 shrink-0"
+                                title="Remove device"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
         </>
       )}
     </div>

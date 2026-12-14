@@ -1,4 +1,5 @@
 import { apiFetch } from '../api/client.js';
+import { isNativeApp, getApiBase } from './serverConfig.js';
 import { getOrCreateDeviceId, generateClientUuid } from './relayClient.js';
 import { applyEventsToProfile, RECOMMENDER_ALGO_VERSION } from './recommender.js';
 import {
@@ -15,6 +16,7 @@ import {
 let syncTimer = null;
 let syncInFlight = false;
 let activeUserId = null;
+let deviceRegisteredForUser = null;
 
 
 export function getActiveUserId() {
@@ -78,6 +80,22 @@ export async function runSyncCycle(userId = activeUserId) {
   try {
     // Check Fedora reachability
     await apiFetch('/api/sync/ping', { timeoutMs: 4000 });
+
+    if (deviceRegisteredForUser !== userId) {
+      const native = isNativeApp();
+      const label = native ? 'Nexus Android APK' : (typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent) ? 'Mobile Web' : 'Desktop Web');
+      await apiFetch('/api/sync/register-device', {
+        method: 'POST',
+        body: JSON.stringify({
+          deviceId,
+          deviceName: label,
+          platform: native ? 'android' : 'web',
+          appVersion: '2.4'
+        })
+      }).then(() => {
+        deviceRegisteredForUser = userId;
+      }).catch(() => {});
+    }
 
     const pending = await getPendingActivityEvents(userId, 150);
     const meta = await getSyncMeta(userId);
@@ -170,5 +188,24 @@ export function startSyncEngine(userId) {
     }
     window.removeEventListener('online', onOnline);
     document.removeEventListener('visibilitychange', onVisible);
+  };
+}
+
+
+export async function getSyncStatusSummary(userId = getActiveUserId()) {
+  if (!userId) return null;
+  const [meta, pending] = await Promise.all([
+    getSyncMeta(userId).catch(() => ({})),
+    getPendingActivityEvents(userId, 500).catch(() => [])
+  ]);
+  return {
+    deviceId: getOrCreateDeviceId(),
+    isNative: isNativeApp(),
+    apiBase: getApiBase(),
+    authoritativeVersion: meta?.authoritativeVersion || 0,
+    localUpdated: Boolean(meta?.localUpdated),
+    syncState: meta?.syncState || 'current',
+    lastSyncAt: meta?.lastSyncAt || null,
+    pendingCount: Array.isArray(pending) ? pending.length : 0
   };
 }

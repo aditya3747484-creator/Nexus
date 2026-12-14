@@ -31,6 +31,7 @@ import NextubePlayer from './NextubePlayer.jsx';
 import { recordActivity, getActiveUserId } from '../utils/syncEngine.js';
 import { getEssentialCache, setEssentialCache, getLocalModel } from '../utils/nexusLocalDb.js';
 import { rankItemsWithProfile } from '../utils/recommender.js';
+import { searchOfflineYouTube } from '../utils/offlineProvider.js';
 
 export default function NextubeView({
   initialVideo = null,
@@ -254,6 +255,12 @@ export default function NextubeView({
       const data = await apiFetch(`/api/nextube/search?q=${encodeURIComponent(clean)}&mode=all`);
       setItems(data.items || []);
     } catch (err) {
+      const directItems = await searchOfflineYouTube(clean, { isMusic: false }).catch(() => []);
+      if (directItems.length > 0) {
+        const model = uid ? await getLocalModel(uid).catch(() => null) : null;
+        setItems(model?.profile ? rankItemsWithProfile(directItems, model.profile) : directItems);
+        return;
+      }
       const qLow = clean.toLowerCase();
       const cachedHome = await getEssentialCache('nextube:home_feed').catch(() => []);
       const localPool = Array.from(

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, SkipForward, AlertTriangle } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
+import { recordActivity, getActiveUserId } from '../utils/syncEngine.js';
 
 let ytApiPromise = null;
 function loadYouTubeIframeApi() {
@@ -67,7 +68,22 @@ export default function NextubePlayer({
       if (watched < 2 && !completed) return;
       const isComplete = completed || (total > 0 && watched / total >= 0.8);
       const isSkip = !isComplete && total > 15 && watched / total < 0.25;
+      const pct = total > 0 ? Math.min(100, Math.round((watched / total) * 100)) : (isComplete ? 100 : 0);
       reportedRef.current = true;
+      const uid = getActiveUserId();
+      if (uid && video?.videoId) {
+        recordActivity(uid, {
+          provider: 'youtube',
+          module: 'nextube',
+          contentId: video.videoId,
+          activityType: isComplete ? 'complete' : isSkip ? 'skip' : 'watch',
+          durationSec: watched,
+          completionPct: pct,
+          topic: video.topic || null,
+          artist: video.channelTitle || null,
+          title: video.title || null
+        }).catch(() => {});
+      }
       apiFetch('/api/nextube/interact', {
         method: 'POST',
         body: JSON.stringify({

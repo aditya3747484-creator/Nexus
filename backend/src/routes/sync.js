@@ -236,3 +236,70 @@ syncRouter.post('/ack', async (req, res, next) => {
     client.release();
   }
 });
+
+
+// Stage 3: Device registration & multi-device sync visibility
+syncRouter.post('/register-device', async (req, res, next) => {
+  const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim().slice(0, 128) : '';
+  const deviceName = typeof req.body?.deviceName === 'string' ? req.body.deviceName.trim().slice(0, 120) : null;
+  const platform = typeof req.body?.platform === 'string' ? req.body.platform.trim().slice(0, 32) : 'web';
+  const appVersion = typeof req.body?.appVersion === 'string' ? req.body.appVersion.trim().slice(0, 32) : null;
+
+  if (!deviceId) {
+    return res.status(400).json({ error: 'deviceId is required.' });
+  }
+
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO device_sync_checkpoints (device_id, user_id, device_name, platform, app_version, last_seen_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
+       ON CONFLICT (device_id, user_id) DO UPDATE SET
+         device_name = COALESCE(EXCLUDED.device_name, device_sync_checkpoints.device_name),
+         platform = COALESCE(EXCLUDED.platform, device_sync_checkpoints.platform),
+         app_version = COALESCE(EXCLUDED.app_version, device_sync_checkpoints.app_version),
+         last_seen_at = NOW(),
+         updated_at = NOW()
+       RETURNING device_id AS "deviceId", device_name AS "deviceName", platform, app_version AS "appVersion",
+                 last_acked_model_version AS "lastAckedModelVersion", last_event_sync_at AS "lastEventSyncAt", last_seen_at AS "lastSeenAt"`,
+      [deviceId, req.user.id, deviceName, platform, appVersion]
+    );
+    return res.status(200).json({ ok: true, device: rows[0] });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+syncRouter.get('/devices', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT device_id AS "deviceId",
+              COALESCE(device_name, 'Nexus Device') AS "deviceName",
+              COALESCE(platform, 'web') AS platform,
+              app_version AS "appVersion",
+              last_acked_model_version AS "lastAckedModelVersion",
+              last_event_sync_at AS "lastEventSyncAt",
+              COALESCE(last_seen_at, updated_at) AS "lastSeenAt"
+       FROM device_sync_checkpoints
+       WHERE user_id = $1
+       ORDER BY COALESCE(last_seen_at, updated_at) DESC`,
+      [req.user.id]
+    );
+    return res.status(200).json({ devices: rows });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+syncRouter.delete('/devices/:deviceId', async (req, res, next) => {
+  const deviceId = String(req.params.deviceId || '').trim().slice(0, 128);
+  if (!deviceId) return res.status(400).json({ error: 'deviceId is required.' });
+  try {
+    await pool.query(
+      `DELETE FROM device_sync_checkpoints WHERE user_id = $1 AND device_id = $2`,
+      [req.user.id, deviceId]
+    );
+    return res.status(200).json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
