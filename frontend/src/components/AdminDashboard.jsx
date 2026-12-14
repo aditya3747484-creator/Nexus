@@ -26,7 +26,9 @@ import {
   ShieldCheck,
   Link2,
   Unlink,
-  Pencil
+  Pencil,
+  Send,
+  Download
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 
@@ -87,6 +89,9 @@ export default function AdminDashboard() {
   const [editingUser, setEditingUser] = useState(null);
   const [recoveryOutput, setRecoveryOutput] = useState(null);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
+  const [broadcastMessage, setBroadcastMessage] = useState('A new Nexus update is ready! Tap Reload to update Web/PWA, or download the latest Android APK.');
+  const [broadcastApkUrl, setBroadcastApkUrl] = useState('https://github.com/aditya3747484-creator/Nexus/actions/workflows/build-apk.yml');
+  const [sendingBroadcast, setSendingBroadcast] = useState(false);
 
   const loadAll = useCallback(async (filter = loginFilter) => {
     setRefreshing(true);
@@ -474,6 +479,73 @@ export default function AdminDashboard() {
       {/* ==================== OVERVIEW TAB ==================== */}
       {subTab === 'overview' && system && (
         <div className="space-y-5">
+          {/* Broadcast App Update & Direct APK Download */}
+          <div className="rounded-3xl border nx-card p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-emerald-400" />
+                  <span>Broadcast App Update &amp; APK Download</span>
+                </h2>
+                <p className="text-xs nx-text-muted mt-0.5">
+                  Send an instant reload/update prompt to all connected Web, PWA, and Android APK clients.
+                </p>
+              </div>
+              <a
+                href={broadcastApkUrl || 'https://github.com/aditya3747484-creator/Nexus/actions/workflows/build-apk.yml'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--nx-border)] nx-subtle hover:border-[var(--nx-accent)] text-xs font-semibold"
+              >
+                <Download className="h-3.5 w-3.5 text-sky-400" />
+                <span>Open APK Download Page</span>
+              </a>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                value={broadcastMessage}
+                onChange={(e) => setBroadcastMessage(e.target.value)}
+                placeholder="Update message for users..."
+                className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+              />
+              <input
+                type="url"
+                value={broadcastApkUrl}
+                onChange={(e) => setBroadcastApkUrl(e.target.value)}
+                placeholder="Direct APK download URL..."
+                className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={sendingBroadcast || !broadcastMessage.trim()}
+                onClick={async () => {
+                  setSendingBroadcast(true);
+                  try {
+                    await apiFetch('/api/admin/broadcast-update', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        message: broadcastMessage.trim(),
+                        apkUrl: broadcastApkUrl.trim()
+                      })
+                    });
+                    setFeedback({ type: 'success', text: 'Update alert sent to all connected Web, PWA, and APK clients!' });
+                  } catch (err) {
+                    setFeedback({ type: 'error', text: err.message || 'Failed to broadcast update.' });
+                  } finally {
+                    setSendingBroadcast(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>{sendingBroadcast ? 'Sending...' : 'Send Update Alert to All Clients'}</span>
+              </button>
+            </div>
+          </div>
+
           {/* Quick KPI Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="rounded-2xl border nx-card p-4 space-y-1">

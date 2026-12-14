@@ -180,6 +180,7 @@ export default function App() {
   const [highPriorityToast, setHighPriorityToast] = useState(null);
   const [newJellyfinItem, setNewJellyfinItem] = useState(null);
   const [lowPriorityToast, setLowPriorityToast] = useState(null);
+  const [appUpdateBanner, setAppUpdateBanner] = useState(null);
 
   // Global Persistent Music Player State (HTML5 Audio + YouTube Music IFrame API)
   const audioRef = useRef(null);
@@ -463,6 +464,14 @@ export default function App() {
 
   useEffect(() => {
     loadSession();
+    apiFetch('/api/sync/app-update', { timeoutMs: 3500 })
+      .then((res) => {
+        const upd = res?.update;
+        if (upd?.id && localStorage.getItem('nexus_dismissed_update_id') !== String(upd.id)) {
+          setAppUpdateBanner(upd);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -718,7 +727,13 @@ export default function App() {
     socket.on('nextube:sync_state', onNextubeSync);
     socket.on('emoji:burst', onEmojiBurst);
     socket.on('soundboard:played', onSoundboardPlayed);
+    const onAppUpdate = (upd) => {
+      if (upd?.id && localStorage.getItem('nexus_dismissed_update_id') !== String(upd.id)) {
+        setAppUpdateBanner(upd);
+      }
+    };
     socket.on('sync:model_updated', onSyncModelUpdated);
+    socket.on('system:app_update', onAppUpdate);
     if (socket.connected) onSocketConnect();
 
     const checkJellyfin = async () => {
@@ -757,6 +772,7 @@ export default function App() {
       socket.off('emoji:burst', onEmojiBurst);
       socket.off('soundboard:played', onSoundboardPlayed);
       socket.off('sync:model_updated', onSyncModelUpdated);
+      socket.off('system:app_update', onAppUpdate);
       clearTimeout(jfInit);
       clearInterval(jfTimer);
     };
@@ -1918,6 +1934,55 @@ export default function App() {
       {!isStealth && <WelcomeTourModal open={showWelcomeTour} onClose={() => setShowWelcomeTour(false)} />}
 
       {/* High-Priority Chat Notification Banner */}
+      {appUpdateBanner && (
+        <div className="fixed top-3 inset-x-3 z-[90] max-w-xl mx-auto rounded-2xl border border-emerald-500/40 bg-zinc-950/95 backdrop-blur-md text-white shadow-2xl p-3.5 sm:p-4 flex flex-col gap-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="text-xs sm:text-sm font-bold text-emerald-400">Nexus Update Available</div>
+            <button
+              type="button"
+              onClick={() => {
+                try { localStorage.setItem('nexus_dismissed_update_id', String(appUpdateBanner.id)); } catch {}
+                setAppUpdateBanner(null);
+              }}
+              className="text-zinc-400 hover:text-white text-xs px-1.5"
+            >
+              Later
+            </button>
+          </div>
+          <p className="text-xs text-zinc-200 leading-relaxed">{appUpdateBanner.message}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                try { localStorage.setItem('nexus_dismissed_update_id', String(appUpdateBanner.id)); } catch {}
+                try {
+                  if ('caches' in window) {
+                    const keys = await caches.keys();
+                    await Promise.all(keys.map((k) => caches.delete(k)));
+                  }
+                  if ('serviceWorker' in navigator) {
+                    const regs = await navigator.serviceWorker.getRegistrations();
+                    await Promise.all(regs.map((r) => r.update()));
+                  }
+                } catch {}
+                window.location.reload();
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold"
+            >
+              Reload &amp; Update
+            </button>
+            <a
+              href={appUpdateBanner.apkUrl || 'https://github.com/aditya3747484-creator/Nexus/actions/workflows/build-apk.yml'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-1.5 rounded-xl border border-zinc-700 hover:bg-zinc-800 text-xs font-semibold text-white"
+            >
+              Download Latest APK
+            </a>
+          </div>
+        </div>
+      )}
+
       {!isStealth && highPriorityToast && (
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md rounded-2xl border border-rose-500/40 nx-surface shadow-2xl px-4 py-3 flex items-center justify-between gap-3 animate-modal-in">
           <button

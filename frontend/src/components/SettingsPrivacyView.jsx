@@ -17,7 +17,8 @@ import {
   Server,
   Smartphone,
   Wifi,
-  WifiOff
+  WifiOff,
+  Download
 } from 'lucide-react';
 import { loadDisguiseSettings, saveDisguiseSettings } from '../utils/disguise.js';
 import { loadCustomWallpaper, saveCustomWallpaper, compressWallpaperFile } from '../utils/wallpaper.js';
@@ -887,6 +888,18 @@ export default function SettingsPrivacyView({
                     </button>
                   </div>
                   {serverSaveMsg && <div className="text-xs text-emerald-400">{serverSaveMsg}</div>}
+                  <div className="pt-2 border-t border-[var(--nx-border)] flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs nx-text-muted">Need the latest Android APK?</span>
+                    <a
+                      href="https://github.com/aditya3747484-creator/Nexus/actions/workflows/build-apk.yml"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--nx-border)] nx-subtle hover:border-[var(--nx-accent)] text-xs font-semibold"
+                    >
+                      <Download className="h-3.5 w-3.5 text-sky-400" />
+                      <span>Download Latest Android APK</span>
+                    </a>
+                  </div>
                 </div>
 
 

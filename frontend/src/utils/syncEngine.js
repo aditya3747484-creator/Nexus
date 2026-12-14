@@ -186,14 +186,22 @@ export function startSyncEngine(userId) {
   if (isNativeApp()) {
     const capPlugins = typeof window !== 'undefined' ? window.Capacitor?.Plugins : null;
     if (capPlugins?.App?.addListener) {
-      capPlugins.App.addListener('appStateChange', ({ isActive }) => {
-        if (isActive) runSyncCycle(userId).catch(() => {});
-      }).then((h) => { capAppHandle = h; }).catch(() => {});
+      try {
+        Promise.resolve(
+          capPlugins.App.addListener('appStateChange', ({ isActive }) => {
+            if (isActive) runSyncCycle(userId).catch(() => {});
+          })
+        ).then((h) => { capAppHandle = h; }).catch(() => {});
+      } catch {}
     }
     if (capPlugins?.Network?.addListener) {
-      capPlugins.Network.addListener('networkStatusChange', (status) => {
-        if (status?.connected) runSyncCycle(userId).catch(() => {});
-      }).then((h) => { capNetHandle = h; }).catch(() => {});
+      try {
+        Promise.resolve(
+          capPlugins.Network.addListener('networkStatusChange', (status) => {
+            if (status?.connected) runSyncCycle(userId).catch(() => {});
+          })
+        ).then((h) => { capNetHandle = h; }).catch(() => {});
+      } catch {}
     }
   }
 

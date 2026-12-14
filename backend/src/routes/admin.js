@@ -970,3 +970,24 @@ adminRouter.post('/backup-pendrive', async (req, res, next) => {
     return res.status(500).json({ error: `Pendrive backup failed: ${detail}` });
   }
 });
+
+
+adminRouter.post('/broadcast-update', async (req, res) => {
+  const message = String(req.body?.message || 'A new Nexus update is available! Reload to apply or download the latest APK.').trim().slice(0, 400);
+  const apkUrl = String(req.body?.apkUrl || 'https://github.com/aditya3747484-creator/Nexus/actions/workflows/build-apk.yml').trim().slice(0, 500);
+  const forceReload = Boolean(req.body?.forceReload);
+  const payload = {
+    id: Date.now(),
+    message,
+    apkUrl,
+    forceReload,
+    createdAt: new Date().toISOString()
+  };
+  req.app.set('latestAppUpdate', payload);
+  try {
+    req.app.get('io')?.emit('system:app_update', payload);
+  } catch {
+    // Ignore socket emit error
+  }
+  return res.status(200).json({ ok: true, update: payload });
+});

@@ -10,6 +10,10 @@ syncRouter.get('/ping', (_req, res) => {
   return res.status(200).json({ ok: true, serverTime: new Date().toISOString() });
 });
 
+syncRouter.get('/app-update', (req, res) => {
+  return res.status(200).json({ update: req.app.get('latestAppUpdate') || null });
+});
+
 syncRouter.use(requireMessagingUser);
 
 async function getLatestModel(client, userId) {
