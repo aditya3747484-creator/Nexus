@@ -62,6 +62,7 @@ export async function recordActivity(userId, eventInput) {
   const updatedProfile = applyEventsToProfile(currentModel.profile, [event]);
   await saveLocalModel(userId, { ...currentModel, profile: updatedProfile });
   await setSyncMeta(userId, { localUpdated: true, syncState: 'locally_updated' });
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nexus:sync-updated'));
 
   // Attempt background sync without blocking UI
   if (typeof navigator === 'undefined' || navigator.onLine) {
@@ -153,6 +154,7 @@ export async function runSyncCycle(userId = activeUserId) {
 
     // Stage 7: Safe temporary cache cleanup
     await cleanupExpiredTempCache();
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nexus:sync-updated'));
     return { ok: true, modelVersion: latestVersion };
   } catch {
     return null;

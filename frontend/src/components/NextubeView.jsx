@@ -28,7 +28,7 @@ import {
 import { apiFetch } from '../api/client.js';
 import { QUICK_REACT_EMOJIS, triggerEmojiBurst } from '../utils/emojiBurst.js';
 import NextubePlayer from './NextubePlayer.jsx';
-import { recordActivity, getActiveUserId } from '../utils/syncEngine.js';
+import { recordActivity, getActiveUserId, getSyncStatusSummary, runSyncCycle } from '../utils/syncEngine.js';
 import { getEssentialCache, setEssentialCache, getLocalModel } from '../utils/nexusLocalDb.js';
 import { rankItemsWithProfile } from '../utils/recommender.js';
 import { searchOfflineYouTube } from '../utils/offlineProvider.js';
@@ -74,6 +74,16 @@ export default function NextubeView({
   const [savingInterests, setSavingInterests] = useState(false);
   const [sharedVideoId, setSharedVideoId] = useState(null);
   const [reactTargetId, setReactTargetId] = useState(null);
+  const [syncBadge, setSyncBadge] = useState(null);
+
+  useEffect(() => {
+    const refreshBadge = () => {
+      getSyncStatusSummary().then((s) => setSyncBadge(s)).catch(() => {});
+    };
+    refreshBadge();
+    window.addEventListener('nexus:sync-updated', refreshBadge);
+    return () => window.removeEventListener('nexus:sync-updated', refreshBadge);
+  }, []);
 
   const handleShare = async (video) => {
     if (!onShareToChat || !video?.videoId) return;
@@ -305,6 +315,14 @@ export default function NextubeView({
       else copy.delete(video.videoId);
       return copy;
     });
+    setLibraryData((prev) => {
+      const nextSaved = nextLiked
+        ? [video, ...(prev.saved || []).filter((v) => v.videoId !== video.videoId)]
+        : (prev.saved || []).filter((v) => v.videoId !== video.videoId);
+      const nextLib = { ...prev, saved: nextSaved };
+      setEssentialCache('nextube:library', nextLib).catch(() => {});
+      return nextLib;
+    });
     await apiFetch('/api/nextube/interact', {
       method: 'POST',
       body: JSON.stringify({ videoId: video.videoId, liked: nextLiked })
@@ -414,7 +432,25 @@ export default function NextubeView({
                 <div className="text-[10px] font-bold uppercase tracking-widest text-sky-400">
                   Nexus Video Platform
                 </div>
-                <h1 className="text-xl font-extrabold tracking-tight">Nextube</h1>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-xl font-extrabold tracking-tight">Nextube</h1>
+                  {syncBadge && (
+                    <button
+                      type="button"
+                      onClick={() => runSyncCycle().catch(() => {})}
+                      title="Tap to sync with Fedora"
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
+                        syncBadge.pendingCount > 0 || syncBadge.localUpdated
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      }`}
+                    >
+                      {syncBadge.pendingCount > 0
+                        ? `Local • ${syncBadge.pendingCount} queued`
+                        : `Synced v${syncBadge.authoritativeVersion || 0}`}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 

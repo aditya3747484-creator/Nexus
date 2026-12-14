@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, setCsrfToken } from './api/client.js';
 import { ensureRelaySession } from './utils/relayClient.js';
-import { startSyncEngine } from './utils/syncEngine.js';
+import { startSyncEngine, runSyncCycle, recordActivity } from './utils/syncEngine.js';
 import { loadCustomWallpaper, saveCustomWallpaper } from './utils/wallpaper.js';
 import { loadDisguiseSettings } from './utils/disguise.js';
 import { NEXUS_LAYOUTS, normalizeLayout } from './utils/layouts.js';
@@ -206,6 +206,7 @@ export default function App() {
   listenTogetherRef.current = listenTogether;
   const currentTrackRef = useRef(currentTrack);
   currentTrackRef.current = currentTrack;
+  const nextuneTrackStartRef = useRef(0);
   const handlePlayTrackRef = useRef(null);
   const activeMusicPlayerRef = useRef('nextune');
 
@@ -710,9 +711,14 @@ export default function App() {
       }
     };
 
+    const onSyncModelUpdated = () => {
+      runSyncCycle(user.id).catch(() => {});
+    };
+
     socket.on('nextube:sync_state', onNextubeSync);
     socket.on('emoji:burst', onEmojiBurst);
     socket.on('soundboard:played', onSoundboardPlayed);
+    socket.on('sync:model_updated', onSyncModelUpdated);
     if (socket.connected) onSocketConnect();
 
     const checkJellyfin = async () => {
@@ -750,6 +756,7 @@ export default function App() {
       socket.off('nextube:sync_state', onNextubeSync);
       socket.off('emoji:burst', onEmojiBurst);
       socket.off('soundboard:played', onSoundboardPlayed);
+      socket.off('sync:model_updated', onSyncModelUpdated);
       clearTimeout(jfInit);
       clearInterval(jfTimer);
     };
@@ -814,6 +821,30 @@ export default function App() {
 
   const handlePlayTrack = useCallback((track, list, { fromRemote = false, startAt = 0, autoPlay = true, forceSync = false, skipSync = false } = {}) => {
     if (!track) return;
+    const prev = currentTrackRef.current;
+    if (prev && prev.provider === 'nextune' && prev.id !== track.id && nextuneTrackStartRef.current > 0) {
+      const listenedSec = Math.max(0, Math.round((Date.now() - nextuneTrackStartRef.current) / 1000));
+      const totalSec = ytPlayerRef.current?.getDuration?.() || 0;
+      if (listenedSec >= 3) {
+        const pct = totalSec > 0 ? Math.min(100, Math.round((listenedSec / totalSec) * 100)) : 0;
+        const isSkip = totalSec > 15 && pct < 30;
+        const isComplete = totalSec > 0 && pct >= 80;
+        const vid = prev.youtubeVideoId || prev.videoId;
+        if (vid && user?.id) {
+          recordActivity(user.id, {
+            provider: 'youtube_music',
+            module: 'nextune',
+            contentId: vid,
+            activityType: isComplete ? 'complete' : isSkip ? 'skip' : 'play',
+            durationSec: listenedSec,
+            completionPct: pct,
+            artist: prev.artist,
+            title: prev.title
+          }).catch(() => {});
+        }
+      }
+    }
+    nextuneTrackStartRef.current = track.provider === 'nextune' ? Date.now() : 0;
     if (Array.isArray(list) && list.length > 0) {
       setPlayList(list);
     }
@@ -908,6 +939,24 @@ export default function App() {
                 } else if (ev.data === 2) {
                   setIsPlaying(false);
                 } else if (ev.data === 0) {
+                  const cur = currentTrackRef.current;
+                  if (cur?.provider === 'nextune' && user?.id) {
+                    const totalSec = Math.round(ev.target.getDuration?.() || 0);
+                    const vid = cur.youtubeVideoId || cur.videoId;
+                    if (vid) {
+                      recordActivity(user.id, {
+                        provider: 'youtube_music',
+                        module: 'nextune',
+                        contentId: vid,
+                        activityType: 'complete',
+                        durationSec: totalSec,
+                        completionPct: 100,
+                        artist: cur.artist,
+                        title: cur.title
+                      }).catch(() => {});
+                    }
+                    nextuneTrackStartRef.current = Date.now();
+                  }
                   if (repeatRef.current) {
                     ev.target.seekTo(0, true);
                     ev.target.playVideo();

@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { QUICK_REACT_EMOJIS, triggerEmojiBurst } from '../utils/emojiBurst.js';
-import { recordActivity, getActiveUserId } from '../utils/syncEngine.js';
+import { recordActivity, getActiveUserId, getSyncStatusSummary, runSyncCycle } from '../utils/syncEngine.js';
 import { getEssentialCache, setEssentialCache, getLocalModel } from '../utils/nexusLocalDb.js';
 import { rankItemsWithProfile } from '../utils/recommender.js';
 import { searchOfflineYouTube } from '../utils/offlineProvider.js';
@@ -97,6 +97,16 @@ export default function NexTuneView({
   }, [openMenuKey, reactPickerKey]);
   const [notice, setNotice] = useState('');
   const [localRecs, setLocalRecs] = useState([]);
+  const [syncBadge, setSyncBadge] = useState(null);
+
+  useEffect(() => {
+    const refreshBadge = () => {
+      getSyncStatusSummary().then((s) => setSyncBadge(s)).catch(() => {});
+    };
+    refreshBadge();
+    window.addEventListener('nexus:sync-updated', refreshBadge);
+    return () => window.removeEventListener('nexus:sync-updated', refreshBadge);
+  }, []);
 
   const loadLocalRecs = async (snapshot = null) => {
     const uid = getActiveUserId();
@@ -306,10 +316,14 @@ export default function NexTuneView({
         title: item.title
       }).catch(() => {});
     }
+    const nextLikedList = isLiked
+      ? liked.filter((t) => t.videoId !== item.videoId)
+      : [item, ...liked.filter((t) => t.videoId !== item.videoId)];
+    setLiked(nextLikedList);
+    setEssentialCache('nextune:library', { liked: nextLikedList, playlists, history }).catch(() => {});
     try {
       if (isLiked) {
         await apiFetch(`/api/nextune/liked/${encodeURIComponent(item.videoId)}`, { method: 'DELETE' });
-        setLiked((prev) => prev.filter((t) => t.videoId !== item.videoId));
       } else {
         await apiFetch('/api/nextune/liked', {
           method: 'POST',
@@ -321,10 +335,9 @@ export default function NexTuneView({
             durationText: item.durationText
           })
         });
-        setLiked((prev) => [item, ...prev.filter((t) => t.videoId !== item.videoId)]);
       }
     } catch {
-      // Ignore
+      // Offline: already persisted locally
     }
   };
 
@@ -583,7 +596,25 @@ export default function NexTuneView({
                 <div className="text-[10px] font-bold uppercase tracking-widest text-rose-400">
                   Your Personal Music Stream
                 </div>
-                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">NexTune</h1>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">NexTune</h1>
+                  {syncBadge && (
+                    <button
+                      type="button"
+                      onClick={() => runSyncCycle().catch(() => {})}
+                      title="Tap to sync with Fedora"
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
+                        syncBadge.pendingCount > 0 || syncBadge.localUpdated
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      }`}
+                    >
+                      {syncBadge.pendingCount > 0
+                        ? `Local • ${syncBadge.pendingCount} queued`
+                        : `Synced v${syncBadge.authoritativeVersion || 0}`}
+                    </button>
+                  )}
+                </div>
               </div>
               {onToggleListenTogether && (
                 <button

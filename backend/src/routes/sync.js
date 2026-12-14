@@ -127,6 +127,16 @@ syncRouter.post('/events', async (req, res, next) => {
     );
 
     await client.query('COMMIT');
+    if (newlyInsertedEvents.length > 0) {
+      try {
+        req.app.get('io')?.to(`user:${req.user.id}`).emit('sync:model_updated', {
+          modelVersion: latest.model_version,
+          sourceDeviceId: deviceId
+        });
+      } catch {
+        // Ignore socket emit error
+      }
+    }
     return res.status(200).json({
       ok: true,
       acceptedEventIds,
