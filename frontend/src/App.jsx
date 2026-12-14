@@ -1325,14 +1325,6 @@ export default function App() {
     return true;
   }, [user?.id]);
 
-  if (checkingAuth) {
-    return (
-      <div className="min-h-screen nx-bg flex items-center justify-center text-sm nx-text-muted">
-        Loading Nexus...
-      </div>
-    );
-  }
-
   useEffect(() => {
     if (!user || user.role !== 'user') {
       setUnreadAnnCount(0);
@@ -1364,6 +1356,14 @@ export default function App() {
       window.removeEventListener('nexus:announcements-seen', onSeen);
     };
   }, [user?.id, user?.role]);
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen nx-bg flex items-center justify-center text-sm nx-text-muted">
+        Loading Nexus...
+      </div>
+    );
+  }
 
   if (!user) {
     return (
