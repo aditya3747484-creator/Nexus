@@ -500,3 +500,77 @@ nextuneRouter.delete('/playlists/:id', async (req, res, next) => {
     return next(err);
   }
 });
+
+
+nextuneRouter.post('/playlists/import-from-music', async (req, res, next) => {
+  const musicPlaylistId = String(req.body?.musicPlaylistId || '').trim();
+  if (!musicPlaylistId) {
+    return res.status(400).json({ error: 'musicPlaylistId is required.' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: plRows } = await client.query(
+      `SELECT id, name FROM music_playlists WHERE id = $1 LIMIT 1`,
+      [musicPlaylistId]
+    );
+    const srcPl = plRows[0];
+    if (!srcPl) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Manual playlist not found.' });
+    }
+
+    const { rows: items } = await client.query(
+      `SELECT pi.title, pi.artist, pi.cover_url, pi.youtube_video_id,
+              t.youtube_video_id AS track_yt_id, t.title AS track_title, t.artist AS track_artist
+       FROM music_playlist_items pi
+       LEFT JOIN music_tracks t ON t.id = pi.track_id
+       WHERE pi.playlist_id = $1
+       ORDER BY pi.position ASC, pi.created_at ASC`,
+      [musicPlaylistId]
+    );
+
+    const { rows: existingNt } = await client.query(
+      `SELECT id, name, description, created_at FROM nextune_playlists WHERE user_id = $1 AND LOWER(name) = LOWER($2) LIMIT 1`,
+      [req.user.id, srcPl.name]
+    );
+    let targetPl = existingNt[0];
+    if (!targetPl) {
+      const { rows: created } = await client.query(
+        `INSERT INTO nextune_playlists (user_id, name, description)
+         VALUES ($1, $2, 'Imported from Original Player')
+         RETURNING id, name, description, created_at`,
+        [req.user.id, srcPl.name]
+      );
+      targetPl = created[0];
+    }
+
+    let importedCount = 0;
+    let skippedCount = 0;
+    for (const it of items) {
+      const vid = it.youtube_video_id || it.track_yt_id;
+      if (!vid) {
+        skippedCount += 1;
+        continue;
+      }
+      const title = (it.title || it.track_title || 'Untitled Track').slice(0, 220);
+      const artist = (it.artist || it.track_artist || 'YouTube Music').slice(0, 180);
+      const thumb = it.cover_url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+      await client.query(
+        `INSERT INTO nextune_playlist_items (playlist_id, video_id, title, artist, thumbnail_url, duration_text)
+         VALUES ($1, $2, $3, $4, $5, '')
+         ON CONFLICT (playlist_id, video_id) DO NOTHING`,
+        [targetPl.id, vid, title, artist, thumb]
+      );
+      importedCount += 1;
+    }
+
+    await client.query('COMMIT');
+    return res.status(200).json({ ok: true, playlist: targetPl, importedCount, skippedCount });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    return next(err);
+  } finally {
+    client.release();
+  }
+});

@@ -34,7 +34,7 @@ async function buildCandidateRecs(client, userId, profile) {
       `SELECT video_id AS "videoId", title, channel_title AS "channelTitle", topic, thumbnail_url AS "thumbnailUrl", is_short AS "isShort"
        FROM nextube_videos
        WHERE is_unavailable = FALSE
-       ORDER BY fetched_at DESC
+       ORDER BY cached_at DESC
        LIMIT 80`
     ),
     client.query(

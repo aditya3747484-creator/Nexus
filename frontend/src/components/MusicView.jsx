@@ -806,14 +806,48 @@ export default function MusicView({
                     {(() => {
                       const activePl = playlists.find((p) => p.id === (selectedPlaylistId || playlists[0]?.id));
                       if (!activePl) return null;
+                      const headerBar = (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border nx-card px-3.5 py-2.5 mb-2">
+                          <div className="text-xs font-bold truncate">
+                            {activePl.name} <span className="nx-text-muted font-normal">({activePl.items?.length || 0})</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const res = await apiFetch('/api/nextune/playlists/import-from-music', {
+                                  method: 'POST',
+                                  body: JSON.stringify({ musicPlaylistId: activePl.id })
+                                });
+                                const msg = res.importedCount > 0
+                                  ? `Added "${activePl.name}" (${res.importedCount} track${res.importedCount === 1 ? '' : 's'}) to NexTune!`
+                                  : `No YouTube-linked tracks in "${activePl.name}" to import to NexTune.`;
+                                setFeedback({ type: res.importedCount > 0 ? 'success' : 'error', text: msg });
+                              } catch (err) {
+                                setFeedback({ type: 'error', text: err.message || 'Could not send playlist to NexTune.' });
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 text-white text-xs font-bold shadow-xs hover:opacity-95"
+                          >
+                            <Radio className="h-3.5 w-3.5" />
+                            <span>Add this playlist to NexTune</span>
+                          </button>
+                        </div>
+                      );
                       if (!activePl.items || activePl.items.length === 0) {
                         return (
-                          <div className="rounded-3xl border nx-card p-8 text-center text-xs nx-text-muted">
-                            <strong>{activePl.name}</strong> is empty. Tap the <strong>+</strong> button on any song in Library, Jellyfin, or the Music Player bar to add it here!
-                          </div>
+                          <>
+                            {headerBar}
+                            <div className="rounded-3xl border nx-card p-8 text-center text-xs nx-text-muted">
+                              <strong>{activePl.name}</strong> is empty. Tap the <strong>+</strong> button on any song in Library, Jellyfin, or the Music Player bar to add it here!
+                            </div>
+                          </>
                         );
                       }
-                      return activePl.items.map((track, idx) =>
+                      return (
+                        <>
+                          {headerBar}
+                          {activePl.items.map((track, idx) =>
                         renderTrackRow(
                           track,
                           activePl.items,
@@ -827,6 +861,8 @@ export default function MusicView({
                           </button>,
                           idx
                         )
+                      )}
+                        </>
                       );
                     })()}
                   </div>

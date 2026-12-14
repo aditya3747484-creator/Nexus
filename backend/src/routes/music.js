@@ -811,3 +811,81 @@ musicRouter.delete('/playlists/:playlistId/items/:itemId', async (req, res, next
     return next(err);
   }
 });
+
+
+musicRouter.post('/playlists/import-from-nextune', async (req, res, next) => {
+  const nextunePlaylistId = String(req.body?.nextunePlaylistId || '').trim();
+  if (!nextunePlaylistId) {
+    return res.status(400).json({ error: 'nextunePlaylistId is required.' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: srcRows } = await client.query(
+      `SELECT id, name FROM nextune_playlists WHERE id = $1 AND user_id = $2 LIMIT 1`,
+      [nextunePlaylistId, req.user.id]
+    );
+    const srcPl = srcRows[0];
+    if (!srcPl) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'NexTune playlist not found.' });
+    }
+
+    const { rows: items } = await client.query(
+      `SELECT video_id, title, artist, thumbnail_url
+       FROM nextune_playlist_items
+       WHERE playlist_id = $1
+       ORDER BY added_at ASC`,
+      [nextunePlaylistId]
+    );
+
+    const { rows: existingPl } = await client.query(
+      `SELECT id, name FROM music_playlists WHERE created_by = $1 AND LOWER(name) = LOWER($2) LIMIT 1`,
+      [req.user.id, srcPl.name]
+    );
+    let targetPl = existingPl[0];
+    if (!targetPl) {
+      const { rows: created } = await client.query(
+        `INSERT INTO music_playlists (created_by, name) VALUES ($1, $2) RETURNING id, name`,
+        [req.user.id, srcPl.name]
+      );
+      targetPl = created[0];
+    }
+
+    let importedCount = 0;
+    for (const it of items) {
+      const extKey = `yt:${it.video_id}`;
+      const { rows: dup } = await client.query(
+        `SELECT id FROM music_playlist_items WHERE playlist_id = $1 AND external_key = $2 LIMIT 1`,
+        [targetPl.id, extKey]
+      );
+      if (dup.length > 0) continue;
+      await client.query(
+        `INSERT INTO music_playlist_items (
+           playlist_id, external_key, title, artist, album, cover_url, source_type, youtube_video_id, added_by
+         )
+         VALUES ($1, $2, $3, $4, 'NexTune', $5, 'youtube', $6, $7)`,
+        [
+          targetPl.id,
+          extKey,
+          (it.title || 'Untitled Track').slice(0, 220),
+          (it.artist || 'YouTube Music').slice(0, 180),
+          it.thumbnail_url || '',
+          it.video_id,
+          req.user.id
+        ]
+      );
+      importedCount += 1;
+    }
+
+    await client.query('COMMIT');
+    emitToUsers(req, 'music:playlists_updated');
+    const playlists = await loadPlaylistsWithItems(req.user.id);
+    return res.status(200).json({ ok: true, playlist: targetPl, importedCount, playlists });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    return next(err);
+  } finally {
+    client.release();
+  }
+});

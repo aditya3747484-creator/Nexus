@@ -1116,14 +1116,37 @@ export default function NexTuneView({
                     </button>
                     <h2 className="text-base font-bold">{activePlaylist.name}</h2>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => deletePlaylist(activePlaylist.id)}
-                    className="p-2 rounded-xl text-rose-400 hover:bg-rose-500/10"
-                    title="Delete playlist"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await apiFetch('/api/music/playlists/import-from-nextune', {
+                            method: 'POST',
+                            body: JSON.stringify({ nextunePlaylistId: activePlaylist.id })
+                          });
+                          setNotice(`Added "${activePlaylist.name}" (${res.importedCount || 0} tracks) to Original Player!`);
+                          setTimeout(() => setNotice(''), 3000);
+                        } catch (err) {
+                          setNotice(err.message || 'Could not copy playlist.');
+                          setTimeout(() => setNotice(''), 3000);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--nx-border)] nx-subtle hover:border-[var(--nx-accent)] text-xs font-semibold"
+                      title="Copy this playlist to Original Player"
+                    >
+                      <Music2 className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Add to Original Player</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deletePlaylist(activePlaylist.id)}
+                      className="p-2 rounded-xl text-rose-400 hover:bg-rose-500/10"
+                      title="Delete playlist"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
                 {activePlaylist.items?.length ? (
                   <div className="space-y-1">
