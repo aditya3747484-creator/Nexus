@@ -606,21 +606,6 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   }, [loadConversation]);
 
   useEffect(() => {
-    let wasOnline = getServerStatus().online;
-    return subscribeServerStatus((st) => {
-      if (!st.online) {
-        setOfflineMode(true);
-      } else if (!wasOnline && st.online) {
-        setOfflineMode(false);
-        setRelayStatus('idle');
-        flushOutbox();
-        loadConversation();
-      }
-      wasOnline = st.online;
-    });
-  }, [flushOutbox, loadConversation]);
-
-  useEffect(() => {
     if (messages.length > 0) {
       try {
         localStorage.setItem(`nexus_cached_msgs_${currentUser.id}`, JSON.stringify(messages.slice(-60)));
@@ -723,6 +708,22 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
       });
     }
   }, [socketConnected, flushOutbox]);
+
+  useEffect(() => {
+    let wasOnline = getServerStatus().online;
+    return subscribeServerStatus((st) => {
+      if (!st.online) {
+        setOfflineMode(true);
+      } else if (!wasOnline && st.online) {
+        setOfflineMode(false);
+        setRelayStatus('idle');
+        flushOutbox();
+        loadConversation();
+      }
+      wasOnline = st.online;
+    });
+  }, [flushOutbox, loadConversation]);
+
 
   // Auto-recover from offlineMode as soon as Fedora /api/health is reachable again
   useEffect(() => {
