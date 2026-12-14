@@ -33,6 +33,7 @@ import { loadDisguiseSettings } from './utils/disguise.js';
 import { NEXUS_LAYOUTS, normalizeLayout } from './utils/layouts.js';
 import { subscribeToWebPush } from './utils/pushClient.js';
 import { getSocket } from './utils/socket.js';
+import { startServerHealthMonitor } from './utils/serverHealth.js';
 import { loadE2eeState, encryptText, decryptText, isEncryptedPayload } from './utils/e2ee.js';
 import {
   NEXUS_THEMES,
