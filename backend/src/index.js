@@ -21,6 +21,7 @@ import { jellyfinRouter } from './routes/jellyfin.js';
 import { soundboardRouter } from './routes/soundboard.js';
 import { securityRouter } from './routes/security.js';
 import { accountRouter } from './routes/account.js';
+import { syncRouter } from './routes/sync.js';
 import { registerPresenceHandlers } from './realtime/presence.js';
 import { startRelaySyncWorker } from './services/relaySync.js';
 
@@ -113,6 +114,7 @@ app.use('/api/space', spaceRouter);
 app.use('/api/music', musicRouter);
 app.use('/api/nextune', nextuneRouter);
 app.use('/api/nextube', nextubeRouter);
+app.use('/api/sync', syncRouter);
 app.use('/api/games', gamesRouter);
 app.use('/api/jellyfin', jellyfinRouter);
 app.use('/api/soundboard', soundboardRouter);

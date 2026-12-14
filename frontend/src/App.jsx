@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, setCsrfToken } from './api/client.js';
 import { ensureRelaySession } from './utils/relayClient.js';
+import { startSyncEngine } from './utils/syncEngine.js';
 import { loadCustomWallpaper, saveCustomWallpaper } from './utils/wallpaper.js';
 import { loadDisguiseSettings } from './utils/disguise.js';
 import { NEXUS_LAYOUTS, normalizeLayout } from './utils/layouts.js';
@@ -462,6 +463,11 @@ export default function App() {
   useEffect(() => {
     loadSession();
   }, []);
+
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    return startSyncEngine(user.id);
+  }, [user?.id]);
 
   useEffect(() => {
     const syncWp = () => setCustomWallpaper(loadCustomWallpaper());

@@ -28,6 +28,9 @@ import {
 import { apiFetch } from '../api/client.js';
 import { QUICK_REACT_EMOJIS, triggerEmojiBurst } from '../utils/emojiBurst.js';
 import NextubePlayer from './NextubePlayer.jsx';
+import { recordActivity, getActiveUserId } from '../utils/syncEngine.js';
+import { getEssentialCache, setEssentialCache, getLocalModel } from '../utils/nexusLocalDb.js';
+import { rankItemsWithProfile } from '../utils/recommender.js';
 
 export default function NextubeView({
   initialVideo = null,
@@ -96,15 +99,26 @@ export default function NextubeView({
   const loadLibrary = async () => {
     try {
       const res = await apiFetch('/api/nextube/library');
-      setLibraryData({
+      const lib = {
         saved: res.saved || [],
         history: res.history || [],
         followed: res.followed || []
-      });
-      setSavedIds(new Set((res.saved || []).map((v) => v.videoId)));
-      setFollowedChannels(new Set((res.followed || []).map((c) => c.channelId)));
+      };
+      setLibraryData(lib);
+      setSavedIds(new Set(lib.saved.map((v) => v.videoId)));
+      setFollowedChannels(new Set(lib.followed.map((c) => c.channelId)));
+      setEssentialCache('nextube:library', lib).catch(() => {});
     } catch {
-      // Ignore
+      const cached = await getEssentialCache('nextube:library').catch(() => null);
+      if (cached) {
+        setLibraryData({
+          saved: cached.saved || [],
+          history: cached.history || [],
+          followed: cached.followed || []
+        });
+        setSavedIds(new Set((cached.saved || []).map((v) => v.videoId)));
+        setFollowedChannels(new Set((cached.followed || []).map((c) => c.channelId)));
+      }
     }
   };
 
@@ -118,13 +132,34 @@ export default function NextubeView({
   const loadHomeFeed = async () => {
     setLoading(true);
     setError('');
+    const uid = getActiveUserId();
     try {
       const data = await apiFetch('/api/nextube/home');
-      setItems(data.items || []);
+      const feedItems = data.items || [];
+      setEssentialCache('nextube:home_feed', feedItems).catch(() => {});
+      const model = uid ? await getLocalModel(uid).catch(() => null) : null;
+      setItems(model?.profile ? rankItemsWithProfile(feedItems, model.profile) : feedItems);
       setHasExplicitInterests(Boolean(data.hasExplicitInterests));
       setSelectedInterests(data.selectedTopics || []);
     } catch (err) {
-      setError(err.message || 'Could not load Nextube Home.');
+      const [cachedHome, model] = await Promise.all([
+        getEssentialCache('nextube:home_feed').catch(() => null),
+        uid ? getLocalModel(uid).catch(() => null) : Promise.resolve(null)
+      ]);
+      const fallbackPool = [
+        ...(cachedHome || []),
+        ...(model?.nextubeRecs || []),
+        ...(libraryData.saved || []),
+        ...(libraryData.history || [])
+      ];
+      const deduped = Array.from(
+        new Map(fallbackPool.filter((v) => v?.videoId).map((v) => [v.videoId, v])).values()
+      );
+      if (deduped.length > 0) {
+        setItems(rankItemsWithProfile(deduped, model?.profile));
+      } else {
+        setError(err.message || 'Could not load Nextube Home.');
+      }
     } finally {
       setLoading(false);
     }
@@ -149,19 +184,38 @@ export default function NextubeView({
   const loadDiscover = async (topicId, mode = 'all') => {
     setLoading(true);
     setError('');
+    const cacheKey = `nextube:discover:${topicId}:${mode}`;
+    const uid = getActiveUserId();
     try {
       const data = await apiFetch(
         `/api/nextube/discover?topic=${encodeURIComponent(topicId)}&mode=${encodeURIComponent(mode)}`
       );
       const list = data.items || [];
+      setEssentialCache(cacheKey, list).catch(() => {});
+      const model = uid ? await getLocalModel(uid).catch(() => null) : null;
+      const ranked = model?.profile ? rankItemsWithProfile(list, model.profile) : list;
       if (mode === 'shorts') {
-        setShortsList(list);
+        setShortsList(ranked);
         setShortIdx(0);
       } else {
-        setItems(list);
+        setItems(ranked);
       }
     } catch (err) {
-      setError(err.message || 'Could not load Nextube feed.');
+      const [cached, model] = await Promise.all([
+        getEssentialCache(cacheKey).catch(() => null),
+        uid ? getLocalModel(uid).catch(() => null) : Promise.resolve(null)
+      ]);
+      if (Array.isArray(cached) && cached.length > 0) {
+        const ranked = rankItemsWithProfile(cached, model?.profile);
+        if (mode === 'shorts') {
+          setShortsList(ranked);
+          setShortIdx(0);
+        } else {
+          setItems(ranked);
+        }
+      } else {
+        setError(err.message || 'Could not load Nextube feed.');
+      }
     } finally {
       setLoading(false);
     }
@@ -185,11 +239,40 @@ export default function NextubeView({
     setWatchingVideo(null);
     setLoading(true);
     setError('');
+    const uid = getActiveUserId();
+    if (uid) {
+      recordActivity(uid, {
+        provider: 'youtube',
+        module: 'nextube',
+        contentId: clean,
+        activityType: 'search',
+        topic: activeTopic,
+        title: clean
+      }).catch(() => {});
+    }
     try {
       const data = await apiFetch(`/api/nextube/search?q=${encodeURIComponent(clean)}&mode=all`);
       setItems(data.items || []);
     } catch (err) {
-      setError(err.message || 'Search failed.');
+      const qLow = clean.toLowerCase();
+      const cachedHome = await getEssentialCache('nextube:home_feed').catch(() => []);
+      const localPool = Array.from(
+        new Map(
+          [...(cachedHome || []), ...(libraryData.saved || []), ...(libraryData.history || [])]
+            .filter((v) => v?.videoId)
+            .map((v) => [v.videoId, v])
+        ).values()
+      ).filter(
+        (v) =>
+          String(v.title || '').toLowerCase().includes(qLow) ||
+          String(v.channelTitle || '').toLowerCase().includes(qLow)
+      );
+      if (localPool.length > 0) {
+        const model = uid ? await getLocalModel(uid).catch(() => null) : null;
+        setItems(rankItemsWithProfile(localPool, model?.profile));
+      } else {
+        setError(err.message || 'Search failed.');
+      }
     } finally {
       setLoading(false);
     }
@@ -197,6 +280,18 @@ export default function NextubeView({
 
   const handleToggleLike = async (video) => {
     const nextLiked = !savedIds.has(video.videoId);
+    const uid = getActiveUserId();
+    if (uid && video?.videoId) {
+      recordActivity(uid, {
+        provider: 'youtube',
+        module: 'nextube',
+        contentId: video.videoId,
+        activityType: nextLiked ? 'like' : 'unlike',
+        topic: video.topic || activeTopic,
+        artist: video.channelTitle,
+        title: video.title
+      }).catch(() => {});
+    }
     setSavedIds((prev) => {
       const copy = new Set(prev);
       if (nextLiked) copy.add(video.videoId);
@@ -211,6 +306,18 @@ export default function NextubeView({
   };
 
   const handleNotInterested = async (video) => {
+    const uid = getActiveUserId();
+    if (uid && video?.videoId) {
+      recordActivity(uid, {
+        provider: 'youtube',
+        module: 'nextube',
+        contentId: video.videoId,
+        activityType: 'not_interested',
+        topic: video.topic || activeTopic,
+        artist: video.channelTitle,
+        title: video.title
+      }).catch(() => {});
+    }
     setItems((prev) => prev.filter((v) => v.videoId !== video.videoId));
     setShortsList((prev) => prev.filter((v) => v.videoId !== video.videoId));
     if (watchingVideo?.videoId === video.videoId) {
@@ -226,6 +333,17 @@ export default function NextubeView({
     const cid = video.channelId || video.channelTitle;
     if (!cid) return;
     const isFollowed = followedChannels.has(cid);
+    const uid = getActiveUserId();
+    if (uid) {
+      recordActivity(uid, {
+        provider: 'youtube',
+        module: 'nextube',
+        contentId: cid,
+        activityType: isFollowed ? 'unfollow' : 'follow',
+        artist: video.channelTitle,
+        title: video.channelTitle
+      }).catch(() => {});
+    }
     setFollowedChannels((prev) => {
       const copy = new Set(prev);
       if (isFollowed) copy.delete(cid);
@@ -245,6 +363,19 @@ export default function NextubeView({
 
   const openVideo = (v) => {
     if (v.isShort && section === 'shorts') return;
+    const uid = getActiveUserId();
+    if (uid && v?.videoId) {
+      recordActivity(uid, {
+        provider: 'youtube',
+        module: 'nextube',
+        contentId: v.videoId,
+        activityType: 'watch',
+        topic: v.topic || activeTopic,
+        artist: v.channelTitle,
+        title: v.title,
+        metadata: { thumbnailUrl: v.thumbnailUrl, durationText: v.durationText, isShort: Boolean(v.isShort) }
+      }).catch(() => {});
+    }
     setWatchingVideo(v);
   };
 

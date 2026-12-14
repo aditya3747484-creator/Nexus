@@ -22,6 +22,9 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { QUICK_REACT_EMOJIS, triggerEmojiBurst } from '../utils/emojiBurst.js';
+import { recordActivity, getActiveUserId } from '../utils/syncEngine.js';
+import { getEssentialCache, setEssentialCache, getLocalModel } from '../utils/nexusLocalDb.js';
+import { rankItemsWithProfile } from '../utils/recommender.js';
 
 const DISCOVERY_MOODS = [
   { label: 'Trending Hits', query: 'top trending songs 2026', grad: 'from-rose-500/30 to-amber-500/20' },
@@ -92,16 +95,53 @@ export default function NexTuneView({
     return () => window.removeEventListener('click', closeMenu);
   }, [openMenuKey, reactPickerKey]);
   const [notice, setNotice] = useState('');
+  const [localRecs, setLocalRecs] = useState([]);
+
+  const loadLocalRecs = async (snapshot = null) => {
+    const uid = getActiveUserId();
+    if (!uid) return;
+    try {
+      const model = await getLocalModel(uid);
+      const poolItems = [
+        ...(model?.nextuneRecs || []),
+        ...(snapshot?.liked || liked),
+        ...(snapshot?.history || history)
+      ];
+      const deduped = Array.from(
+        new Map(poolItems.filter((x) => x?.videoId).map((x) => [x.videoId, x])).values()
+      );
+      if (deduped.length > 0) {
+        setLocalRecs(rankItemsWithProfile(deduped, model?.profile).slice(0, 12));
+      }
+    } catch {
+      // Ignore
+    }
+  };
 
   const loadLibrary = async () => {
     setLoadingLibrary(true);
     try {
       const data = await apiFetch('/api/nextune/library');
-      setLiked(data.liked || []);
-      setPlaylists(data.playlists || []);
-      setHistory(data.history || []);
+      const lib = {
+        liked: data.liked || [],
+        playlists: data.playlists || [],
+        history: data.history || []
+      };
+      setLiked(lib.liked);
+      setPlaylists(lib.playlists);
+      setHistory(lib.history);
+      setEssentialCache('nextune:library', lib).catch(() => {});
+      loadLocalRecs(lib);
     } catch {
-      // Ignore
+      const cached = await getEssentialCache('nextune:library').catch(() => null);
+      if (cached) {
+        setLiked(cached.liked || []);
+        setPlaylists(cached.playlists || []);
+        setHistory(cached.history || []);
+        loadLocalRecs(cached);
+      } else {
+        loadLocalRecs();
+      }
     } finally {
       setLoadingLibrary(false);
     }
@@ -119,6 +159,16 @@ export default function NexTuneView({
     setSelectedAlbum(null);
     setSearching(true);
     setSearchError('');
+    const uid = getActiveUserId();
+    if (uid) {
+      recordActivity(uid, {
+        provider: 'youtube_music',
+        module: 'nextune',
+        contentId: clean,
+        activityType: 'search',
+        title: clean
+      }).catch(() => {});
+    }
     try {
       const data = await apiFetch(
         `/api/nextune/search?q=${encodeURIComponent(clean)}&type=${encodeURIComponent(typeOverride)}`
@@ -130,7 +180,22 @@ export default function NexTuneView({
         setSearchError('No results found. Try another song, artist, or album.');
       }
     } catch (err) {
-      setSearchError(err.message || 'Search failed.');
+      const qLow = clean.toLowerCase();
+      const localPool = Array.from(
+        new Map([...liked, ...history, ...localRecs].filter((x) => x?.videoId).map((x) => [x.videoId, x])).values()
+      ).filter(
+        (x) =>
+          String(x.title || '').toLowerCase().includes(qLow) ||
+          String(x.artist || '').toLowerCase().includes(qLow)
+      );
+      if (localPool.length > 0) {
+        const model = uid ? await getLocalModel(uid).catch(() => null) : null;
+        setResults(rankItemsWithProfile(localPool, model?.profile));
+        setArtistResults([]);
+        setAlbumResults([]);
+      } else {
+        setSearchError(err.message || 'Search failed (offline).');
+      }
     } finally {
       setSearching(false);
     }
@@ -182,6 +247,20 @@ export default function NexTuneView({
     }
     const queue = (list || [item]).map(toPlayableTrack);
     onPlayTrack?.(track, queue);
+    const uid = getActiveUserId();
+    if (uid && item?.videoId) {
+      recordActivity(uid, {
+        provider: 'youtube_music',
+        module: 'nextune',
+        contentId: item.videoId,
+        activityType: 'play',
+        artist: item.artist,
+        title: item.title,
+        metadata: { thumbnailUrl: item.thumbnailUrl, durationText: item.durationText }
+      })
+        .then(() => loadLocalRecs())
+        .catch(() => {});
+    }
     apiFetch('/api/nextune/history', {
       method: 'POST',
       body: JSON.stringify({
@@ -207,6 +286,17 @@ export default function NexTuneView({
 
   const toggleLike = async (item) => {
     const isLiked = likedIds.has(item.videoId);
+    const uid = getActiveUserId();
+    if (uid && item?.videoId) {
+      recordActivity(uid, {
+        provider: 'youtube_music',
+        module: 'nextune',
+        contentId: item.videoId,
+        activityType: isLiked ? 'unlike' : 'like',
+        artist: item.artist,
+        title: item.title
+      }).catch(() => {});
+    }
     try {
       if (isLiked) {
         await apiFetch(`/api/nextune/liked/${encodeURIComponent(item.videoId)}`, { method: 'DELETE' });
@@ -251,6 +341,17 @@ export default function NexTuneView({
   };
 
   const addTrackToPlaylist = async (playlistId, item) => {
+    const uid = getActiveUserId();
+    if (uid && item?.videoId) {
+      recordActivity(uid, {
+        provider: 'youtube_music',
+        module: 'nextune',
+        contentId: item.videoId,
+        activityType: 'playlist_add',
+        artist: item.artist,
+        title: item.title
+      }).catch(() => {});
+    }
     try {
       await apiFetch(`/api/nextune/playlists/${playlistId}/items`, {
         method: 'POST',
@@ -622,6 +723,21 @@ export default function NexTuneView({
                 ))}
               </div>
             </div>
+
+            {/* Recommended For You (Dual Recommendation Engine) */}
+            {localRecs.length > 0 && (
+              <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold flex items-center gap-1.5">
+                    <Sparkles className="h-4 w-4 text-emerald-400" />
+                    <span>Recommended For You</span>
+                  </h2>
+                </div>
+                <div className="space-y-1">
+                  {localRecs.slice(0, 5).map((item) => renderSongRow(item, localRecs))}
+                </div>
+              </div>
+            )}
 
             {/* Jump Back In (Recently Played) */}
             {history.length > 0 && (
