@@ -602,3 +602,21 @@ html[data-layout="minimal"] .nx-card-interactive {
     transform: translate3d(var(--nx-drift, 0px), -82vh, 0) scale(0.9) rotate(var(--nx-spin, 0deg));
   }
 }
+
+@keyframes nxMarquee {
+  0%, 15% {
+    transform: translateX(0%);
+  }
+  50%, 65% {
+    transform: translateX(-45%);
+  }
+  85%, 100% {
+    transform: translateX(0%);
+  }
+}
+
+.nx-mobile-marquee {
+  display: inline-block;
+  white-space: nowrap;
+  animation: nxMarquee 8s ease-in-out infinite;
+}

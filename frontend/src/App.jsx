@@ -196,13 +196,8 @@ export default function App() {
   const [volume, setVolume] = useState(0.85);
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState(false);
-  const [listenTogether, setListenTogether] = useState(() => {
-    try {
-      return localStorage.getItem('nexus_listen_together') !== 'false';
-    } catch {
-      return true;
-    }
-  });
+  const [listenTogether, setListenTogether] = useState(false);
+  const partnerOnlineRef = useRef(false);
   const [needsSyncTap, setNeedsSyncTap] = useState(false);
   const listenTogetherRef = useRef(listenTogether);
   listenTogetherRef.current = listenTogether;
@@ -721,6 +716,24 @@ export default function App() {
       }
     };
 
+    apiFetch('/api/messages/partner')
+      .then((res) => {
+        partnerOnlineRef.current = Boolean(res?.partner?.isOnline);
+        if (!partnerOnlineRef.current) {
+          setListenTogether(false);
+          setNextubeWatchTogether(false);
+        }
+      })
+      .catch(() => {});
+
+    const onPartnerPresence = ({ isOnline }) => {
+      partnerOnlineRef.current = Boolean(isOnline);
+      if (!isOnline) {
+        setListenTogether(false);
+        setNextubeWatchTogether(false);
+      }
+    };
+
     const onSyncModelUpdated = () => {
       runSyncCycle(user.id).catch(() => {});
     };
@@ -734,6 +747,7 @@ export default function App() {
       }
     };
     socket.on('sync:model_updated', onSyncModelUpdated);
+    socket.on('presence:update', onPartnerPresence);
     socket.on('system:app_update', onAppUpdate);
     if (socket.connected) onSocketConnect();
 
@@ -773,6 +787,7 @@ export default function App() {
       socket.off('emoji:burst', onEmojiBurst);
       socket.off('soundboard:played', onSoundboardPlayed);
       socket.off('sync:model_updated', onSyncModelUpdated);
+      socket.off('presence:update', onPartnerPresence);
       socket.off('system:app_update', onAppUpdate);
       clearTimeout(jfInit);
       clearInterval(jfTimer);
@@ -1013,6 +1028,9 @@ export default function App() {
 
   const handleToggleListenTogether = useCallback(() => {
     const next = !listenTogetherRef.current;
+    if (next && !partnerOnlineRef.current) {
+      return;
+    }
     setListenTogether(next);
     try {
       localStorage.setItem('nexus_listen_together', String(next));

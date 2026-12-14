@@ -11,14 +11,12 @@ export function isServerShutDown() {
 export const healthRouter = Router();
 
 healthRouter.options('/health', (_req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
   res.sendStatus(204);
 });
 
 healthRouter.get('/health', async (_req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
   if (serverShutDown) {
     return res.status(503).json({

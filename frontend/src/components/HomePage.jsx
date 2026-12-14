@@ -156,6 +156,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
     document.addEventListener('visibilitychange', onVisible);
 
     const socket = getSocket();
+    if (socket.connected) setConnMode('online');
     const onConnect = () => setConnMode('online');
     const onDisconnect = () => {
       checkHealth();

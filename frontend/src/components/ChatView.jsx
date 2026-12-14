@@ -1633,10 +1633,10 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
               />
             )}
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold leading-tight truncate">{partner.displayName}</div>
             <div
-              className={`text-xs truncate transition-colors ${
+              className={`text-xs transition-colors ${
                 partnerTyping
                   ? 'text-emerald-600 dark:text-emerald-400 font-medium'
                   : partner.isOnline && !partner.presenceHidden
@@ -1644,7 +1644,12 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                   : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
-              {statusText}
+              <span className="hidden sm:block truncate">{statusText}</span>
+              <span className="block sm:hidden overflow-hidden max-w-[165px] whitespace-nowrap">
+                <span className={!partner.isOnline && !partnerTyping && statusText.length > 16 ? 'nx-mobile-marquee' : ''}>
+                  {statusText}
+                </span>
+              </span>
             </div>
           </div>
         </div>

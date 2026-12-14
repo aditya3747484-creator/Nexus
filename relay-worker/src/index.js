@@ -9,10 +9,11 @@ function corsHeaders(request, env) {
     .filter(Boolean);
 
   const isPagesOrigin = /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(origin);
+  const isCapacitorOrigin = origin === 'https://localhost' || origin === 'http://localhost' || origin === 'capacitor://localhost';
   const allowOrigin =
     allowed.length === 0
       ? '*'
-      : allowed.includes(origin) || isPagesOrigin
+      : allowed.includes(origin) || isPagesOrigin || isCapacitorOrigin
         ? origin
         : allowed[0];
 
