@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { getSocket } from '../utils/socket.js';
 import { apiFetch } from '../api/client.js';
+import { APP_VERSION } from '../utils/appVersion.js';
 import { subscribeServerStatus, checkServerHealthNow } from '../utils/serverHealth.js';
 import { StatusCreatorModal, StatusViewerModal } from './StatusModal.jsx';
 
@@ -425,7 +426,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
             <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div className="space-y-1.5">
                 <p className="text-[11px] sm:text-xs font-medium tracking-wider uppercase nx-banner-sub">
-                  Your little corner, together ♡
+                  Your little corner, together ♡ · v{APP_VERSION}
                 </p>
                 <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
                   Welcome back, {currentUser.displayName || currentUser.username} ♡

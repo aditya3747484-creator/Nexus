@@ -203,6 +203,7 @@ export default function App() {
   const [repeat, setRepeat] = useState(false);
   const [listenTogether, setListenTogether] = useState(false);
   const partnerOnlineRef = useRef(false);
+  const listenTogetherManualRef = useRef(null);
   const [needsSyncTap, setNeedsSyncTap] = useState(false);
   const listenTogetherRef = useRef(listenTogether);
   listenTogetherRef.current = listenTogether;
@@ -729,12 +730,29 @@ export default function App() {
 
     apiFetch('/api/messages/partner')
       .then((res) => {
-        partnerOnlineRef.current = Boolean(res?.partner?.isOnline);
+        const online = Boolean(res?.partner?.isOnline);
+        partnerOnlineRef.current = online;
+        if (listenTogetherManualRef.current === null && !isStealthRef.current) {
+          setListenTogether(online);
+          if (online) {
+            try { socket.emit('music:request_sync'); } catch {}
+          }
+        }
       })
       .catch(() => {});
 
     const onPartnerPresence = ({ isOnline }) => {
-      partnerOnlineRef.current = Boolean(isOnline);
+      const nextOnline = Boolean(isOnline);
+      if (partnerOnlineRef.current !== nextOnline) {
+        partnerOnlineRef.current = nextOnline;
+        listenTogetherManualRef.current = null;
+        if (!isStealthRef.current) {
+          setListenTogether(nextOnline);
+          if (nextOnline) {
+            try { socket.emit('music:request_sync'); } catch {}
+          }
+        }
+      }
     };
 
     const onSyncModelUpdated = () => {
@@ -1034,6 +1052,7 @@ export default function App() {
 
   const handleToggleListenTogether = useCallback(() => {
     const next = !listenTogetherRef.current;
+    listenTogetherManualRef.current = next;
     setListenTogether(next);
     try {
       localStorage.setItem('nexus_listen_together', String(next));
