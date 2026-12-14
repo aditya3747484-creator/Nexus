@@ -12,6 +12,7 @@ import { computeRelayVerifier, generateRecoveryCode, hashPassword, hashToken } f
 import { syncRelayUsersNow } from '../services/relaySync.js';
 import { isUserConnected } from '../realtime/presence.js';
 import { getApproxIp } from '../utils/ua.js';
+import { ensureNextcloudSchema } from './nextcloud.js';
 
 export const adminRouter = Router();
 
@@ -19,9 +20,11 @@ adminRouter.use(requireAdmin);
 
 adminRouter.get('/users', async (_req, res, next) => {
   try {
+    await ensureNextcloudSchema();
     const { rows } = await pool.query(
       `SELECT
          u.id, u.username, u.email, u.display_name, u.role, u.is_active, u.last_seen_at, u.created_at,
+         u.nextcloud_allowed AS "nextcloudAllowed",
          u.partner_id, p.username AS partner_username, p.display_name AS partner_display_name,
          COUNT(s.sid) FILTER (WHERE s.expire > NOW() AND s.is_revoked = FALSE)::int AS active_device_count,
          (
@@ -1128,6 +1131,103 @@ adminRouter.delete('/announcements/:id', async (req, res, next) => {
       // Ignore socket emit error
     }
     return res.status(200).json({ ok: true, id });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.get('/nextcloud/config', async (_req, res, next) => {
+  try {
+    await ensureNextcloudSchema();
+    const { rows } = await pool.query(
+      `SELECT server_url AS "serverUrl", username, base_folder AS "baseFolder"
+       FROM nextcloud_config WHERE id = 1`
+    );
+    const cfg = rows[0] || null;
+    return res.status(200).json({
+      configured: Boolean(cfg?.serverUrl && cfg?.username),
+      serverUrl: cfg?.serverUrl || '',
+      username: cfg?.username || '',
+      baseFolder: cfg?.baseFolder || '/'
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.put('/nextcloud/config', async (req, res, next) => {
+  try {
+    await ensureNextcloudSchema();
+    const serverUrl = String(req.body?.serverUrl || '').trim().replace(/\/+$/, '');
+    const username = String(req.body?.username || '').trim();
+    const rawPassword = String(req.body?.appPassword || '').trim();
+    const baseFolder = String(req.body?.baseFolder || '/').trim() || '/';
+    if (!serverUrl || !username) {
+      return res.status(400).json({ error: 'Nextcloud serverUrl and username are required.' });
+    }
+    const existing = await pool.query(`SELECT app_password FROM nextcloud_config WHERE id = 1`);
+    const appPassword = rawPassword || existing.rows[0]?.app_password || '';
+    if (!appPassword) {
+      return res.status(400).json({ error: 'Nextcloud app password is required.' });
+    }
+
+    // Verify WebDAV connection
+    const token = Buffer.from(`${username}:${appPassword}`).toString('base64');
+    const testUrl = `${serverUrl}/remote.php/dav/files/${encodeURIComponent(username)}/`;
+    const testResp = await fetch(testUrl, {
+      method: 'PROPFIND',
+      headers: { Authorization: `Basic ${token}`, Depth: '0' },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!testResp.ok && testResp.status !== 207) {
+      return res.status(400).json({ error: `Nextcloud connection failed (${testResp.status}). Check URL/username/app password.` });
+    }
+
+    await pool.query(
+      `INSERT INTO nextcloud_config (id, server_url, username, app_password, base_folder, updated_by, updated_at)
+       VALUES (1, $1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         server_url = EXCLUDED.server_url,
+         username = EXCLUDED.username,
+         app_password = EXCLUDED.app_password,
+         base_folder = EXCLUDED.base_folder,
+         updated_by = EXCLUDED.updated_by,
+         updated_at = NOW()`,
+      [serverUrl, username, appPassword, baseFolder, req.user?.id || null]
+    );
+    return res.status(200).json({ ok: true, serverUrl, username, baseFolder });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.post('/users/:id/nextcloud-access', async (req, res, next) => {
+  try {
+    await ensureNextcloudSchema();
+    const userId = String(req.params.id || '').trim();
+    const allowed = Boolean(req.body?.allowed);
+    const applyToPartner = req.body?.applyToPartner !== false;
+
+    const { rows } = await pool.query(
+      `SELECT id, partner_id FROM users WHERE id = $1 LIMIT 1`,
+      [userId]
+    );
+    const target = rows[0];
+    if (!target) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const idsToUpdate = [target.id];
+    if (applyToPartner && target.partner_id) {
+      idsToUpdate.push(target.partner_id);
+    }
+
+    await pool.query(
+      `UPDATE users SET nextcloud_allowed = $1 WHERE id = ANY($2::uuid[])`,
+      [allowed, idsToUpdate]
+    );
+
+    return res.status(200).json({ ok: true, allowed, updatedUserIds: idsToUpdate });
   } catch (err) {
     return next(err);
   }

@@ -1,0 +1,12 @@
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS nextcloud_allowed BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS nextcloud_config (
+  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  server_url TEXT NOT NULL,
+  username TEXT NOT NULL,
+  app_password TEXT NOT NULL,
+  base_folder TEXT NOT NULL DEFAULT '/',
+  updated_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

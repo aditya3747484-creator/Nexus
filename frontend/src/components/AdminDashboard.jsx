@@ -30,7 +30,9 @@ import {
   Send,
   Download,
   Megaphone,
-  Pin
+  Pin,
+  Cloud,
+  Lock
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 
@@ -100,17 +102,21 @@ export default function AdminDashboard() {
   const [annPriority, setAnnPriority] = useState('normal');
   const [annPinned, setAnnPinned] = useState(false);
   const [savingAnnouncement, setSavingAnnouncement] = useState(false);
+  const [ncConfig, setNcConfig] = useState({ serverUrl: 'http://host.containers.internal:8080', username: '', appPassword: '', baseFolder: '/' });
+  const [ncConfigured, setNcConfigured] = useState(false);
+  const [savingNcConfig, setSavingNcConfig] = useState(false);
 
   const loadAll = useCallback(async (filter = loginFilter) => {
     setRefreshing(true);
     try {
-      const [uRes, sRes, sessRes, loginRes, dbRes, annRes] = await Promise.all([
+      const [uRes, sRes, sessRes, loginRes, dbRes, annRes, ncRes] = await Promise.all([
         apiFetch('/api/admin/users'),
         apiFetch('/api/admin/system'),
         apiFetch('/api/admin/sessions'),
         apiFetch(`/api/admin/login-events?status=${encodeURIComponent(filter)}&limit=100`),
         apiFetch('/api/admin/database'),
-        apiFetch('/api/admin/announcements').catch(() => ({ announcements: [] }))
+        apiFetch('/api/admin/announcements').catch(() => ({ announcements: [] })),
+        apiFetch('/api/admin/nextcloud/config').catch(() => null)
       ]);
       setUsers(uRes.users || []);
       setSystem(sRes);
@@ -124,6 +130,15 @@ export default function AdminDashboard() {
       });
       setDbData(dbRes);
       setAnnouncements(annRes.announcements || []);
+      if (ncRes) {
+        setNcConfigured(Boolean(ncRes.configured));
+        setNcConfig((prev) => ({
+          serverUrl: ncRes.serverUrl || prev.serverUrl,
+          username: ncRes.username || '',
+          appPassword: '',
+          baseFolder: ncRes.baseFolder || '/'
+        }));
+      }
     } catch (err) {
       setFeedback({ type: 'error', text: err.message });
     } finally {
@@ -994,6 +1009,81 @@ export default function AdminDashboard() {
 
         return (
           <div className="space-y-5">
+            {/* Nextcloud Server Configuration */}
+            <section className="rounded-2xl border nx-card p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold flex items-center gap-2">
+                    <Cloud className="h-4 w-4 text-sky-400" />
+                    <span>Nextcloud Integration</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${ncConfigured ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>
+                      {ncConfigured ? 'Connected' : 'Not Configured'}
+                    </span>
+                  </h2>
+                  <p className="text-xs nx-text-muted mt-0.5">
+                    Only pairs marked &quot;Nextcloud: Allowed&quot; below can access Nextcloud. All others see an admin restriction notice.
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <input
+                  type="url"
+                  value={ncConfig.serverUrl}
+                  onChange={(e) => setNcConfig((c) => ({ ...c, serverUrl: e.target.value }))}
+                  placeholder="http://host.containers.internal:8080"
+                  className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                />
+                <input
+                  type="text"
+                  value={ncConfig.username}
+                  onChange={(e) => setNcConfig((c) => ({ ...c, username: e.target.value }))}
+                  placeholder="Nextcloud username"
+                  className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                />
+                <input
+                  type="password"
+                  value={ncConfig.appPassword}
+                  onChange={(e) => setNcConfig((c) => ({ ...c, appPassword: e.target.value }))}
+                  placeholder={ncConfigured ? 'App password (leave blank to keep)' : 'Nextcloud app password'}
+                  className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                />
+                <input
+                  type="text"
+                  value={ncConfig.baseFolder}
+                  onChange={(e) => setNcConfig((c) => ({ ...c, baseFolder: e.target.value }))}
+                  placeholder="Base folder (e.g. /)"
+                  className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={savingNcConfig || !ncConfig.serverUrl.trim() || !ncConfig.username.trim()}
+                  onClick={async () => {
+                    setSavingNcConfig(true);
+                    setFeedback({ type: '', text: '' });
+                    try {
+                      await apiFetch('/api/admin/nextcloud/config', {
+                        method: 'PUT',
+                        body: JSON.stringify(ncConfig)
+                      });
+                      setNcConfigured(true);
+                      setNcConfig((c) => ({ ...c, appPassword: '' }));
+                      setFeedback({ type: 'success', text: 'Nextcloud connected and saved!' });
+                    } catch (err) {
+                      setFeedback({ type: 'error', text: err.message || 'Failed to connect Nextcloud.' });
+                    } finally {
+                      setSavingNcConfig(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
+                >
+                  <Cloud className="h-3.5 w-3.5" />
+                  <span>{savingNcConfig ? 'Testing...' : 'Save & Test Nextcloud'}</span>
+                </button>
+              </div>
+            </section>
+
             {/* Connected Pairs */}
             <section className="rounded-2xl border nx-card p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1017,14 +1107,47 @@ export default function AdminDashboard() {
                           <span className="px-2 py-0.5 rounded-full nx-accent-pill">Pair #{idx + 1}</span>
                           <span>@{a.username} ↔ @{b.username}</span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleUnlinkPair(a.id)}
-                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg border nx-card-interactive text-xs font-medium"
-                        >
-                          <Unlink className="h-3 w-3" />
-                          Unpair
-                        </button>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextAllowed = !(a.nextcloudAllowed && b.nextcloudAllowed);
+                              try {
+                                await apiFetch(`/api/admin/users/${a.id}/nextcloud-access`, {
+                                  method: 'POST',
+                                  body: JSON.stringify({ allowed: nextAllowed, applyToPartner: true })
+                                });
+                                setFeedback({
+                                  type: 'success',
+                                  text: `Nextcloud ${nextAllowed ? 'enabled' : 'blocked'} for @${a.username} ↔ @${b.username}.`
+                                });
+                                await loadAll();
+                              } catch (err) {
+                                setFeedback({ type: 'error', text: err.message });
+                              }
+                            }}
+                            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-medium ${
+                              a.nextcloudAllowed && b.nextcloudAllowed
+                                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+                                : 'border-zinc-500/30 nx-text-muted hover:border-[var(--nx-accent)]'
+                            }`}
+                          >
+                            {a.nextcloudAllowed && b.nextcloudAllowed ? (
+                              <Cloud className="h-3 w-3" />
+                            ) : (
+                              <Lock className="h-3 w-3" />
+                            )}
+                            <span>{a.nextcloudAllowed && b.nextcloudAllowed ? 'Nextcloud: Allowed' : 'Nextcloud: Blocked'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUnlinkPair(a.id)}
+                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg border nx-card-interactive text-xs font-medium"
+                          >
+                            <Unlink className="h-3 w-3" />
+                            Unpair
+                          </button>
+                        </div>
                       </div>
                       <div className="divide-y divide-[var(--nx-border)]">
                         {renderUserRow(a)}
@@ -1634,7 +1757,7 @@ export default function AdminDashboard() {
                 {announcements.map((a) => (
                   <div
                     key={a.id}
-                    className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-4 space-y-2"
+                    className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-4 space-y-2 min-w-0 overflow-hidden"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="space-y-1">
@@ -1656,7 +1779,7 @@ export default function AdminDashboard() {
                           >
                             {a.priority || 'normal'}
                           </span>
-                          <span className="text-sm font-bold">{a.title}</span>
+                          <span className="text-sm font-bold break-words [overflow-wrap:anywhere]">{a.title}</span>
                         </div>
                         <div className="text-[11px] nx-text-muted">
                           By {a.authorName || a.authorUsername || 'Admin'} · {formatDateTime(a.createdAt)}
@@ -1703,7 +1826,7 @@ export default function AdminDashboard() {
                         </button>
                       </div>
                     </div>
-                    <p className="text-xs whitespace-pre-wrap leading-relaxed">{a.body}</p>
+                    <p className="text-xs whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">{a.body}</p>
                   </div>
                 ))}
               </div>

@@ -16,7 +16,8 @@ import {
   Plus,
   Film,
   Megaphone,
-  Pin
+  Pin,
+  Cloud
 } from 'lucide-react';
 import { getSocket } from '../utils/socket.js';
 import { apiFetch } from '../api/client.js';
@@ -346,6 +347,12 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
       badge: newJellyfinItem ? 'New' : null
     },
     {
+      id: 'nextcloud',
+      label: 'Nextcloud',
+      desc: 'Private cloud files',
+      icon: Cloud
+    },
+    {
       id: 'games',
       label: 'Couple Games',
       desc: 'Play live together',
@@ -547,7 +554,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                   {announcements.map((a) => (
                     <article
                       key={a.id}
-                      className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-4 space-y-2"
+                      className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-4 space-y-2 min-w-0 overflow-hidden"
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         {a.isPinned && (
@@ -567,9 +574,9 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                         >
                           {a.priority || 'normal'}
                         </span>
-                        <h3 className="text-sm font-bold">{a.title}</h3>
+                        <h3 className="text-sm font-bold break-words [overflow-wrap:anywhere]">{a.title}</h3>
                       </div>
-                      <p className="text-xs sm:text-sm whitespace-pre-wrap leading-relaxed">{a.body}</p>
+                      <p className="text-xs sm:text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">{a.body}</p>
                       <div className="text-[11px] nx-text-muted pt-1">
                         Posted by {a.authorName || a.authorUsername || 'Admin'} ·{' '}
                         {new Date(a.createdAt).toLocaleString([], {

@@ -18,6 +18,7 @@ import { nextuneRouter } from './routes/nextune.js';
 import { nextubeRouter } from './routes/nextube.js';
 import { gamesRouter } from './routes/games.js';
 import { jellyfinRouter } from './routes/jellyfin.js';
+import { nextcloudRouter } from './routes/nextcloud.js';
 import { soundboardRouter } from './routes/soundboard.js';
 import { securityRouter } from './routes/security.js';
 import { accountRouter } from './routes/account.js';
@@ -73,6 +74,7 @@ app.use('/api/messages', express.json({ limit: '10mb' }));
 app.use('/api/status', express.json({ limit: '5mb' }));
 app.use('/api/space', express.json({ limit: '5mb' }));
 app.use('/api/music', express.json({ limit: '25mb' }));
+app.use('/api/nextcloud', express.json({ limit: '25mb' }));
 app.use('/api/soundboard', express.json({ limit: '8mb' }));
 app.use(express.json({ limit: '512kb' }));
 app.use(sessionMiddleware);
@@ -118,6 +120,7 @@ app.use('/api/nextube', nextubeRouter);
 app.use('/api/sync', syncRouter);
 app.use('/api/games', gamesRouter);
 app.use('/api/jellyfin', jellyfinRouter);
+app.use('/api/nextcloud', nextcloudRouter);
 app.use('/api/soundboard', soundboardRouter);
 
 app.use((_req, res) => {

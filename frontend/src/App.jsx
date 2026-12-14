@@ -33,7 +33,6 @@ import { loadDisguiseSettings } from './utils/disguise.js';
 import { NEXUS_LAYOUTS, normalizeLayout } from './utils/layouts.js';
 import { subscribeToWebPush } from './utils/pushClient.js';
 import { getSocket } from './utils/socket.js';
-import { startServerHealthMonitor } from './utils/serverHealth.js';
 import { loadE2eeState, encryptText, decryptText, isEncryptedPayload } from './utils/e2ee.js';
 import {
   NEXUS_THEMES,
@@ -55,6 +54,7 @@ import NexTuneView from './components/NexTuneView.jsx';
 import MusicPlayerBar from './components/MusicPlayerBar.jsx';
 import GamesView from './components/GamesView.jsx';
 import JellyfinView from './components/JellyfinView.jsx';
+import NextcloudView from './components/NextcloudView.jsx';
 import NextubeView from './components/NextubeView.jsx';
 import DisguiseShell from './components/DisguiseShell.jsx';
 import NextubePlayer from './components/NextubePlayer.jsx';
@@ -1860,6 +1860,7 @@ export default function App() {
           />
         )}
         {user.role === 'user' && activeTab === 'jellyfin' && <JellyfinView currentUser={user} />}
+        {user.role === 'user' && activeTab === 'nextcloud' && <NextcloudView onBack={() => setActiveTab('home')} />}
         {user.role === 'user' && activeTab === 'games' && <GamesView currentUser={user} />}
         {user.role === 'user' && activeTab === 'plans' && <PlansView />}
         {user.role === 'user' && activeTab === 'collections' && <CollectionsView currentUser={user} />}
