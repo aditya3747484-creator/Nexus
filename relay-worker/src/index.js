@@ -162,6 +162,100 @@ function computeServerStatus(row) {
   return 'offline';
 }
 
+
+function extractYtText(obj) {
+  if (!obj) return '';
+  if (typeof obj.simpleText === 'string') return obj.simpleText;
+  if (Array.isArray(obj.runs)) return obj.runs.map((r) => r.text || '').join('');
+  return '';
+}
+
+function parseDurationToSeconds(text = '') {
+  const parts = String(text).trim().split(':').map((n) => Number(n));
+  if (parts.some((n) => !Number.isFinite(n))) return 0;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 0;
+}
+
+function collectYouTubeVideos(node, out = [], seen = new Set()) {
+  if (!node || typeof node !== 'object' || out.length >= 28) return out;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectYouTubeVideos(item, out, seen);
+      if (out.length >= 28) break;
+    }
+    return out;
+  }
+  const vr = node.videoRenderer;
+  if (vr?.videoId && !seen.has(vr.videoId)) {
+    seen.add(vr.videoId);
+    const durText = extractYtText(vr.lengthText);
+    const durSec = parseDurationToSeconds(durText);
+    const thumbs = vr.thumbnail?.thumbnails || [];
+    const thumb = thumbs[thumbs.length - 1]?.url || `https://i.ytimg.com/vi/${vr.videoId}/hqdefault.jpg`;
+    out.push({
+      videoId: vr.videoId,
+      title: extractYtText(vr.title) || 'Untitled',
+      channelTitle: extractYtText(vr.ownerText || vr.longBylineText || vr.shortBylineText) || 'YouTube',
+      channelId: vr.ownerText?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId || '',
+      thumbnailUrl: thumb,
+      durationText: durText,
+      durationSec: durSec,
+      isShort: durSec > 0 && durSec <= 60
+    });
+  }
+  const rr = node.reelItemRenderer;
+  if (rr?.videoId && !seen.has(rr.videoId)) {
+    seen.add(rr.videoId);
+    const thumbs = rr.thumbnail?.thumbnails || [];
+    out.push({
+      videoId: rr.videoId,
+      title: extractYtText(rr.headline) || 'Short',
+      channelTitle: 'YouTube Shorts',
+      channelId: '',
+      thumbnailUrl: thumbs[thumbs.length - 1]?.url || `https://i.ytimg.com/vi/${rr.videoId}/hqdefault.jpg`,
+      durationText: '0:45',
+      durationSec: 45,
+      isShort: true
+    });
+  }
+  for (const val of Object.values(node)) {
+    if (val && typeof val === 'object') {
+      collectYouTubeVideos(val, out, seen);
+      if (out.length >= 28) break;
+    }
+  }
+  return out;
+}
+
+async function fetchEdgeYouTubeSearch(query, { isMusic = false } = {}) {
+  const q = isMusic ? `${query} song audio` : query;
+  const ytUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+  const resp = await fetch(ytUrl, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      'Accept-Language': 'en-US,en;q=0.9'
+    }
+  });
+  if (!resp.ok) throw new Error(`YouTube edge search failed (${resp.status})`);
+  const html = await resp.text();
+  const match = html.match(/var ytInitialData = (\{.*?\});<\/script>/s);
+  if (!match) return [];
+  const data = JSON.parse(match[1]);
+  const videos = collectYouTubeVideos(data);
+  if (isMusic) {
+    return videos.map((v) => ({
+      videoId: v.videoId,
+      title: v.title,
+      artist: v.channelTitle,
+      thumbnailUrl: v.thumbnailUrl,
+      durationText: v.durationText
+    }));
+  }
+  return videos;
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -573,6 +667,21 @@ export default {
             .run();
         }
         return jsonResponse({ ok: true, syncedUsers: users.length }, 200, request, env);
+      }
+
+      // 1b. Edge YouTube discovery for Nextube & NexTune when Fedora is offline
+      if (path === '/relay/media/nextube-search' && request.method === 'GET') {
+        const q = String(url.searchParams.get('q') || '').trim();
+        if (!q) return jsonResponse({ items: [] }, 200, request, env);
+        const items = await fetchEdgeYouTubeSearch(q, { isMusic: false });
+        return jsonResponse({ items }, 200, request, env);
+      }
+
+      if (path === '/relay/media/nextune-search' && request.method === 'GET') {
+        const q = String(url.searchParams.get('q') || '').trim();
+        if (!q) return jsonResponse({ items: [], artists: [], albums: [] }, 200, request, env);
+        const items = await fetchEdgeYouTubeSearch(q, { isMusic: true });
+        return jsonResponse({ items, artists: [], albums: [] }, 200, request, env);
       }
 
       return jsonResponse({ error: 'Not found' }, 404, request, env);

@@ -26,6 +26,7 @@ import { recordActivity, getActiveUserId, getSyncStatusSummary, runSyncCycle } f
 import { getEssentialCache, setEssentialCache, getLocalModel } from '../utils/nexusLocalDb.js';
 import { rankItemsWithProfile } from '../utils/recommender.js';
 import { searchOfflineYouTube } from '../utils/offlineProvider.js';
+import { getServerStatus } from '../utils/serverHealth.js';
 
 const DISCOVERY_MOODS = [
   { label: 'Trending Hits', query: 'top trending songs 2026', grad: 'from-rose-500/30 to-amber-500/20' },
@@ -181,6 +182,7 @@ export default function NexTuneView({
       }).catch(() => {});
     }
     try {
+      if (!getServerStatus().online) throw new Error('offline');
       const data = await apiFetch(
         `/api/nextune/search?q=${encodeURIComponent(clean)}&type=${encodeURIComponent(typeOverride)}`
       );

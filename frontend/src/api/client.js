@@ -1,4 +1,5 @@
 import { resolveApiUrl } from '../utils/serverConfig.js';
+import { getServerStatus, markServerOnline, markServerOfflineMaybe } from '../utils/serverHealth.js';
 
 let csrfToken = null;
 let csrfRefreshPromise = null;
@@ -9,9 +10,12 @@ export function setCsrfToken(token) {
 
 async function refreshCsrfToken() {
   if (!csrfRefreshPromise) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 3000);
     csrfRefreshPromise = fetch(resolveApiUrl('/api/auth/me'), {
       method: 'GET',
-      credentials: 'include'
+      credentials: 'include',
+      signal: ctrl.signal
     })
       .then(async (r) => {
         if (!r.ok) return null;
@@ -26,6 +30,7 @@ async function refreshCsrfToken() {
       })
       .catch(() => null)
       .finally(() => {
+        clearTimeout(t);
         csrfRefreshPromise = null;
       });
   }
@@ -68,14 +73,16 @@ export async function apiFetch(path, options = {}) {
     return h;
   };
 
-  const timeoutMs = options.timeoutMs ?? (method === 'GET' ? 12000 : 18000);
+  const knownOnline = getServerStatus().online;
+  const timeoutMs = options.timeoutMs ?? (knownOnline ? (method === 'GET' ? 9000 : 14000) : 2500);
 
   let res;
   try {
     res = await singleFetch(path, options, method, buildHeaders(), timeoutMs);
   } catch (err) {
     // Automatic 1-retry on transient GET network/Tailscale blips on mobile
-    if (method === 'GET' && !options.signal) {
+    markServerOfflineMaybe();
+    if (method === 'GET' && knownOnline && !options.signal) {
       await new Promise((r) => setTimeout(r, 600));
       res = await singleFetch(path, options, method, buildHeaders(), timeoutMs);
     } else {
@@ -111,10 +118,15 @@ export async function apiFetch(path, options = {}) {
   }
 
   if (path.startsWith('/api/') && !isJson) {
+    markServerOfflineMaybe();
     const err = new Error('API backend unavailable on this host');
     err.status = 502;
     err.isNonJsonApi = true;
     throw err;
+  }
+
+  if (path.startsWith('/api/')) {
+    markServerOnline();
   }
 
   return data;

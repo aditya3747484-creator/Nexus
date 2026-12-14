@@ -328,7 +328,7 @@ async function ensureAnnouncementsTableSync() {
       body TEXT NOT NULL,
       priority VARCHAR(24) NOT NULL DEFAULT 'normal',
       is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
-      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by UUID REFERENCES users(id) ON DELETE SET NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );

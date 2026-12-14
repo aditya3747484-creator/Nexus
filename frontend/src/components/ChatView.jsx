@@ -58,6 +58,7 @@ import {
   getOrCreateDeviceId
 } from '../utils/relayClient.js';
 import { saveRelayMessages, getRelayMessages, nextClientSeq } from '../utils/relayDb.js';
+import { getServerStatus, subscribeServerStatus } from '../utils/serverHealth.js';
 
 const QUICK_REACTIONS = ['❤️', '😂', '😮', '😢', '🙏', '👍', '🔥'];
 
@@ -605,6 +606,21 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   }, [loadConversation]);
 
   useEffect(() => {
+    let wasOnline = getServerStatus().online;
+    return subscribeServerStatus((st) => {
+      if (!st.online) {
+        setOfflineMode(true);
+      } else if (!wasOnline && st.online) {
+        setOfflineMode(false);
+        setRelayStatus('idle');
+        flushOutbox();
+        loadConversation();
+      }
+      wasOnline = st.online;
+    });
+  }, [flushOutbox, loadConversation]);
+
+  useEffect(() => {
     if (messages.length > 0) {
       try {
         localStorage.setItem(`nexus_cached_msgs_${currentUser.id}`, JSON.stringify(messages.slice(-60)));
@@ -787,7 +803,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     };
 
     pollRelay();
-    const timer = setInterval(pollRelay, 10000);
+    const timer = setInterval(pollRelay, 4000);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -1264,6 +1280,9 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     setShowEmojis(false);
 
     try {
+      if (!getServerStatus().online && !editingMsg) {
+        throw new Error('Server offline - routing via Relay');
+      }
       const outboundBody =
         trimmed && e2eeState.enabled && e2eeState.key
           ? await encryptText(trimmed, e2eeState.key)
@@ -1645,8 +1664,8 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
               }`}
             >
               <span className="hidden sm:block truncate">{statusText}</span>
-              <span className="block sm:hidden overflow-hidden max-w-[165px] whitespace-nowrap">
-                <span className={!partner.isOnline && !partnerTyping && statusText.length > 16 ? 'nx-mobile-marquee' : ''}>
+              <span className="block sm:hidden overflow-hidden w-full whitespace-nowrap">
+                <span className={!partner.isOnline && !partnerTyping && statusText.length > 14 ? 'nx-mobile-marquee' : ''}>
                   {statusText}
                 </span>
               </span>
@@ -1750,24 +1769,6 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setShowSearch((prev) => !prev);
-              setSearchQuery('');
-              setShowHeaderMenu(false);
-            }}
-            aria-label="Search messages"
-            title="Search chat"
-            className={`p-2 rounded-full transition-colors ${
-              showSearch
-                ? 'bg-indigo-500/15 text-indigo-500'
-                : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-            }`}
-          >
-            <Search className="h-5 w-5" />
-          </button>
-
           {socketConnected ? (
             <span
               title="Live connection"
@@ -1809,6 +1810,19 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
               onClick={(e) => e.stopPropagation()}
               className="absolute right-0 top-12 z-40 w-60 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md p-1.5 shadow-2xl space-y-0.5 animate-modal-in"
             >
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHeaderMenu(false);
+                  setShowSearch((prev) => !prev);
+                  setSearchQuery('');
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                <Search className="h-4 w-4 text-indigo-500 shrink-0" />
+                <span>{showSearch ? 'Close Message Search' : 'Search Messages'}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {

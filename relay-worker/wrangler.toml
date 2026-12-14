@@ -12,4 +12,4 @@ crons = ["0 */6 * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "nexus-relay-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "f08bbb0e-d27e-4043-8a20-00c40853e00f"

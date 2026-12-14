@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { getSocket } from '../utils/socket.js';
 import { apiFetch } from '../api/client.js';
-import { DEFAULT_RELAY_URL, fetchRelayHealth } from '../utils/relayClient.js';
+import { subscribeServerStatus, checkServerHealthNow } from '../utils/serverHealth.js';
 import { StatusCreatorModal, StatusViewerModal } from './StatusModal.jsx';
 
 const QUICK_MOODS = [
@@ -160,16 +160,14 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
         }
       }
 
-      const relay = await fetchRelayHealth(DEFAULT_RELAY_URL);
-      if (active) {
-        setConnMode(relay?.ok ? 'relay' : 'offline');
-      }
+      const st = await checkServerHealthNow({ timeoutMs: 1800 });
+      if (active) setConnMode(st.mode);
     };
 
+    const unsubHealth = subscribeServerStatus((st) => {
+      if (active) setConnMode(st.mode);
+    });
     checkHealth();
-    const healthTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') checkHealth();
-    }, 15000);
 
     const onBrowserOnline = () => checkHealth();
     const onBrowserOffline = () => setConnMode('offline');
@@ -262,7 +260,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
 
     return () => {
       active = false;
-      clearInterval(healthTimer);
+      unsubHealth();
       window.removeEventListener('online', onBrowserOnline);
       window.removeEventListener('offline', onBrowserOffline);
       document.removeEventListener('visibilitychange', onVisible);

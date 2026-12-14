@@ -1,3 +1,5 @@
+import { DEFAULT_RELAY_URL } from './relayClient.js';
+
 // Direct client-side fallback for Nextube & NexTune when Fedora is switched off.
 // Tries multiple public Piped and Invidious API instances so Android APK can still discover
 // & stream YouTube / YouTube Music directly over the internet even while Fedora is offline.
@@ -35,6 +37,25 @@ export async function searchOfflineYouTube(query, { isMusic = false } = {}) {
   const clean = String(query || '').trim();
   if (!clean) return [];
   const filter = isMusic ? 'music_songs' : 'all';
+
+  // 0. Try Nexus Cloudflare Edge search first (fastest, zero CORS issues on APK/Web)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const endpoint = isMusic ? '/relay/media/nextune-search' : '/relay/media/nextube-search';
+    const res = await fetch(`${DEFAULT_RELAY_URL}${endpoint}?q=${encodeURIComponent(clean)}`, {
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (Array.isArray(data?.items) && data.items.length > 0) {
+        return data.items.slice(0, 24);
+      }
+    }
+  } catch {
+    // Fall back to Piped/Invidious
+  }
 
   // 1. Try Piped instances
   for (const base of PIPED_INSTANCES) {

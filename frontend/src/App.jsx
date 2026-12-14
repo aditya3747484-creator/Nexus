@@ -719,19 +719,11 @@ export default function App() {
     apiFetch('/api/messages/partner')
       .then((res) => {
         partnerOnlineRef.current = Boolean(res?.partner?.isOnline);
-        if (!partnerOnlineRef.current) {
-          setListenTogether(false);
-          setNextubeWatchTogether(false);
-        }
       })
       .catch(() => {});
 
     const onPartnerPresence = ({ isOnline }) => {
       partnerOnlineRef.current = Boolean(isOnline);
-      if (!isOnline) {
-        setListenTogether(false);
-        setNextubeWatchTogether(false);
-      }
     };
 
     const onSyncModelUpdated = () => {
@@ -749,6 +741,8 @@ export default function App() {
     socket.on('sync:model_updated', onSyncModelUpdated);
     socket.on('presence:update', onPartnerPresence);
     socket.on('system:app_update', onAppUpdate);
+    startServerHealthMonitor();
+    ensureRelaySession(user.id).catch(() => {});
     if (socket.connected) onSocketConnect();
 
     const checkJellyfin = async () => {
@@ -1028,9 +1022,6 @@ export default function App() {
 
   const handleToggleListenTogether = useCallback(() => {
     const next = !listenTogetherRef.current;
-    if (next && !partnerOnlineRef.current) {
-      return;
-    }
     setListenTogether(next);
     try {
       localStorage.setItem('nexus_listen_together', String(next));

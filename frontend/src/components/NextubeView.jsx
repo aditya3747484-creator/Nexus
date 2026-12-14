@@ -32,6 +32,7 @@ import { recordActivity, getActiveUserId, getSyncStatusSummary, runSyncCycle } f
 import { getEssentialCache, setEssentialCache, getLocalModel } from '../utils/nexusLocalDb.js';
 import { rankItemsWithProfile } from '../utils/recommender.js';
 import { searchOfflineYouTube } from '../utils/offlineProvider.js';
+import { getServerStatus } from '../utils/serverHealth.js';
 
 export default function NextubeView({
   initialVideo = null,
@@ -262,6 +263,7 @@ export default function NextubeView({
       }).catch(() => {});
     }
     try {
+      if (!getServerStatus().online) throw new Error('offline');
       const data = await apiFetch(`/api/nextube/search?q=${encodeURIComponent(clean)}&mode=all`);
       setItems(data.items || []);
     } catch (err) {
