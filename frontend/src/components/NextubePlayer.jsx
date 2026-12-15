@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, SkipForward, AlertTriangle } from 'lucide-react';
+import { ExternalLink, SkipForward, AlertTriangle, Maximize2, Minimize2 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { recordActivity, getActiveUserId } from '../utils/syncEngine.js';
 
@@ -40,8 +40,10 @@ export default function NextubePlayer({
   onPlaybackState = null,
   onProgress,
   onEnded,
-  onSkipNext
+  onSkipNext,
+  showFullscreenButton = true
 }) {
+  const containerRef = useRef(null);
   const hostRef = useRef(null);
   const playerRef = useRef(null);
   const watchSecRef = useRef(0);
@@ -49,6 +51,77 @@ export default function NextubePlayer({
   const reportedRef = useRef(false);
   const suppressEchoUntilRef = useRef(0);
   const [unavailable, setUnavailable] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isTheaterOverlay, setIsTheaterOverlay] = useState(false);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      setIsFullscreen(active);
+      if (!active) {
+        setIsTheaterOverlay(false);
+        try {
+          if (window.screen?.orientation?.unlock) {
+            window.screen.orientation.unlock();
+          }
+        } catch {}
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+  }, []);
+
+  const toggleFullscreen = async () => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const currentlyFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement) || isTheaterOverlay;
+    if (currentlyFs) {
+      setIsTheaterOverlay(false);
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
+          document.webkitExitFullscreen();
+        }
+      } catch {}
+      try {
+        if (window.screen?.orientation?.unlock) window.screen.orientation.unlock();
+      } catch {}
+      return;
+    }
+
+    // Try native Fullscreen API first (works on Android Chrome, PWA, and WebView with onShowCustomView)
+    let enteredNative = false;
+    try {
+      if (el.requestFullscreen) {
+        await el.requestFullscreen();
+        enteredNative = true;
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+        enteredNative = true;
+      }
+    } catch {
+      enteredNative = false;
+    }
+
+    if (!enteredNative) {
+      // Fallback: full-viewport theater overlay for mobile WebViews that block container requestFullscreen
+      setIsTheaterOverlay(true);
+    }
+
+    if (!isShort) {
+      try {
+        if (window.screen?.orientation?.lock) {
+          await window.screen.orientation.lock('landscape');
+        }
+      } catch {}
+    }
+  };
 
   useEffect(() => {
     setUnavailable(false);
@@ -108,6 +181,7 @@ export default function NextubePlayer({
         playerVars: {
           autoplay: 1,
           playsinline: 1,
+          fs: 1,
           rel: 0,
           modestbranding: 1,
           start: Math.max(0, Math.floor(startSeconds || 0)),
@@ -117,6 +191,11 @@ export default function NextubePlayer({
         },
         events: {
           onReady: (ev) => {
+            const iframe = ev.target.getIframe?.();
+            if (iframe) {
+              iframe.setAttribute('allowfullscreen', 'true');
+              iframe.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture');
+            }
             const d = ev.target.getDuration?.();
             if (d > 0) durationRef.current = d;
             try { ev.target.playVideo(); } catch {}
@@ -226,5 +305,29 @@ export default function NextubePlayer({
     );
   }
 
-  return <div ref={hostRef} className="w-full h-full min-h-[200px]" />;
+  const fsActive = isFullscreen || isTheaterOverlay;
+
+  return (
+    <div
+      ref={containerRef}
+      className={
+        isTheaterOverlay
+          ? 'fixed inset-0 z-[95] bg-black flex items-center justify-center'
+          : 'relative w-full h-full min-h-[200px] bg-black'
+      }
+    >
+      <div ref={hostRef} className="w-full h-full" />
+      {showFullscreenButton && (
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          title={fsActive ? 'Exit fullscreen' : 'Fullscreen'}
+          aria-label={fsActive ? 'Exit fullscreen' : 'Fullscreen'}
+          className="absolute top-3 right-3 z-20 p-2 rounded-full bg-black/60 hover:bg-black/85 text-white border border-white/15 backdrop-blur-sm transition-all"
+        >
+          {fsActive ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+        </button>
+      )}
+    </div>
+  );
 }
