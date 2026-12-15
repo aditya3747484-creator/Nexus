@@ -282,6 +282,9 @@ export default function App() {
     const target = e.target;
     if (target?.closest?.('input, textarea, select, [role="slider"], [data-no-tab-swipe], pre, table, .overflow-x-auto')) return;
     const t = e.touches[0];
+    // Only trigger tab-switch swipe from screen edges (<= 24px) so page scrolling & cards never fight with swipe
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+    if (t.clientX > 24 && t.clientX < vw - 24) return;
     modeSwipeRef.current = {
       active: true,
       startX: t.clientX,
