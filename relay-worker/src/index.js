@@ -931,7 +931,7 @@ export default {
 
       // 12. NexConnect / NexCall: Cloud-first E2EE LiveKit signaling & call history (independent of Fedora)
       if (path === '/relay/calls/initiate' && request.method === 'POST') {
-        const auth = await authenticateUser(request, env);
+        const auth = await verifyDeviceJwt(request, env);
         if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
         if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
           return jsonResponse({ error: 'LiveKit Cloud secrets (LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) are not configured on relay-worker yet.' }, 503, request, env);
@@ -976,7 +976,7 @@ export default {
           roomName
         });
 
-        await broadcastToPairRoom(env, {
+        await notifyPairRoom(env, {
           type: 'call:incoming',
           callId,
           conversationId,
@@ -989,11 +989,11 @@ export default {
           startedAt: nowIso
         });
 
-        await notifyPartnerViaNtfy(env, {
-          recipientId: calleeId,
-          senderName: callerName,
-          previewText: callType === 'video' ? 'Incoming NexCall video call...' : 'Incoming NexCall audio call...'
-        });
+        await sendNtfyWakeup(
+          env,
+          `NexCall from ${callerName}`,
+          callType === 'video' ? 'Incoming encrypted video call...' : 'Incoming encrypted voice call...'
+        );
 
         return jsonResponse({
           callId,
@@ -1007,7 +1007,7 @@ export default {
       }
 
       if (path === '/relay/calls/accept' && request.method === 'POST') {
-        const auth = await authenticateUser(request, env);
+        const auth = await verifyDeviceJwt(request, env);
         if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
         if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
           return jsonResponse({ error: 'LiveKit Cloud secrets not configured' }, 503, request, env);
@@ -1042,7 +1042,7 @@ export default {
           roomName: row.room_name
         });
 
-        await broadcastToPairRoom(env, {
+        await notifyPairRoom(env, {
           type: 'call:accepted',
           callId,
           acceptedBy: String(auth.userId),
@@ -1060,7 +1060,7 @@ export default {
       }
 
       if ((path === '/relay/calls/decline' || path === '/relay/calls/end') && request.method === 'POST') {
-        const auth = await authenticateUser(request, env);
+        const auth = await verifyDeviceJwt(request, env);
         if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
         await ensureCallLogsTable(env);
         const body = await request.json().catch(() => ({}));
@@ -1091,7 +1091,7 @@ export default {
            WHERE call_id = ?`
         ).bind(nextStatus, reason, nowIso, durationSec, callId).run();
 
-        await broadcastToPairRoom(env, {
+        await notifyPairRoom(env, {
           type: 'call:ended',
           callId,
           endedBy: String(auth.userId),
@@ -1105,7 +1105,7 @@ export default {
       }
 
       if (path === '/relay/calls/history' && request.method === 'GET') {
-        const auth = await authenticateUser(request, env);
+        const auth = await verifyDeviceJwt(request, env);
         if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
         await ensureCallLogsTable(env);
         const rows = await env.DB.prepare(
