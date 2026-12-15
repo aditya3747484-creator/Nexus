@@ -13,6 +13,7 @@ import { syncRelayUsersNow } from '../services/relaySync.js';
 import { isUserConnected } from '../realtime/presence.js';
 import { getApproxIp } from '../utils/ua.js';
 import { ensureNextcloudSchema } from './nextcloud.js';
+import { runServerDiagnostics, buildWeeklyReportMarkdown, generateAndSaveWeeklyReport, ensureDiagnosticsSchema } from '../services/diagnostics.js';
 
 export const adminRouter = Router();
 
@@ -1297,6 +1298,89 @@ adminRouter.post('/users/:id/nextcloud-access', async (req, res, next) => {
     );
 
     return res.status(200).json({ ok: true, allowed, updatedUserIds: idsToUpdate });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Phase 2: Admin Diagnosis Mode, Weekly Health Check Reports & OpenMetrics/Prometheus Endpoint
+adminRouter.get('/diagnostics', async (req, res, next) => {
+  try {
+    const diagnostics = await runServerDiagnostics(req.app.get('io'));
+    return res.status(200).json({ diagnostics });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.get('/diagnostics/weekly-reports', async (req, res, next) => {
+  try {
+    await ensureDiagnosticsSchema();
+    const { rows } = await pool.query(
+      `SELECT id, period_days, health_score, status, summary_json, report_markdown, created_at
+       FROM server_health_reports
+       ORDER BY created_at DESC
+       LIMIT 12`
+    );
+    const live = await runServerDiagnostics(req.app.get('io'));
+    const liveMarkdown = buildWeeklyReportMarkdown(live);
+    return res.status(200).json({ reports: rows, liveMarkdown, live });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.post('/diagnostics/weekly-reports/generate', async (req, res, next) => {
+  try {
+    const result = await generateAndSaveWeeklyReport(req.app.get('io'));
+    return res.status(201).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.delete('/diagnostics/errors', async (_req, res, next) => {
+  try {
+    await ensureDiagnosticsSchema();
+    await pool.query('DELETE FROM server_error_logs');
+    return res.status(200).json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.get('/metrics', async (req, res, next) => {
+  try {
+    const d = await runServerDiagnostics(req.app.get('io'));
+    const lines = [
+      '# HELP nexus_health_score Overall Nexus server health score (0-100)',
+      '# TYPE nexus_health_score gauge',
+      `nexus_health_score ${d.score}`,
+      '# HELP nexus_memory_used_percent System RAM usage percentage',
+      '# TYPE nexus_memory_used_percent gauge',
+      `nexus_memory_used_percent ${d.host.memory.usedPct}`,
+      '# HELP nexus_process_rss_bytes Node.js backend RSS memory in bytes',
+      '# TYPE nexus_process_rss_bytes gauge',
+      `nexus_process_rss_bytes ${d.host.memory.processRssMb * 1024 * 1024}`,
+      '# HELP nexus_db_latency_ms PostgreSQL health query latency in ms',
+      '# TYPE nexus_db_latency_ms gauge',
+      `nexus_db_latency_ms ${d.database.latencyMs}`,
+      '# HELP nexus_db_size_bytes PostgreSQL database size in bytes',
+      '# TYPE nexus_db_size_bytes gauge',
+      `nexus_db_size_bytes ${Math.round(d.database.sizeMb * 1024 * 1024)}`,
+      '# HELP nexus_errors_24h Backend errors recorded in the last 24 hours',
+      '# TYPE nexus_errors_24h gauge',
+      `nexus_errors_24h ${d.errors.last24h.error_count}`,
+      '# HELP nexus_socket_clients Connected Socket.IO clients',
+      '# TYPE nexus_socket_clients gauge',
+      `nexus_socket_clients ${d.realtime.socketClients}`
+    ];
+    for (const m of d.storage) {
+      const safeMount = m.mount.replace(/"/g, '\"');
+      lines.push(`nexus_disk_used_percent{mount="${safeMount}"} ${m.usedPct}`);
+    }
+    res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    return res.status(200).send(lines.join('\n') + '\n');
   } catch (err) {
     return next(err);
   }

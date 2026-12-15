@@ -43,6 +43,7 @@ import {
 import { apiFetch } from '../api/client.js';
 import { getSocket } from '../utils/socket.js';
 import { APP_VERSION } from '../utils/appVersion.js';
+import AdminDiagnosisPanel from './AdminDiagnosisPanel.jsx';
 
 function DeviceIcon({ type = '' }) {
   const lower = type.toLowerCase();
@@ -481,6 +482,7 @@ export default function AdminDashboard() {
     { id: 'announcements', label: `Announcements (${announcements.length})`, icon: Megaphone },
     { id: 'admin-chat', label: 'Admin Chat', icon: MessageSquare },
     { id: 'notes', label: `Notes (${adminNotes.length})`, icon: StickyNote },
+    { id: 'diagnosis', label: 'Diagnosis Mode', icon: HardDrive },
     { id: 'database', label: 'Database & Cleanup', icon: Database }
   ];
 
@@ -2387,6 +2389,7 @@ export default function AdminDashboard() {
           </section>
         </div>
       )}
+      {subTab === 'diagnosis' && <AdminDiagnosisPanel />}
     </main>
   );
 }

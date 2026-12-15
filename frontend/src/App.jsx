@@ -1512,7 +1512,7 @@ export default function App() {
         </div>
       )}
       {/* Desktop Top Command Bar (command, bento, cyberhud) */}
-      {!isStealth && !isFullScreenTab && isTopBarLayout && (
+      {!isStealth && isTopBarLayout && (
         <header className="relative z-10 hidden md:flex shrink-0 items-center justify-between gap-3 border-b nx-surface px-4 py-2.5">
           <div className="flex items-center gap-2.5 shrink-0">
             <div className="h-8 w-8 rounded-xl nx-accent-bg flex items-center justify-center shadow-sm">
@@ -1569,7 +1569,7 @@ export default function App() {
       )}
 
       {/* Persistent Desktop Sidebar (classic, rail, righthand, split) */}
-      {!isStealth && !isFullScreenTab && !isTopBarLayout && !isDockLayout && (
+      {!isStealth && !isTopBarLayout && !isDockLayout && (
       <aside className={`relative z-10 hidden md:flex shrink-0 flex-col justify-between h-full min-h-0 overflow-y-auto nx-surface ${
         appLayout === 'righthand' ? 'border-l' : 'border-r'
       } ${isRailLayout ? 'md:w-[74px] p-2.5 items-center' : 'md:w-60 p-3.5'}`}>

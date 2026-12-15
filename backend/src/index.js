@@ -27,6 +27,7 @@ import { syncRouter } from './routes/sync.js';
 import { callsRouter } from './routes/calls.js';
 import { registerPresenceHandlers } from './realtime/presence.js';
 import { startRelaySyncWorker } from './services/relaySync.js';
+import { recordServerError, ensureWeeklyReportSchedule } from './services/diagnostics.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -94,6 +95,35 @@ const io = new SocketIOServer(server, {
 
 app.set('io', io);
 
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const durationMs = Date.now() - start;
+    if (res.statusCode >= 500 && !req.originalUrl?.includes('/admin/diagnostics')) {
+      recordServerError({
+        level: 'error',
+        source: 'http_5xx',
+        method: req.method,
+        route: req.originalUrl,
+        statusCode: res.statusCode,
+        message: `HTTP ${res.statusCode} on ${req.method} ${req.originalUrl}`,
+        durationMs
+      });
+    } else if (durationMs > 2500 && !req.originalUrl?.includes('/admin/diagnostics')) {
+      recordServerError({
+        level: 'warn',
+        source: 'slow_request',
+        method: req.method,
+        route: req.originalUrl,
+        statusCode: res.statusCode,
+        message: `Slow request (${durationMs} ms) on ${req.method} ${req.originalUrl}`,
+        durationMs
+      });
+    }
+  });
+  next();
+});
+
 app.use('/api', healthRouter);
 app.use('/api', (req, res, next) => {
   if (!isServerShutDown()) return next();
@@ -131,8 +161,17 @@ app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
-app.use((err, _req, res, _next) => {
+app.use((err, req, res, _next) => {
   console.error('Unhandled error:', err.message);
+  recordServerError({
+    level: 'error',
+    source: 'express',
+    method: req?.method || null,
+    route: req?.originalUrl || null,
+    statusCode: 500,
+    message: err?.message || 'Internal server error',
+    stack: err?.stack || null
+  });
   res.status(500).json({ error: 'Internal server error' });
 });
 
@@ -180,6 +219,20 @@ const scheduledTimer = setInterval(() => {
   processDueScheduledMessages(io);
 }, 10000);
 
+setTimeout(() => ensureWeeklyReportSchedule(io), 15000);
+const weeklyReportTimer = setInterval(() => {
+  ensureWeeklyReportSchedule(io);
+}, 24 * 60 * 60 * 1000);
+
+process.on('unhandledRejection', (reason) => {
+  const msg = reason instanceof Error ? reason.message : String(reason);
+  const stack = reason instanceof Error ? reason.stack : null;
+  recordServerError({ level: 'error', source: 'unhandledRejection', message: msg, stack });
+});
+process.on('uncaughtExceptionMonitor', (err) => {
+  recordServerError({ level: 'error', source: 'uncaughtException', message: err?.message || String(err), stack: err?.stack || null });
+});
+
 server.listen(env.port, '0.0.0.0', () => {
   console.log(`Nexus Chat backend listening on port ${env.port} (${env.nodeEnv})`);
 });
@@ -187,6 +240,7 @@ server.listen(env.port, '0.0.0.0', () => {
 async function shutdown(signal) {
   console.log(`Received ${signal}, shutting down gracefully...`);
   clearInterval(scheduledTimer);
+  clearInterval(weeklyReportTimer);
   io.close();
   server.close(async () => {
     await pool.end();
