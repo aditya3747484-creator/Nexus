@@ -215,7 +215,7 @@ export default function NexCallOverlay() {
             className="relative aspect-video bg-zinc-900 flex flex-col items-center justify-center cursor-pointer"
           >
             {call.remoteVideoTrack ? (
-              <VideoTrackView track={call.remoteVideoTrack} className="w-full h-full object-cover" />
+              <VideoTrackView track={call.remoteVideoTrack} className="w-full h-full object-contain bg-black" />
             ) : (
               <div className="text-center space-y-1">
                 <div className="text-xs font-bold">{call.partner?.displayName || 'Partner'}</div>
@@ -292,9 +292,9 @@ export default function NexCallOverlay() {
         </div>
 
         {/* Center Video / Audio Avatar */}
-        <div className="relative flex-1 flex items-center justify-center overflow-hidden">
+        <div className="relative flex-1 flex items-center justify-center overflow-hidden bg-black">
           {call.remoteVideoTrack ? (
-            <VideoTrackView track={call.remoteVideoTrack} className="w-full h-full object-cover" />
+            <VideoTrackView track={call.remoteVideoTrack} className="w-full h-full object-contain bg-black" />
           ) : (
             <div className="text-center space-y-4">
               <div className="h-32 w-32 mx-auto rounded-full bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-4xl font-extrabold shadow-2xl ring-4 ring-white/10">
