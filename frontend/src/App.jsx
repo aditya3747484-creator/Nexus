@@ -1568,10 +1568,10 @@ export default function App() {
 
       {/* Persistent Desktop Sidebar (classic, rail, righthand, split) */}
       {!isStealth && !isTopBarLayout && !isDockLayout && (
-      <aside className={`relative z-10 hidden md:flex shrink-0 flex-col justify-between nx-surface ${
+      <aside className={`relative z-10 hidden md:flex shrink-0 flex-col justify-between h-full min-h-0 overflow-y-auto nx-surface ${
         appLayout === 'righthand' ? 'border-l' : 'border-r'
-      } ${isRailLayout ? 'md:w-[74px] p-2.5 items-center' : 'md:w-60 p-4'}`}>
-        <div className="space-y-6">
+      } ${isRailLayout ? 'md:w-[74px] p-2.5 items-center' : 'md:w-60 p-3.5'}`}>
+        <div className="space-y-4">
           <div className="flex items-center gap-2.5 px-1">
             <div className="h-9 w-9 rounded-xl nx-accent-bg flex items-center justify-center shadow-md shrink-0">
               <InfinityIcon className="h-5 w-5" />
@@ -1586,7 +1586,7 @@ export default function App() {
             )}
           </div>
 
-          <nav className="space-y-1">
+          <nav className="space-y-0.5">
             {desktopNav.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -1595,7 +1595,7 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                  className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-all ${
                     active
                       ? 'nx-accent-bg shadow-sm'
                       : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'

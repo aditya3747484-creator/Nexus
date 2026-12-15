@@ -124,7 +124,7 @@ export default function NexCallHistoryView({ currentUser }) {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto nx-bg px-4 sm:px-6 py-5 pb-24 md:pb-8">
+    <div className="flex-1 min-h-0 overflow-y-auto nx-bg px-4 sm:px-6 py-5 pb-24 md:pb-8">
       <div className="max-w-3xl mx-auto space-y-5">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
