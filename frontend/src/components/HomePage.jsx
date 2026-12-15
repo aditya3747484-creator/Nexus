@@ -345,7 +345,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
     {
       id: 'nexai',
       label: 'NexAI',
-      desc: 'OpenAI × Nexus',
+      desc: 'Cloud AI assistant',
       icon: Sparkles,
       badge: 'Cloud'
     },

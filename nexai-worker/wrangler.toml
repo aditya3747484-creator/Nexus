@@ -3,7 +3,7 @@ main = "src/index.js"
 compatibility_date = "2026-01-01"
 
 [vars]
-DEFAULT_OPENAI_MODEL = "gpt-4.1-mini"
+DEFAULT_OPENAI_MODEL = "gemini-3.5-flash-lite"
 RELAY_WORKER_URL = "https://nexus-relay.aditya-nexus-2026.workers.dev"
 FEDORA_PUBLIC_URL = "https://fedora.tailb01a30.ts.net:8443"
 
@@ -13,7 +13,8 @@ FEDORA_PUBLIC_URL = "https://fedora.tailb01a30.ts.net:8443"
 # bucket_name = "nexai-assets"
 
 # Required secrets (set via `npx wrangler secret put <NAME>`):
-# - OPENAI_API_KEY
+# - GEMINI_API_KEY      (free from aistudio.google.com/apikey)
+# - OPENAI_API_KEY      (optional)
 # - SUPABASE_URL          (e.g. https://vqxbtiyucnjjwginsnrf.supabase.co)
 # - SUPABASE_SECRET_KEY   (sb_secret_... from Supabase API Keys)
 # - RELAY_JWT_SECRET      (same secret used by nexus-relay & Fedora backend)

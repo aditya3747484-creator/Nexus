@@ -36,7 +36,7 @@ export async function nexaiFetch(path, options = {}) {
   return data;
 }
 
-export async function streamNexaiChat({ conversationId, message, onMeta, onDelta, onToolStatus, onClientAction, onDone, onError }) {
+export async function streamNexaiChat({ conversationId, message, attachments = [], onMeta, onDelta, onToolStatus, onClientAction, onDone, onError }) {
   const token = await getNexaiToken();
   if (!token) {
     throw new Error('No cloud session token found. Sign in once while online to initialize cloud access.');
@@ -47,7 +47,7 @@ export async function streamNexaiChat({ conversationId, message, onMeta, onDelta
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`
     },
-    body: JSON.stringify({ conversationId: conversationId || null, message })
+    body: JSON.stringify({ conversationId: conversationId || null, message, attachments })
   });
 
   if (!resp.ok || !resp.body) {
@@ -62,7 +62,7 @@ export async function streamNexaiChat({ conversationId, message, onMeta, onDelta
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
     const chunks = buffer.split('\n\n');
     buffer = chunks.pop() || '';
     for (const chunk of chunks) {

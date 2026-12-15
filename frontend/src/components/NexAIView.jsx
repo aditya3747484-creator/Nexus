@@ -12,12 +12,38 @@ import {
   MessageSquare,
   X,
   Menu,
-  Cloud
+  Cloud,
+  Paperclip,
+  ImagePlus,
+  FileText,
+  Music,
+  Tv,
+  Server
 } from 'lucide-react';
 import { nexaiFetch, streamNexaiChat, getNexaiBaseUrl } from '../utils/nexaiClient.js';
 
+const TEXT_EXTENSIONS = new Set([
+  'txt', 'md', 'csv', 'json', 'js', 'jsx', 'ts', 'tsx', 'py', 'html', 'css', 'sql', 'yml', 'yaml', 'xml', 'log', 'sh'
+]);
+
+function renderInlineFormatting(line) {
+  const tokens = String(line).split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return tokens.map((tok, i) => {
+    if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+      return <strong key={i} className="font-bold">{tok.slice(2, -2)}</strong>;
+    }
+    if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
+      return (
+        <code key={i} className="px-1.5 py-0.5 rounded-md bg-black/30 font-mono text-[11px]">
+          {tok.slice(1, -1)}
+        </code>
+      );
+    }
+    return tok;
+  });
+}
+
 function formatMessageText(text = '') {
-  // Split fenced code blocks cleanly while preserving plain prose
   const parts = String(text).split(/(```[\s\S]*?```)/g);
   return parts.map((part, idx) => {
     if (part.startsWith('```') && part.endsWith('```')) {
@@ -25,18 +51,69 @@ function formatMessageText(text = '') {
       return (
         <pre
           key={idx}
-          className="my-2 overflow-x-auto rounded-xl bg-black/40 border border-white/10 p-3 text-[11px] font-mono leading-relaxed"
+          className="my-2 overflow-x-auto rounded-xl bg-black/45 border border-white/10 p-3 text-[11px] font-mono leading-relaxed"
         >
           <code>{inner}</code>
         </pre>
       );
     }
+    const lines = part.split('\n');
     return (
-      <span key={idx} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-        {part}
-      </span>
+      <div key={idx} className="space-y-1 break-words [overflow-wrap:anywhere]">
+        {lines.map((line, lIdx) => {
+          if (!line.trim()) return <div key={lIdx} className="h-1" />;
+          if (line.startsWith('### ')) {
+            return <div key={lIdx} className="text-sm font-bold pt-1">{renderInlineFormatting(line.slice(4))}</div>;
+          }
+          if (line.startsWith('## ')) {
+            return <div key={lIdx} className="text-sm sm:text-base font-extrabold pt-1">{renderInlineFormatting(line.slice(3))}</div>;
+          }
+          return <div key={lIdx}>{renderInlineFormatting(line)}</div>;
+        })}
+      </div>
     );
   });
+}
+
+async function readAttachmentFile(file) {
+  const name = file.name || 'file';
+  const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+  const mimeType = file.type || (ext === 'pdf' ? 'application/pdf' : 'text/plain');
+  const isImage = mimeType.startsWith('image/');
+  const isText = mimeType.startsWith('text/') || TEXT_EXTENSIONS.has(ext);
+
+  if (file.size > 8 * 1024 * 1024) {
+    throw new Error(`${name} exceeds the 8 MB attachment limit.`);
+  }
+
+  if (isText) {
+    const textContent = await file.text();
+    return {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name,
+      mimeType,
+      isImage: false,
+      textContent: textContent.slice(0, 24000),
+      previewUrl: ''
+    };
+  }
+
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error(`Could not read ${name}`));
+    reader.readAsDataURL(file);
+  });
+  const commaIdx = dataUrl.indexOf(',');
+  const dataBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '';
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name,
+    mimeType,
+    isImage,
+    dataBase64,
+    previewUrl: isImage ? dataUrl : ''
+  };
 }
 
 export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVideo }) {
@@ -44,6 +121,7 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
   const [activeConvId, setActiveConvId] = useState('');
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
+  const [attachments, setAttachments] = useState([]);
   const [streaming, setStreaming] = useState(false);
   const [toolStatus, setToolStatus] = useState('');
   const [error, setError] = useState('');
@@ -53,7 +131,7 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
   const [memories, setMemories] = useState([]);
   const [settings, setSettings] = useState({
     enabled: true,
-    model: 'gpt-4.1-mini',
+    model: 'gemini-3.5-flash-lite',
     max_output_tokens: 1200,
     daily_token_limit: 100000,
     monthly_token_limit: 2000000,
@@ -63,6 +141,9 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
   const [savingSettings, setSavingSettings] = useState(false);
   const [workerUrlInput, setWorkerUrlInput] = useState(() => getNexaiBaseUrl());
   const bottomRef = useRef(null);
+  const skipConvFetchRef = useRef(false);
+  const imageInputRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   const loadConversations = useCallback(async () => {
     try {
@@ -95,6 +176,10 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
       setMessages([]);
       return;
     }
+    if (skipConvFetchRef.current) {
+      skipConvFetchRef.current = false;
+      return;
+    }
     let active = true;
     nexaiFetch(`/nexai/conversations/${activeConvId}/messages`)
       .then((res) => {
@@ -112,20 +197,44 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, streaming]);
 
+  const handleFilesSelected = async (fileList) => {
+    const selected = Array.from(fileList || []).slice(0, Math.max(0, 4 - attachments.length));
+    if (!selected.length) return;
+    setError('');
+    try {
+      const parsed = await Promise.all(selected.map(readAttachmentFile));
+      setAttachments((prev) => [...prev, ...parsed].slice(0, 4));
+    } catch (err) {
+      setError(err.message || 'Could not attach file.');
+    }
+  };
+
   const handleSend = async (e) => {
     e?.preventDefault?.();
     const prompt = input.trim();
-    if (!prompt || streaming) return;
+    if ((!prompt && attachments.length === 0) || streaming) return;
     setError('');
+    const outgoingAtts = attachments;
     setInput('');
+    setAttachments([]);
     setStreaming(true);
     setToolStatus('');
 
+    const displayPrompt = prompt || `Analyze ${outgoingAtts.map((a) => a.name).join(', ')}`;
     const tempUserId = `u-${Date.now()}`;
     const tempAiId = `a-${Date.now()}`;
     setMessages((prev) => [
       ...prev,
-      { id: tempUserId, role: 'user', content: prompt },
+      {
+        id: tempUserId,
+        role: 'user',
+        content: displayPrompt,
+        localAttachments: outgoingAtts.map((a) => ({
+          name: a.name,
+          isImage: a.isImage,
+          previewUrl: a.previewUrl
+        }))
+      },
       { id: tempAiId, role: 'assistant', content: '' }
     ]);
 
@@ -133,8 +242,15 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
       await streamNexaiChat({
         conversationId: activeConvId || null,
         message: prompt,
+        attachments: outgoingAtts.map((a) => ({
+          name: a.name,
+          mimeType: a.mimeType,
+          dataBase64: a.dataBase64 || '',
+          textContent: a.textContent || ''
+        })),
         onMeta: (meta) => {
           if (meta?.conversationId && !activeConvId) {
+            skipConvFetchRef.current = true;
             setActiveConvId(meta.conversationId);
             loadConversations();
           }
@@ -177,17 +293,17 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
       {/* Sidebar (Desktop + Mobile Drawer) */}
       <aside
         className={`${
-          showSidebar ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden md:flex'
+          showSidebar ? 'fixed inset-y-0 left-0 z-40 flex shadow-2xl' : 'hidden md:flex'
         } w-72 shrink-0 flex-col border-r border-[var(--nx-border)] nx-surface`}
       >
-        <div className="p-3.5 border-b border-[var(--nx-border)] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="h-8 w-8 rounded-xl nx-accent-bg flex items-center justify-center">
+        <div className="p-4 border-b border-[var(--nx-border)] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="h-9 w-9 rounded-2xl nx-accent-bg flex items-center justify-center shadow-sm">
               <Sparkles className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-xs font-extrabold tracking-tight">NexAI</div>
-              <div className="text-[10px] nx-text-muted font-medium">OpenAI × Nexus</div>
+              <div className="text-sm font-extrabold tracking-tight">NexAI</div>
+              <div className="text-[10px] nx-text-muted font-medium">Cloud Intelligence</div>
             </div>
           </div>
           <div className="flex items-center gap-1">
@@ -199,31 +315,32 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
                 setPanelMode('chat');
                 setShowSidebar(false);
               }}
-              className="p-1.5 rounded-lg border nx-card-interactive"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border nx-card-interactive text-[11px] font-semibold"
               title="New Chat"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-3.5 w-3.5" />
+              <span>New</span>
             </button>
             <button
               type="button"
               onClick={() => setShowSidebar(false)}
-              className="md:hidden p-1.5 rounded-lg border nx-card-interactive"
+              className="md:hidden p-1.5 rounded-xl border nx-card-interactive"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
           {conversations.length === 0 ? (
-            <p className="text-xs nx-text-muted p-3 text-center">No conversations yet.</p>
+            <p className="text-xs nx-text-muted p-4 text-center">Start your first NexAI chat.</p>
           ) : (
             conversations.map((c) => (
               <div
                 key={c.id}
-                className={`group flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs cursor-pointer transition-all ${
+                className={`group flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs cursor-pointer transition-all ${
                   activeConvId === c.id && panelMode === 'chat'
-                    ? 'nx-accent-bg font-semibold'
+                    ? 'nx-accent-bg font-semibold shadow-sm'
                     : 'hover:bg-black/15 nx-text-muted'
                 }`}
                 onClick={() => {
@@ -233,7 +350,7 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
                 }}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                  <MessageSquare className="h-3.5 w-3.5 shrink-0 opacity-80" />
                   <span className="truncate">{c.title || 'New Chat'}</span>
                 </div>
                 <button
@@ -249,7 +366,7 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
                       }
                     } catch {}
                   }}
-                  className="opacity-60 hover:opacity-100 p-1 rounded"
+                  className="opacity-60 hover:opacity-100 p-1 rounded-lg"
                   title="Delete conversation"
                 >
                   <Trash2 className="h-3 w-3" />
@@ -259,7 +376,7 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
           )}
         </div>
 
-        <div className="p-2.5 border-t border-[var(--nx-border)] grid grid-cols-2 gap-1.5">
+        <div className="p-3 border-t border-[var(--nx-border)] grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => {
@@ -284,7 +401,7 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span>Usage</span>
+            <span>Settings</span>
           </button>
         </div>
       </aside>
@@ -314,14 +431,12 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="text-sm sm:text-base font-extrabold tracking-tight">NexAI</h1>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold nx-accent-pill">
-                  OpenAI × Nexus
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400">
+                  <Cloud className="h-2.5 w-2.5" />
+                  Cloud
                 </span>
               </div>
-              <p className="text-[11px] nx-text-muted flex items-center gap-1 truncate">
-                <Cloud className="h-3 w-3 text-emerald-400 shrink-0" />
-                <span>Cloud AI · Independent of Fedora · {settings.model}</span>
-              </p>
+              <p className="text-[11px] nx-text-muted truncate">{settings.model}</p>
             </div>
           </div>
 
@@ -329,7 +444,9 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
             <button
               type="button"
               onClick={() => setPanelMode(panelMode === 'memory' ? 'chat' : 'memory')}
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border nx-card-interactive text-xs font-semibold"
+              className={`hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+                panelMode === 'memory' ? 'nx-accent-bg border-transparent' : 'nx-card-interactive'
+              }`}
             >
               <Brain className="h-3.5 w-3.5" />
               <span>Memory</span>
@@ -337,7 +454,9 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
             <button
               type="button"
               onClick={() => setPanelMode(panelMode === 'settings' ? 'chat' : 'settings')}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border nx-card-interactive text-xs font-semibold"
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+                panelMode === 'settings' ? 'nx-accent-bg border-transparent' : 'nx-card-interactive'
+              }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Usage &amp; Limits</span>
@@ -349,26 +468,26 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-3xl w-full mx-auto space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-bold">NexAI Cloud Memory</h2>
-                <p className="text-xs nx-text-muted">Per-user preferences stored securely in Supabase.</p>
+                <h2 className="text-base font-bold">NexAI Memory</h2>
+                <p className="text-xs nx-text-muted">Saved preferences synced in your cloud database.</p>
               </div>
               <button
                 type="button"
                 onClick={() => setPanelMode('chat')}
-                className="px-3 py-1.5 rounded-xl nx-accent-bg text-xs font-bold"
+                className="px-3.5 py-1.5 rounded-xl nx-accent-bg text-xs font-bold"
               >
                 Back to Chat
               </button>
             </div>
             {memories.length === 0 ? (
-              <div className="rounded-2xl border nx-card p-6 text-center text-xs nx-text-muted">
-                No saved memories yet. Ask NexAI to remember your music, video, or workflow preferences.
+              <div className="rounded-3xl border nx-card p-8 text-center text-xs nx-text-muted">
+                No saved memories yet. Tell NexAI things you want it to remember.
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {memories.map((mem) => (
-                  <div key={mem.id} className="flex items-center justify-between gap-3 rounded-2xl border nx-card p-3.5">
-                    <div>
+                  <div key={mem.id} className="flex items-center justify-between gap-3 rounded-2xl border nx-card p-4">
+                    <div className="min-w-0">
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase nx-accent-pill mr-2">
                         {mem.category}
                       </span>
@@ -380,7 +499,7 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
                         await nexaiFetch(`/nexai/memories/${mem.id}`, { method: 'DELETE' });
                         setMemories((prev) => prev.filter((m) => m.id !== mem.id));
                       }}
-                      className="p-1.5 rounded-lg border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
+                      className="p-2 rounded-xl border border-rose-500/30 text-rose-400 hover:bg-rose-500/10 shrink-0"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -393,13 +512,13 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-3xl w-full mx-auto space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-bold">NexAI Usage &amp; Cost Controls</h2>
-                <p className="text-xs nx-text-muted">Model selection, token limits, and cloud gateway URL.</p>
+                <h2 className="text-base font-bold">NexAI Usage &amp; Controls</h2>
+                <p className="text-xs nx-text-muted">Model selection, token limits, and cloud gateway.</p>
               </div>
               <button
                 type="button"
                 onClick={() => setPanelMode('chat')}
-                className="px-3 py-1.5 rounded-xl nx-accent-bg text-xs font-bold"
+                className="px-3.5 py-1.5 rounded-xl nx-accent-bg text-xs font-bold"
               >
                 Back to Chat
               </button>
@@ -420,28 +539,28 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
               </div>
             </div>
 
-            <div className="rounded-2xl border nx-card p-4 space-y-3">
+            <div className="rounded-2xl border nx-card p-5 space-y-3.5">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Cloudflare Worker URL</label>
                 <input
                   type="url"
                   value={workerUrlInput}
                   onChange={(e) => setWorkerUrlInput(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none"
+                  className="w-full rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold">OpenAI Model</label>
+                  <label className="text-xs font-semibold">AI Model</label>
                   <select
                     value={settings.model}
                     onChange={(e) => setSettings((s) => ({ ...s, model: e.target.value }))}
                     className="w-full rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none"
                   >
-                    <option value="gpt-4.1-mini">gpt-4.1-mini (Fast &amp; Low Cost)</option>
-                    <option value="gpt-4.1-nano">gpt-4.1-nano (Ultra Low Cost)</option>
-                    <option value="gpt-4o-mini">gpt-4o-mini</option>
-                    <option value="gpt-4.1">gpt-4.1 (Flagship)</option>
+                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Free Tier · Recommended)</option>
+                    <option value="gemini-3.5-flash">gemini-3.5-flash (Free Tier)</option>
+                    <option value="gpt-4.1-mini">gpt-4.1-mini (OpenAI)</option>
+                    <option value="gpt-4.1-nano">gpt-4.1-nano (OpenAI)</option>
                   </select>
                 </div>
                 <div className="space-y-1">
@@ -509,104 +628,218 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
           </div>
         ) : (
           <>
-            <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-4">
-              {messages.length === 0 ? (
-                <div className="max-w-lg mx-auto mt-10 rounded-3xl border nx-card p-6 sm:p-8 text-center space-y-3">
-                  <div className="h-12 w-12 mx-auto rounded-2xl nx-accent-bg flex items-center justify-center shadow-md">
-                    <Sparkles className="h-6 w-6" />
+            <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-5">
+              <div className="max-w-3xl mx-auto space-y-4">
+                {messages.length === 0 ? (
+                  <div className="mt-6 sm:mt-12 space-y-5">
+                    <div className="rounded-3xl border nx-card p-6 sm:p-8 text-center space-y-3 shadow-sm">
+                      <div className="h-14 w-14 mx-auto rounded-2xl nx-accent-bg flex items-center justify-center shadow-md">
+                        <Sparkles className="h-7 w-7" />
+                      </div>
+                      <h2 className="text-xl font-extrabold tracking-tight">NexAI</h2>
+                      <p className="text-xs sm:text-sm nx-text-muted max-w-md mx-auto leading-relaxed">
+                        Your cloud assistant inside Nexus. Ask anything, upload images or documents, search Nextune &amp; Nextube, or check your server—even when Fedora is offline.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {[
+                        { icon: Music, label: 'Recommend chill lo-fi tracks and play one on Nextune' },
+                        { icon: Tv, label: 'Find a great space documentary on Nextube' },
+                        { icon: ImagePlus, label: 'Analyze an image, screenshot, or PDF I attach' },
+                        { icon: Server, label: 'Check if my Fedora home server is online' }
+                      ].map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <button
+                            key={item.label}
+                            type="button"
+                            onClick={() => setInput(item.label)}
+                            className="flex items-center gap-3 text-left rounded-2xl border nx-card-interactive p-3.5 text-xs font-medium transition-all"
+                          >
+                            <div className="h-8 w-8 rounded-xl bg-black/20 flex items-center justify-center shrink-0 nx-accent-text">
+                              <Icon className="h-4 w-4" />
+                            </div>
+                            <span className="leading-snug">{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <h2 className="text-lg font-extrabold tracking-tight">NexAI · OpenAI × Nexus</h2>
-                  <p className="text-xs nx-text-muted leading-relaxed">
-                    Cloud-powered intelligence that works even when your Fedora server is offline. Ask me anything, search Nextune &amp; Nextube, or request playback.
-                  </p>
-                  <div className="flex flex-wrap justify-center gap-2 pt-2">
-                    {[
-                      'Recommend chill lo-fi tracks on Nextune',
-                      'Find a tech documentary on Nextube',
-                      'Check if my Fedora server is online'
-                    ].map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => setInput(s)}
-                        className="px-3 py-1.5 rounded-xl border nx-card-interactive text-[11px] font-medium"
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                messages.map((m) => {
-                  const isUser = m.role === 'user';
-                  return (
-                    <div key={m.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
-                      <div
-                        className={`max-w-[88%] sm:max-w-[75%] rounded-2xl px-4 py-3 text-xs sm:text-sm shadow-sm ${
-                          isUser ? 'nx-accent-bg rounded-br-md' : 'border nx-card rounded-bl-md'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-3 mb-1">
-                          <span className="text-[10px] font-bold opacity-80">
-                            {isUser ? `@${currentUser?.username || 'you'}` : 'NexAI · OpenAI × Nexus'}
-                          </span>
-                          {!isUser && m.content && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard?.writeText(m.content);
-                                setCopiedId(m.id);
-                                setTimeout(() => setCopiedId(null), 1500);
-                              }}
-                              className="opacity-60 hover:opacity-100"
-                              title="Copy response"
-                            >
-                              {copiedId === m.id ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                            </button>
+                ) : (
+                  messages.map((m) => {
+                    const isUser = m.role === 'user';
+                    return (
+                      <div key={m.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+                        <div
+                          className={`max-w-[90%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-xs sm:text-sm shadow-sm ${
+                            isUser ? 'nx-accent-bg rounded-br-md' : 'border nx-card rounded-bl-md'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-4 mb-1.5">
+                            <span className="text-[10px] font-bold opacity-80">
+                              {isUser ? `@${currentUser?.username || 'you'}` : 'NexAI'}
+                            </span>
+                            {!isUser && m.content && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(m.content);
+                                  setCopiedId(m.id);
+                                  setTimeout(() => setCopiedId(null), 1500);
+                                }}
+                                className="opacity-60 hover:opacity-100 inline-flex items-center gap-1 text-[10px]"
+                                title="Copy response"
+                              >
+                                {copiedId === m.id ? (
+                                  <>
+                                    <Check className="h-3 w-3 text-emerald-400" />
+                                    <span className="text-emerald-400">Copied</span>
+                                  </>
+                                ) : (
+                                  <Copy className="h-3 w-3" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+
+                          {Array.isArray(m.localAttachments) && m.localAttachments.length > 0 && (
+                            <div className="flex flex-wrap gap-2 mb-2">
+                              {m.localAttachments.map((att, i) =>
+                                att.isImage && att.previewUrl ? (
+                                  <img
+                                    key={i}
+                                    src={att.previewUrl}
+                                    alt={att.name}
+                                    className="h-24 w-24 object-cover rounded-xl border border-white/20"
+                                  />
+                                ) : (
+                                  <span
+                                    key={i}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/25 text-[11px] font-medium"
+                                  >
+                                    <FileText className="h-3 w-3" />
+                                    {att.name}
+                                  </span>
+                                )
+                              )}
+                            </div>
                           )}
-                        </div>
-                        <div className="leading-relaxed">
-                          {m.content ? formatMessageText(m.content) : <span className="opacity-60 animate-pulse">Thinking...</span>}
+
+                          <div className="leading-relaxed">
+                            {m.content ? formatMessageText(m.content) : <span className="opacity-60 animate-pulse">Thinking...</span>}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })
-              )}
-              {toolStatus && (
-                <div className="text-[11px] nx-text-muted flex items-center gap-1.5 px-2">
-                  <Sparkles className="h-3 w-3 animate-spin" />
-                  <span>{toolStatus}</span>
-                </div>
-              )}
-              <div ref={bottomRef} />
+                    );
+                  })
+                )}
+                {toolStatus && (
+                  <div className="text-[11px] nx-text-muted flex items-center gap-1.5 px-2">
+                    <Sparkles className="h-3 w-3 animate-spin" />
+                    <span>{toolStatus}</span>
+                  </div>
+                )}
+                <div ref={bottomRef} />
+              </div>
             </div>
 
-            <div className="shrink-0 border-t nx-surface p-3 sm:p-4 space-y-2 pb-safe">
-              {error && <p className="text-xs text-rose-400">{error}</p>}
-              <form onSubmit={handleSend} className="flex items-end gap-2 max-w-4xl mx-auto">
-                <textarea
-                  rows={1}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      handleSend(e);
-                    }
+            {/* Composer */}
+            <div className="shrink-0 border-t nx-surface p-3 sm:p-4 pb-safe">
+              <div className="max-w-3xl mx-auto space-y-2">
+                {error && <p className="text-xs text-rose-400">{error}</p>}
+
+                {attachments.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pb-1">
+                    {attachments.map((att) => (
+                      <div
+                        key={att.id}
+                        className="relative flex items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-black/25 px-2.5 py-1.5 text-xs"
+                      >
+                        {att.isImage && att.previewUrl ? (
+                          <img src={att.previewUrl} alt={att.name} className="h-8 w-8 rounded-lg object-cover" />
+                        ) : (
+                          <FileText className="h-4 w-4 nx-accent-text shrink-0" />
+                        )}
+                        <span className="max-w-[140px] truncate text-[11px] font-medium">{att.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
+                          className="p-0.5 rounded-full hover:bg-white/10"
+                          aria-label="Remove attachment"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    handleFilesSelected(e.target.files);
+                    e.target.value = '';
                   }}
-                  placeholder="Ask NexAI (OpenAI × Nexus)..."
-                  className="flex-1 resize-none rounded-2xl border border-[var(--nx-border)] bg-black/20 px-4 py-2.5 text-xs sm:text-sm outline-none focus:border-[var(--nx-accent)] max-h-32"
                 />
-                <button
-                  type="submit"
-                  disabled={streaming || !input.trim()}
-                  className="h-10 px-4 rounded-2xl nx-accent-bg inline-flex items-center gap-1.5 text-xs font-bold disabled:opacity-50 shrink-0"
-                >
-                  <Send className="h-4 w-4" />
-                  <span className="hidden sm:inline">{streaming ? 'Streaming' : 'Send'}</span>
-                </button>
-              </form>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,.txt,.md,.csv,.json,.js,.jsx,.ts,.tsx,.py,.html,.css,.sql,.yml,.yaml,.log"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    handleFilesSelected(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+
+                <form onSubmit={handleSend} className="flex items-end gap-2">
+                  <button
+                    type="button"
+                    disabled={streaming || attachments.length >= 4}
+                    onClick={() => imageInputRef.current?.click()}
+                    className="h-10 w-10 rounded-2xl border nx-card-interactive flex items-center justify-center shrink-0 disabled:opacity-40"
+                    title="Attach Image"
+                  >
+                    <ImagePlus className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={streaming || attachments.length >= 4}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-10 w-10 rounded-2xl border nx-card-interactive flex items-center justify-center shrink-0 disabled:opacity-40"
+                    title="Attach File or PDF"
+                  >
+                    <Paperclip className="h-4 w-4" />
+                  </button>
+                  <textarea
+                    rows={1}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSend(e);
+                      }
+                    }}
+                    placeholder="Ask NexAI anything, or attach an image / file..."
+                    className="flex-1 resize-none rounded-2xl border border-[var(--nx-border)] bg-black/20 px-4 py-2.5 text-xs sm:text-sm outline-none focus:border-[var(--nx-accent)] max-h-32"
+                  />
+                  <button
+                    type="submit"
+                    disabled={streaming || (!input.trim() && attachments.length === 0)}
+                    className="h-10 px-4 rounded-2xl nx-accent-bg inline-flex items-center gap-1.5 text-xs font-bold disabled:opacity-50 shrink-0"
+                  >
+                    <Send className="h-4 w-4" />
+                    <span className="hidden sm:inline">{streaming ? 'Streaming' : 'Send'}</span>
+                  </button>
+                </form>
+              </div>
             </div>
           </>
         )}

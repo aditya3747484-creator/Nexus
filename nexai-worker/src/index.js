@@ -9,6 +9,8 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 const MODEL_PRICING_PER_1M = {
+  'gemini-3.5-flash-lite': { input: 0, output: 0 },
+  'gemini-3.5-flash': { input: 0, output: 0 },
   'gpt-4.1-mini': { input: 0.4, output: 1.6 },
   'gpt-4.1': { input: 2.0, output: 8.0 },
   'gpt-4o-mini': { input: 0.15, output: 0.6 },
@@ -95,7 +97,7 @@ function checkRateLimit(userId) {
 }
 
 async function supaFetch(env, path, options = {}) {
-  const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
+  const base = String(env.SUPABASE_URL || '').replace(/\/+$/, '').replace(/\/rest\/v1$/i, '');
   const key = env.SUPABASE_SECRET_KEY;
   if (!base || !key) {
     throw new Error('Supabase credentials are not configured in Worker secrets.');
@@ -132,7 +134,7 @@ async function getUserSettings(env, userId) {
   return {
     user_id: userId,
     enabled: true,
-    model: env.DEFAULT_OPENAI_MODEL || 'gpt-4.1-mini',
+    model: env.GEMINI_API_KEY ? 'gemini-3.5-flash-lite' : (env.DEFAULT_OPENAI_MODEL || 'gemini-3.5-flash-lite'),
     max_output_tokens: 1200,
     daily_token_limit: 100000,
     monthly_token_limit: 2000000,
@@ -375,35 +377,137 @@ async function callOpenAIResponsesStream(env, payload, onDelta) {
   let buffer = '';
   let finalResponse = null;
 
+  const processChunk = (chunk) => {
+    const lines = chunk.split('\n');
+    let eventType = '';
+    let dataStr = '';
+    for (const line of lines) {
+      if (line.startsWith('event:')) eventType = line.slice(6).trim();
+      else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+    }
+    if (!dataStr || dataStr === '[DONE]') return;
+    let parsed;
+    try {
+      parsed = JSON.parse(dataStr);
+    } catch {
+      return;
+    }
+    const ev = eventType || parsed.type || '';
+    if (ev === 'response.output_text.delta') {
+      const textDelta = typeof parsed.delta === 'string' ? parsed.delta : parsed.delta?.value || '';
+      if (textDelta) onDelta(textDelta);
+    } else if (ev === 'response.failed' || ev === 'error') {
+      const msg = parsed.response?.error?.message || parsed.error?.message || parsed.message || 'OpenAI request failed.';
+      throw new Error(msg);
+    } else if (ev === 'response.completed' || ev === 'response.incomplete') {
+      finalResponse = parsed.response || parsed;
+    }
+  };
+
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
     const chunks = buffer.split('\n\n');
     buffer = chunks.pop() || '';
-    for (const chunk of chunks) {
-      const lines = chunk.split('\n');
-      let eventType = '';
-      let dataStr = '';
-      for (const line of lines) {
-        if (line.startsWith('event:')) eventType = line.slice(6).trim();
-        else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+    for (const chunk of chunks) processChunk(chunk);
+  }
+  if (buffer.trim()) processChunk(buffer);
+  return finalResponse;
+}
+
+
+function toGeminiSchema(schema) {
+  if (!schema || typeof schema !== 'object') return schema;
+  const copy = {};
+  for (const [k, v] of Object.entries(schema)) {
+    if (k === 'additionalProperties') continue;
+    if (k === 'properties' && v && typeof v === 'object') {
+      copy.properties = {};
+      for (const [pk, pv] of Object.entries(v)) {
+        copy.properties[pk] = toGeminiSchema(pv);
       }
-      if (!dataStr || dataStr === '[DONE]') continue;
-      let parsed;
-      try {
-        parsed = JSON.parse(dataStr);
-      } catch {
-        continue;
-      }
-      if (eventType === 'response.output_text.delta' || parsed.type === 'response.output_text.delta') {
-        if (parsed.delta) onDelta(parsed.delta);
-      } else if (eventType === 'response.completed' || parsed.type === 'response.completed') {
-        finalResponse = parsed.response || parsed;
-      }
+    } else {
+      copy[k] = v;
     }
   }
-  return finalResponse;
+  return copy;
+}
+
+async function callGeminiStream(env, { model, systemInstructions, contents, maxOutputTokens }, onDelta) {
+  const apiKey = env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error('GEMINI_API_KEY is not configured in Worker secrets.');
+
+  const functionDeclarations = NEXAI_TOOLS.map((t) => ({
+    name: t.name,
+    description: t.description,
+    parameters: toGeminiSchema(t.parameters)
+  }));
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstructions }] },
+      contents,
+      tools: [{ functionDeclarations }],
+      generationConfig: { maxOutputTokens: Number(maxOutputTokens) || 1200 }
+    })
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    throw new Error(`Gemini API error (${resp.status}): ${errText.slice(0, 300)}`);
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const modelParts = [];
+  const functionCalls = [];
+  let inputTokens = 0;
+  let outputTokens = 0;
+
+  const processChunk = (chunk) => {
+    const lines = chunk.split('\n');
+    let dataStr = '';
+    for (const line of lines) {
+      if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+    }
+    if (!dataStr || dataStr === '[DONE]') return;
+    let parsed;
+    try {
+      parsed = JSON.parse(dataStr);
+    } catch {
+      return;
+    }
+    if (parsed.error) {
+      throw new Error(parsed.error.message || 'Gemini API error');
+    }
+    if (parsed.usageMetadata) {
+      inputTokens = Number(parsed.usageMetadata.promptTokenCount || inputTokens);
+      outputTokens = Number(parsed.usageMetadata.candidatesTokenCount || outputTokens);
+    }
+    const parts = parsed.candidates?.[0]?.content?.parts || [];
+    for (const part of parts) {
+      modelParts.push(part);
+      if (part.text) onDelta(part.text);
+      if (part.functionCall) functionCalls.push(part.functionCall);
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+    const chunks = buffer.split('\n\n');
+    buffer = chunks.pop() || '';
+    for (const chunk of chunks) processChunk(chunk);
+  }
+  if (buffer.trim()) processChunk(buffer);
+
+  return { modelParts, functionCalls, inputTokens, outputTokens };
 }
 
 export default {
@@ -417,7 +521,7 @@ export default {
     const path = url.pathname;
 
     if (path === '/nexai/health' && request.method === 'GET') {
-      return jsonResponse({ ok: true, service: 'NexAI', brand: 'OpenAI × Nexus', cloudIndependent: true }, 200, origin);
+      return jsonResponse({ ok: true, service: 'NexAI', brand: 'NexAI', cloudIndependent: true }, 200, origin);
     }
 
     const authHeader = request.headers.get('Authorization') || '';
@@ -504,8 +608,9 @@ export default {
       // PUT /nexai/settings
       if (path === '/nexai/settings' && request.method === 'PUT') {
         const body = await request.json().catch(() => ({}));
-        const allowedModels = new Set(['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'gpt-4.1-nano']);
-        const model = allowedModels.has(body?.model) ? body.model : 'gpt-4.1-mini';
+        const requestedModel = String(body?.model || '').trim();
+        const allowedOpenAI = new Set(['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'gpt-4.1-nano']);
+        const model = (requestedModel.startsWith('gemini-') || allowedOpenAI.has(requestedModel)) ? requestedModel : 'gemini-3.5-flash-lite';
         const payload = {
           user_id: user.userId,
           enabled: body?.enabled !== undefined ? Boolean(body.enabled) : true,
@@ -545,9 +650,20 @@ export default {
         }
 
         const body = await request.json().catch(() => ({}));
-        const prompt = String(body?.message || '').trim();
-        if (!prompt) {
-          return jsonResponse({ error: 'Message cannot be empty.' }, 400, origin);
+        const rawPrompt = String(body?.message || '').trim();
+        const rawAttachments = Array.isArray(body?.attachments) ? body.attachments.slice(0, 4) : [];
+        const attachments = rawAttachments
+          .map((a) => ({
+            name: String(a?.name || 'file').slice(0, 120),
+            mimeType: String(a?.mimeType || 'application/octet-stream').slice(0, 120),
+            dataBase64: typeof a?.dataBase64 === 'string' ? a.dataBase64 : '',
+            textContent: typeof a?.textContent === 'string' ? a.textContent.slice(0, 24000) : ''
+          }))
+          .filter((a) => a.dataBase64 || a.textContent);
+
+        const prompt = rawPrompt || (attachments.length ? `Analyze the attached ${attachments.map((a) => a.name).join(', ')}.` : '');
+        if (!prompt && !attachments.length) {
+          return jsonResponse({ error: 'Message or attachment is required.' }, 400, origin);
         }
 
         let conversationId = body?.conversationId ? String(body.conversationId).trim() : '';
@@ -572,23 +688,23 @@ export default {
           )
         ]);
 
-        // Save user message immediately
-        await supaFetch(env, 'nexai_messages', {
+        // Persist user message in parallel with OpenAI stream so TTFT is minimal
+        const saveUserMsgPromise = supaFetch(env, 'nexai_messages', {
           method: 'POST',
           body: JSON.stringify({
             conversation_id: conversationId,
             user_id: user.userId,
             role: 'user',
-            content: prompt
+            content: attachments.length ? `${prompt}\n\n[Attached: ${attachments.map((a) => a.name).join(', ')}]` : prompt
           })
-        });
+        }).catch(() => {});
 
         const memoriesText = (memoryRows || []).length
           ? `\nUser Preferences & Memory:\n${memoryRows.map((m) => `- [${m.category}] ${m.fact}`).join('\n')}`
           : '';
 
         const systemInstructions =
-          `You are NexAI (OpenAI × Nexus), the cloud-powered AI assistant built into Nexus for @${user.username}. ` +
+          `You are NexAI, the cloud-powered AI assistant built into Nexus for @${user.username}. ` +
           `You operate independently of the user's Fedora home server. ` +
           `You can search music (Nextune), search videos (Nextube), request playback in the user's active Nexus player, save helpful preferences to memory, and check if Fedora is online. ` +
           `Be concise, helpful, and transparent when a Fedora-only feature is offline.${memoriesText}`;
@@ -609,67 +725,147 @@ export default {
           try {
             emit('meta', { conversationId, model: settings.model });
 
-            let currentInput = inputItems;
+            const activeModel = settings.model || (env.GEMINI_API_KEY ? 'gemini-3.5-flash-lite' : 'gpt-4.1-mini');
             let fullText = '';
             let totalIn = 0;
             let totalOut = 0;
-            let previousResponseId = null;
 
-            for (let step = 0; step < 3; step += 1) {
-              const payload = {
-                model: settings.model || 'gpt-4.1-mini',
-                instructions: systemInstructions,
-                input: currentInput,
-                tools: NEXAI_TOOLS,
-                max_output_tokens: Number(settings.max_output_tokens) || 1200
-              };
-              if (previousResponseId) {
-                payload.previous_response_id = previousResponseId;
+            if (activeModel.startsWith('gemini-')) {
+              const geminiContents = inputItems.slice(0, -1).map((m) => ({
+                role: m.role === 'assistant' ? 'model' : 'user',
+                parts: [{ text: m.content }]
+              }));
+              const latestParts = [{ text: prompt }];
+              for (const att of attachments) {
+                if (att.textContent) {
+                  latestParts.push({ text: `\n[File: ${att.name}]\n${att.textContent}` });
+                } else if (att.dataBase64 && (att.mimeType.startsWith('image/') || att.mimeType === 'application/pdf')) {
+                  latestParts.push({ inlineData: { mimeType: att.mimeType, data: att.dataBase64 } });
+                }
               }
+              geminiContents.push({ role: 'user', parts: latestParts });
 
-              const finalResp = await callOpenAIResponsesStream(env, payload, (delta) => {
-                fullText += delta;
-                emit('delta', { text: delta });
-              });
-
-              totalIn += Number(finalResp?.usage?.input_tokens || 0);
-              totalOut += Number(finalResp?.usage?.output_tokens || 0);
-              previousResponseId = finalResp?.id || null;
-
-              const fnCalls = (finalResp?.output || []).filter((item) => item.type === 'function_call');
-              if (!fnCalls.length) break;
-
-              const toolOutputs = [];
-              for (const call of fnCalls) {
-                emit('tool_status', { name: call.name });
-                let parsedArgs = {};
-                try {
-                  parsedArgs = JSON.parse(call.arguments || '{}');
-                } catch {}
-                const result = await executeNexaiTool(call.name, parsedArgs, {
+              for (let step = 0; step < 3; step += 1) {
+                const res = await callGeminiStream(
                   env,
-                  authHeader,
-                  userId: user.userId,
-                  emit
-                });
-                toolOutputs.push({
-                  type: 'function_call_output',
-                  call_id: call.call_id,
-                  output: JSON.stringify(result)
-                });
+                  {
+                    model: activeModel,
+                    systemInstructions,
+                    contents: geminiContents,
+                    maxOutputTokens: settings.max_output_tokens
+                  },
+                  (delta) => {
+                    fullText += delta;
+                    emit('delta', { text: delta });
+                  }
+                );
+                totalIn += res.inputTokens;
+                totalOut += res.outputTokens;
+                if (!res.functionCalls.length) break;
+
+                geminiContents.push({ role: 'model', parts: res.modelParts });
+                const fnResponseParts = [];
+                for (const fc of res.functionCalls) {
+                  emit('tool_status', { name: fc.name });
+                  const result = await executeNexaiTool(fc.name, fc.args || {}, {
+                    env,
+                    authHeader,
+                    userId: user.userId,
+                    emit
+                  });
+                  fnResponseParts.push({
+                    functionResponse: {
+                      name: fc.name,
+                      response: result
+                    }
+                  });
+                }
+                geminiContents.push({ role: 'user', parts: fnResponseParts });
               }
-              currentInput = toolOutputs;
+            } else {
+              const openaiLatestContent = [{ type: 'input_text', text: prompt }];
+              for (const att of attachments) {
+                if (att.textContent) {
+                  openaiLatestContent.push({ type: 'input_text', text: `\n[File: ${att.name}]\n${att.textContent}` });
+                } else if (att.dataBase64 && att.mimeType.startsWith('image/')) {
+                  openaiLatestContent.push({ type: 'input_image', image_url: `data:${att.mimeType};base64,${att.dataBase64}` });
+                }
+              }
+              let currentInput = [
+                ...inputItems.slice(0, -1),
+                { role: 'user', content: openaiLatestContent }
+              ];
+              let previousResponseId = null;
+
+              for (let step = 0; step < 3; step += 1) {
+                const payload = {
+                  model: activeModel,
+                  instructions: systemInstructions,
+                  input: currentInput,
+                  tools: NEXAI_TOOLS,
+                  max_output_tokens: Number(settings.max_output_tokens) || 1200
+                };
+                if (previousResponseId) {
+                  payload.previous_response_id = previousResponseId;
+                }
+
+                const finalResp = await callOpenAIResponsesStream(env, payload, (delta) => {
+                  fullText += delta;
+                  emit('delta', { text: delta });
+                });
+
+                if (!fullText && finalResp) {
+                  const extracted =
+                    finalResp.output_text ||
+                    (finalResp.output || [])
+                      .flatMap((o) => o.content || [])
+                      .map((c) => c.text || '')
+                      .join('');
+                  if (extracted) {
+                    fullText = extracted;
+                    emit('delta', { text: extracted });
+                  }
+                }
+                totalIn += Number(finalResp?.usage?.input_tokens || 0);
+                totalOut += Number(finalResp?.usage?.output_tokens || 0);
+                previousResponseId = finalResp?.id || null;
+
+                const fnCalls = (finalResp?.output || []).filter((item) => item.type === 'function_call');
+                if (!fnCalls.length) break;
+
+                const toolOutputs = [];
+                for (const call of fnCalls) {
+                  emit('tool_status', { name: call.name });
+                  let parsedArgs = {};
+                  try {
+                    parsedArgs = JSON.parse(call.arguments || '{}');
+                  } catch {}
+                  const result = await executeNexaiTool(call.name, parsedArgs, {
+                    env,
+                    authHeader,
+                    userId: user.userId,
+                    emit
+                  });
+                  toolOutputs.push({
+                    type: 'function_call_output',
+                    call_id: call.call_id,
+                    output: JSON.stringify(result)
+                  });
+                }
+                currentInput = toolOutputs;
+              }
             }
 
             const costUsd = estimateCostUsd(settings.model, totalIn, totalOut);
             await Promise.all([
+              saveUserMsgPromise,
               supaFetch(env, 'nexai_messages', {
                 method: 'POST',
                 body: JSON.stringify({
                   conversation_id: conversationId,
                   user_id: user.userId,
                   role: 'assistant',
-                  content: fullText || 'Done.',
+                  content: fullText || 'No text response returned from OpenAI.',
                   model: settings.model,
                   input_tokens: totalIn,
                   output_tokens: totalOut
