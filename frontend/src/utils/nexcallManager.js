@@ -1,5 +1,5 @@
 import { Room, RoomEvent, Track, ExternalE2EEKeyProvider } from 'livekit-client';
-import { loadCachedRelaySession, DEFAULT_RELAY_URL } from './relayClient.js';
+import { loadCachedRelaySession, connectRelayWebSocket, DEFAULT_RELAY_URL } from './relayClient.js';
 
 const UNSYNCED_LOGS_KEY = 'nexcall:unsynced_call_logs';
 const TEMP_SESSION_KEY = 'nexcall:temp_session_state';
@@ -8,7 +8,7 @@ async function getRelayBaseAndToken() {
   const session = await loadCachedRelaySession().catch(() => null);
   const relayUrl = String(session?.relayUrl || DEFAULT_RELAY_URL || '').replace(/\/+$/, '');
   const token = session?.token || '';
-  return { relayUrl, token };
+  return { relayUrl, token, session };
 }
 
 function readUnsyncedLogs() {
@@ -33,12 +33,9 @@ function cleanupTemporarySessionData() {
   try {
     sessionStorage.removeItem(TEMP_SESSION_KEY);
   } catch {}
-  // Explicitly preserve UNSYNCED_LOGS_KEY until Fedora confirms sync
 }
 
 async function deriveRoomE2eePassphrase(callId, roomName) {
-  // Derives a deterministic per-room session key material from shared room identifiers
-  // (never stored in public config; only held in memory for the active call)
   const enc = new TextEncoder();
   const digest = await crypto.subtle.digest('SHA-256', enc.encode(`nx-e2ee:${callId}:${roomName}`));
   return Array.from(new Uint8Array(digest))
@@ -52,12 +49,15 @@ class NexCallManager {
     this.room = null;
     this.keyProvider = null;
     this.durationTimer = null;
+    this.pollTimer = null;
+    this.disconnectWs = null;
+    this.ringTimer = null;
     this.state = {
       status: 'idle', // 'idle' | 'outgoing' | 'incoming' | 'connecting' | 'connected' | 'ended'
       callId: null,
       conversationId: 'direct',
       roomName: null,
-      callType: 'audio', // 'audio' | 'video'
+      callType: 'audio',
       partner: null,
       muted: false,
       cameraEnabled: false,
@@ -74,6 +74,98 @@ class NexCallManager {
 
     if (typeof window !== 'undefined') {
       window.addEventListener('nexus:call-signal', (ev) => this.handleSignal(ev.detail));
+    }
+  }
+
+  startGlobalListener() {
+    if (this.pollTimer) return () => {};
+    let stopped = false;
+
+    const init = async () => {
+      const { relayUrl, token, session } = await getRelayBaseAndToken();
+      if (stopped || !relayUrl || !token) return;
+
+      if (!this.disconnectWs && session) {
+        this.disconnectWs = connectRelayWebSocket(session);
+      }
+
+      const checkIncoming = async () => {
+        if (stopped || (this.state.status !== 'idle' && this.state.status !== 'ended')) return;
+        try {
+          const res = await fetch(`${relayUrl}/relay/calls/incoming`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(4000)
+          });
+          if (!res.ok) return;
+          const data = await res.json().catch(() => null);
+          const inc = data?.incoming;
+          if (inc?.call_id) {
+            this.handleSignal({
+              type: 'call:incoming',
+              callId: inc.call_id,
+              conversationId: inc.conversation_id,
+              callerId: inc.caller_id,
+              callerName: inc.caller_name || 'Partner',
+              callerAvatarUrl: inc.caller_avatar_url || null,
+              calleeId: inc.callee_id,
+              callType: inc.call_type,
+              roomName: inc.room_name,
+              startedAt: inc.started_at
+            });
+          }
+        } catch {}
+      };
+
+      checkIncoming();
+      this.pollTimer = setInterval(checkIncoming, 3500);
+    };
+
+    init();
+    return () => {
+      stopped = true;
+      if (this.pollTimer) {
+        clearInterval(this.pollTimer);
+        this.pollTimer = null;
+      }
+      if (this.disconnectWs) {
+        this.disconnectWs();
+        this.disconnectWs = null;
+      }
+    };
+  }
+
+  startRingtone() {
+    if (this.ringTimer || typeof window === 'undefined') return;
+    const playBeep = () => {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        [523.25, 659.25].forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.001, now + idx * 0.18);
+          gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.18 + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.18 + 0.35);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + idx * 0.18);
+          osc.stop(now + idx * 0.18 + 0.38);
+        });
+        setTimeout(() => ctx.close().catch(() => {}), 900);
+      } catch {}
+    };
+    playBeep();
+    this.ringTimer = setInterval(playBeep, 2400);
+  }
+
+  stopRingtone() {
+    if (this.ringTimer) {
+      clearInterval(this.ringTimer);
+      this.ringTimer = null;
     }
   }
 
@@ -111,12 +203,15 @@ class NexCallManager {
         durationSec: 0,
         error: ''
       });
+      this.startRingtone();
     } else if (sig.type === 'call:accepted' && sig.callId === this.state.callId) {
+      this.stopRingtone();
       if (this.state.status === 'outgoing') {
         this.setState({ status: 'connected' });
         this.startTimer();
       }
     } else if (sig.type === 'call:ended' && sig.callId === this.state.callId) {
+      this.stopRingtone();
       this.cleanupRoom(sig.reason || 'partner_ended');
     }
   }
@@ -277,6 +372,7 @@ class NexCallManager {
   }
 
   async acceptCall() {
+    this.stopRingtone();
     if (!this.state.callId) return;
     const { relayUrl, token: relayJwt } = await getRelayBaseAndToken();
     if (!relayUrl || !relayJwt) return;
@@ -310,6 +406,7 @@ class NexCallManager {
   }
 
   async declineCall() {
+    this.stopRingtone();
     const callId = this.state.callId;
     const { relayUrl, token: relayJwt } = await getRelayBaseAndToken();
     if (callId && relayUrl && relayJwt) {
@@ -326,6 +423,7 @@ class NexCallManager {
   }
 
   async endCall(reason = 'hangup') {
+    this.stopRingtone();
     const callId = this.state.callId;
     const { relayUrl, token: relayJwt } = await getRelayBaseAndToken();
     if (callId) {
@@ -364,6 +462,7 @@ class NexCallManager {
   }
 
   async cleanupRoom() {
+    this.stopRingtone();
     this.stopTimer();
     await this.cleanupRoomOnly();
     cleanupTemporarySessionData();

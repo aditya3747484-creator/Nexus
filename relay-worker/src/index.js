@@ -1138,6 +1138,23 @@ export default {
         return jsonResponse({ ok: true, callId, status: nextStatus, endedAt: nowIso, durationSec }, 200, request, env);
       }
 
+      if (path === '/relay/calls/incoming' && request.method === 'GET') {
+        const auth = await verifyDeviceJwt(request, env);
+        if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
+        await ensureCallLogsTable(env);
+        const row = await env.DB.prepare(
+          `SELECT c.*, u.display_name AS caller_name, u.avatar_url AS caller_avatar_url
+           FROM call_logs c
+           LEFT JOIN relay_users u ON u.id = c.caller_id
+           WHERE c.callee_id = ?
+             AND c.status = 'ringing'
+             AND datetime(c.started_at) >= datetime('now', '-60 seconds')
+           ORDER BY datetime(c.started_at) DESC
+           LIMIT 1`
+        ).bind(String(auth.userId)).first();
+        return jsonResponse({ incoming: row || null }, 200, request, env);
+      }
+
       if (path === '/relay/calls/history' && request.method === 'GET') {
         const auth = await verifyDeviceJwt(request, env);
         if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);

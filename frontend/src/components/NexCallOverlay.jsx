@@ -67,7 +67,14 @@ export default function NexCallOverlay() {
   }));
   const dragRef = useRef({ active: false, startX: 0, startY: 0, origX: 0, origY: 0 });
 
-  useEffect(() => nexcallManager.subscribe(setCall), []);
+  useEffect(() => {
+    const unsub = nexcallManager.subscribe(setCall);
+    const stopListener = nexcallManager.startGlobalListener();
+    return () => {
+      unsub();
+      stopListener();
+    };
+  }, []);
 
   // Phone back-gesture / browser back button minimizes full-screen call to Floating PiP
   useEffect(() => {
