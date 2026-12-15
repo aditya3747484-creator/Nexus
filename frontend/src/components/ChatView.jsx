@@ -3136,8 +3136,63 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
       ) : (
         <form
           onSubmit={handleSubmit}
-          className="relative px-2.5 sm:px-4 pb-2.5 pt-1.5 bg-transparent flex items-end gap-2 w-full max-w-full"
+          className="relative z-40 px-2.5 sm:px-4 pb-2.5 pt-1.5 bg-transparent flex items-end gap-2 w-full max-w-full"
         >
+          {showPinMenu && (
+            <>
+              <div
+                className="fixed inset-0 z-30"
+                onClick={() => setShowPinMenu(false)}
+              />
+              <div className="absolute bottom-16 right-14 sm:right-16 z-50 w-52 rounded-2xl border border-[var(--nx-border)] nx-surface shadow-2xl p-2 space-y-1 animate-modal-in">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPinMenu(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/10 dark:hover:bg-white/10 text-left"
+                >
+                  <ImagePlus className="h-4 w-4 text-emerald-500 shrink-0" />
+                  <span>Photos</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPinMenu(false);
+                    docInputRef.current?.click();
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/10 dark:hover:bg-white/10 text-left"
+                >
+                  <FileText className="h-4 w-4 text-sky-500 shrink-0" />
+                  <span>Documents</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPinMenu(false);
+                    setShowSchedule(true);
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/10 dark:hover:bg-white/10 text-left"
+                >
+                  <CalendarClock className="h-4 w-4 text-amber-500 shrink-0" />
+                  <span>Schedule Message</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPinMenu(false);
+                    setShowSoundboard(true);
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/10 dark:hover:bg-white/10 text-left"
+                >
+                  <Volume2 className="h-4 w-4 text-violet-500 shrink-0" />
+                  <span>Soundboard</span>
+                </button>
+              </div>
+            </>
+          )}
+
           {(showEmojis || reactionPickerMsgId) && (
             <div className="absolute bottom-16 left-3 z-30">
               <EmojiPicker
@@ -3227,54 +3282,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                     <Paperclip className="h-5 w-5" />
                   </button>
 
-                  {showPinMenu && (
-                    <div className="absolute bottom-12 right-0 z-40 w-52 rounded-2xl border border-[var(--nx-border)] nx-surface shadow-2xl p-2 space-y-1 animate-modal-in">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowPinMenu(false);
-                          fileInputRef.current?.click();
-                        }}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/10 dark:hover:bg-white/10 text-left"
-                      >
-                        <ImagePlus className="h-4 w-4 text-emerald-500 shrink-0" />
-                        <span>Photos</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowPinMenu(false);
-                          docInputRef.current?.click();
-                        }}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/10 dark:hover:bg-white/10 text-left"
-                      >
-                        <FileText className="h-4 w-4 text-sky-500 shrink-0" />
-                        <span>Documents</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowPinMenu(false);
-                          setShowSchedule(true);
-                        }}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/10 dark:hover:bg-white/10 text-left"
-                      >
-                        <CalendarClock className="h-4 w-4 text-amber-500 shrink-0" />
-                        <span>Schedule Message</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowPinMenu(false);
-                          setShowSoundboard(true);
-                        }}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/10 dark:hover:bg-white/10 text-left"
-                      >
-                        <Volume2 className="h-4 w-4 text-violet-500 shrink-0" />
-                        <span>Soundboard</span>
-                      </button>
-                    </div>
-                  )}
+
                 </div>
 
                 <button
