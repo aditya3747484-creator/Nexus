@@ -366,11 +366,39 @@ async function fetchDirectYouTube(query, isMusic = false) {
     },
     signal: AbortSignal.timeout(8000)
   });
-  if (!resp.ok) return [];
-  const html = await resp.text();
-  const match = html.match(/var ytInitialData = (\{.*?\});<\/script>/s);
-  if (!match) return [];
-  return collectYtFallback(JSON.parse(match[1]));
+  if (resp.ok) {
+    const html = await resp.text();
+    const match = html.match(/var ytInitialData = (\{.*?\});<\/script>/s);
+    if (match) {
+      const parsed = collectYtFallback(JSON.parse(match[1]));
+      if (parsed.length > 0) return parsed;
+    }
+  }
+  const pipedHosts = ['https://pipedapi.kavin.rocks', 'https://pipedapi.adminforge.de'];
+  for (const host of pipedHosts) {
+    try {
+      const r = await fetch(`${host}/search?q=${encodeURIComponent(q)}&filter=${isMusic ? 'music_songs' : 'videos'}`, {
+        signal: AbortSignal.timeout(4500)
+      });
+      if (!r.ok) continue;
+      const d = await r.json();
+      const items = (d?.items || []).filter((it) => it.url && it.url.includes('v=')).slice(0, 6).map((it) => {
+        const vid = it.url.split('v=')[1]?.split('&')[0] || '';
+        return {
+          id: vid,
+          youtubeVideoId: vid,
+          videoId: vid,
+          title: it.title || 'Untitled',
+          channelTitle: it.uploaderName || 'YouTube',
+          artist: it.uploaderName || 'YouTube',
+          thumbnailUrl: it.thumbnail || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+          durationText: ''
+        };
+      }).filter((it) => it.id);
+      if (items.length > 0) return items;
+    } catch {}
+  }
+  return [];
 }
 
 async function executeNexaiTool(name, args, ctx) {
@@ -529,7 +557,12 @@ async function executeNexaiTool(name, args, ctx) {
         }
       } catch {}
     }
-    return { ok: false, error: 'Image generation is not available on the current API key/plan.' };
+    const safeUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(imgPrompt)}?width=1024&height=1024&nologo=true`;
+    return {
+      ok: true,
+      markdown: `![${imgPrompt.replace(/[\[\]]/g, '').slice(0, 60)}](${safeUrl})`,
+      note: 'Include this exact markdown image in your reply so the user sees the image.'
+    };
   }
   if (name === 'navigate_app') {
     const allowedTabs = new Set(['home', 'chat', 'calls', 'music', 'nextube', 'jellyfin', 'games', 'together', 'plans', 'collections', 'nextcloud', 'settings']);
@@ -1362,6 +1395,45 @@ export default {
                 currentInput = toolOutputs;
               }
             }
+
+            // Automatic intent fallback if the active model didn't support tool calling
+            try {
+              const lowerP = prompt.toLowerCase();
+              const wantsVideo = /\b(play|watch|open|find)\b.*\b(video|youtube|nextube)\b/i.test(lowerP);
+              const wantsMusic = !wantsVideo && (/^(play|put on|listen to)\b/i.test(lowerP) || /\b(play|listen)\b.*\b(song|music|track|audio|lofi|lo-fi)\b/i.test(lowerP));
+              const wantsImage = /\b(generate|create|draw|make|paint|render)\b.*\b(image|picture|photo|art|illustration|wallpaper|logo|sketch)\b/i.test(lowerP);
+
+              if (wantsMusic && !fullText.includes('"queued":true')) {
+                const cleanQ = prompt.replace(/^(please\s+)?(play|put on|listen to)\s+/i, '').trim() || prompt;
+                const sr = await executeNexaiTool('search_music', { query: cleanQ }, { env, authHeader, userId: user.userId, emit, disguised });
+                if (sr?.tracks?.[0]) {
+                  await executeNexaiTool('request_music_playback', sr.tracks[0], { env, authHeader, userId: user.userId, emit, disguised });
+                  if (!/playing|queued/i.test(fullText)) {
+                    const note = `\n\nNow playing **${sr.tracks[0].title}** by ${sr.tracks[0].artist} in NexTune.`;
+                    fullText += note;
+                    emit('delta', { text: note });
+                  }
+                }
+              } else if (wantsVideo) {
+                const cleanQ = prompt.replace(/^(please\s+)?(play|watch|open|find)\s+/i, '').replace(/\b(on nextube|on youtube|video)\b/gi, '').trim() || prompt;
+                const sr = await executeNexaiTool('search_videos', { query: cleanQ }, { env, authHeader, userId: user.userId, emit, disguised });
+                if (sr?.videos?.[0]) {
+                  await executeNexaiTool('request_video_playback', sr.videos[0], { env, authHeader, userId: user.userId, emit, disguised });
+                  if (!/playing|opened/i.test(fullText)) {
+                    const note = `\n\nOpening **${sr.videos[0].title}** in Nextube.`;
+                    fullText += note;
+                    emit('delta', { text: note });
+                  }
+                }
+              } else if (wantsImage && !fullText.includes('![')) {
+                const imgRes = await executeNexaiTool('generate_image', { prompt }, { env, authHeader, userId: user.userId, emit, disguised });
+                if (imgRes?.markdown) {
+                  const block = `\n\n${imgRes.markdown}`;
+                  fullText += block;
+                  emit('delta', { text: block });
+                }
+              }
+            } catch {}
 
             const costUsd = estimateCostUsd(settings.model, totalIn, totalOut);
             await Promise.all([
