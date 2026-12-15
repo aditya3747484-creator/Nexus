@@ -324,18 +324,24 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --max-workers=2
 
+      - name: Prepare Nexus-debug.apk
+        run: |
+          cp frontend/android/app/build/outputs/apk/debug/app-debug.apk frontend/android/app/build/outputs/apk/debug/Nexus-debug.apk
+
       - name: Upload Nexus-debug.apk
         uses: actions/upload-artifact@v4
         with:
           name: Nexus-debug-apk
-          path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
+          path: frontend/android/app/build/outputs/apk/debug/Nexus-debug.apk
           retention-days: 30
 
       - name: Publish APK to GitHub Releases (latest)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: latest
           name: Nexus Latest Android APK
-          files: frontend/android/app/build/outputs/apk/debug/app-debug.apk
+          files: frontend/android/app/build/outputs/apk/debug/Nexus-debug.apk
           make_latest: true
