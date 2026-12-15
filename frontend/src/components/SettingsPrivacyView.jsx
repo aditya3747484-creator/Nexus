@@ -892,7 +892,7 @@ export default function SettingsPrivacyView({
                   <div className="pt-2 border-t border-[var(--nx-border)] flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs nx-text-muted">Need the latest Android APK?</span>
                     <a
-                      href="https://github.com/aditya3747484-creator/Nexus/actions/workflows/build-apk.yml"
+                      href="https://github.com/aditya3747484-creator/Nexus/releases/latest/download/Nexus-debug.apk"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--nx-border)] nx-subtle hover:border-[var(--nx-accent)] text-xs font-semibold"

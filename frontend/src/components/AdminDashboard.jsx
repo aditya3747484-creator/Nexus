@@ -104,7 +104,7 @@ export default function AdminDashboard() {
   const [recoveryOutput, setRecoveryOutput] = useState(null);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
   const [broadcastMessage, setBroadcastMessage] = useState('A new Nexus update is ready! Tap Reload to update Web/PWA, or download the latest Android APK.');
-  const [broadcastApkUrl, setBroadcastApkUrl] = useState('https://github.com/aditya3747484-creator/Nexus/actions/workflows/build-apk.yml');
+  const [broadcastApkUrl, setBroadcastApkUrl] = useState('https://github.com/aditya3747484-creator/Nexus/releases/latest/download/Nexus-debug.apk');
   const [sendingBroadcast, setSendingBroadcast] = useState(false);
   const [announcements, setAnnouncements] = useState([]);
   const [annTitle, setAnnTitle] = useState('');
@@ -621,7 +621,7 @@ export default function AdminDashboard() {
                 </p>
               </div>
               <a
-                href={broadcastApkUrl || 'https://github.com/aditya3747484-creator/Nexus/actions/workflows/build-apk.yml'}
+                href={broadcastApkUrl || 'https://github.com/aditya3747484-creator/Nexus/releases/latest/download/Nexus-debug.apk'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--nx-border)] nx-subtle hover:border-[var(--nx-accent)] text-xs font-semibold"

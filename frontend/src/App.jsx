@@ -2159,7 +2159,7 @@ export default function App() {
               Reload &amp; Update
             </button>
             <a
-              href={appUpdateBanner.apkUrl || 'https://github.com/aditya3747484-creator/Nexus/actions/workflows/build-apk.yml'}
+              href={appUpdateBanner.apkUrl || 'https://github.com/aditya3747484-creator/Nexus/releases/latest/download/Nexus-debug.apk'}
               target="_blank"
               rel="noopener noreferrer"
               className="px-3.5 py-1.5 rounded-xl border border-zinc-700 hover:bg-zinc-800 text-xs font-semibold text-white"
