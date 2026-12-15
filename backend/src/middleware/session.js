@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import session from 'express-session';
 import connectPgSimple from 'connect-pg-simple';
 import { pool } from '../db/pool.js';
@@ -29,21 +30,63 @@ export const sessionMiddleware = session({
 /**
  * Verifies that the session is authenticated, not revoked, and belongs to an active user.
  */
+
+export function createSessionToken(sid) {
+  if (!sid) return null;
+  const sig = crypto.createHmac('sha256', env.sessionSecret).update(String(sid)).digest('base64url');
+  return `${sid}.${sig}`;
+}
+
+export function verifySessionToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const dot = token.lastIndexOf('.');
+  if (dot <= 0) return null;
+  const sid = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  if (!sid || !sig) return null;
+  const expected = crypto.createHmac('sha256', env.sessionSecret).update(sid).digest('base64url');
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return sid;
+}
+
 export async function hydrateSessionUser(req, res, next) {
-  if (!req.session?.userId) {
+  let sid = req.session?.userId ? req.sessionID : null;
+  let userId = req.session?.userId || null;
+  let viaBearer = false;
+
+  if (!sid) {
+    const authHeader = req.get('authorization') || '';
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const verifiedSid = verifySessionToken(bearer || (typeof req.query?.st === 'string' ? req.query.st : ''));
+    if (verifiedSid) {
+      sid = verifiedSid;
+      viaBearer = true;
+    }
+  }
+
+  if (!sid) {
     return next();
   }
 
   try {
     await ensureActivitySchema();
     const { rows } = await pool.query(
-      `SELECT
-         u.id, u.username, u.email, u.display_name, u.avatar_url, u.role, u.is_active, COALESCE(u.activity_allowed, FALSE) AS activity_allowed, COALESCE(u.preferences, '{}'::jsonb) AS preferences,
-         s.is_revoked
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.sid = $1 AND s.user_id = $2 AND s.expire > NOW()`,
-      [req.sessionID, req.session.userId]
+      userId
+        ? `SELECT
+             u.id, u.username, u.email, u.display_name, u.avatar_url, u.role, u.is_active, COALESCE(u.activity_allowed, FALSE) AS activity_allowed, COALESCE(u.preferences, '{}'::jsonb) AS preferences,
+             s.is_revoked
+           FROM sessions s
+           JOIN users u ON u.id = s.user_id
+           WHERE s.sid = $1 AND s.user_id = $2 AND s.expire > NOW()`
+        : `SELECT
+             u.id, u.username, u.email, u.display_name, u.avatar_url, u.role, u.is_active, COALESCE(u.activity_allowed, FALSE) AS activity_allowed, COALESCE(u.preferences, '{}'::jsonb) AS preferences,
+             s.is_revoked
+           FROM sessions s
+           JOIN users u ON u.id = s.user_id
+           WHERE s.sid = $1 AND s.expire > NOW()`,
+      userId ? [sid, userId] : [sid]
     );
 
     const record = rows[0];
@@ -53,6 +96,8 @@ export async function hydrateSessionUser(req, res, next) {
       return next();
     }
 
+    req.authSid = sid;
+    req.isBearerAuth = viaBearer;
     req.user = {
       id: record.id,
       username: record.username,
@@ -66,7 +111,7 @@ export async function hydrateSessionUser(req, res, next) {
 
     // Update last_active_at asynchronously without blocking request
     pool
-      .query('UPDATE sessions SET last_active_at = NOW() WHERE sid = $1', [req.sessionID])
+      .query('UPDATE sessions SET last_active_at = NOW() WHERE sid = $1', [sid])
       .catch(() => {});
 
     return next();

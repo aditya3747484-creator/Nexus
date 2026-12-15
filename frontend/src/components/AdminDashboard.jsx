@@ -78,6 +78,8 @@ function formatUptime(seconds = 0) {
 export default function AdminDashboard() {
   const [subTab, setSubTab] = useState('overview'); // 'overview' | 'sessions' | 'accounts' | 'activity' | 'diagnosis' | 'database'
   const [adminActivity, setAdminActivity] = useState({ users: [], logs: [] });
+  const [refreshingActivity, setRefreshingActivity] = useState(false);
+  const [togglingActivityId, setTogglingActivityId] = useState('');
   const [users, setUsers] = useState([]);
   const [system, setSystem] = useState(null);
   const [sessionsData, setSessionsData] = useState({ sessions: [], activeDevicesByUser: [] });
@@ -454,6 +456,29 @@ export default function AdminDashboard() {
       active = false;
     };
   }, [selectedThreadUserId]);
+
+  const refreshAdminActivity = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setRefreshingActivity(true);
+    try {
+      const r = await apiFetch('/api/admin/activity');
+      setAdminActivity(r || { users: [], logs: [] });
+    } catch {
+      // Ignore transient errors during silent poll
+    } finally {
+      if (!silent) setRefreshingActivity(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (subTab !== 'activity') return undefined;
+    refreshAdminActivity({ silent: false });
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshAdminActivity({ silent: true });
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [subTab, refreshAdminActivity]);
 
   useEffect(() => {
     const socket = getSocket();
@@ -2455,12 +2480,64 @@ export default function AdminDashboard() {
               </div>
               <button
                 type="button"
-                onClick={() => apiFetch('/api/admin/activity').then((r) => setAdminActivity(r)).catch(() => {})}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--nx-border)] nx-subtle text-xs font-semibold"
+                disabled={refreshingActivity}
+                onClick={() => refreshAdminActivity({ silent: false })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--nx-border)] nx-subtle text-xs font-semibold hover:border-[var(--nx-accent)] disabled:opacity-60"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Refresh
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshingActivity ? 'animate-spin' : ''}`} />
+                <span>{refreshingActivity ? 'Refreshing...' : 'Refresh'}</span>
               </button>
+            </div>
+
+            {/* Individual Hub Access Selector */}
+            <div className="rounded-2xl border border-[var(--nx-border)] bg-black/15 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold">Hub Live Monitor Access</div>
+                  <div className="text-[11px] nx-text-muted">Select which individual users can see and open Live User Monitor in their Hub</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {users.filter((u) => u.role === 'user').map((u) => {
+                  const enabled = Boolean(u.activityAllowed);
+                  const busy = togglingActivityId === u.id;
+                  return (
+                    <button
+                      key={`hub-access-${u.id}`}
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setTogglingActivityId(u.id);
+                        try {
+                          await apiFetch(`/api/admin/users/${u.id}/activity-access`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ allowed: !enabled })
+                          });
+                          setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, activityAllowed: !enabled } : x)));
+                          setAdminActivity((prev) => ({
+                            ...prev,
+                            users: (prev.users || []).map((x) => (x.id === u.id ? { ...x, activityAllowed: !enabled } : x))
+                          }));
+                          setFeedback({ type: 'success', text: `${u.displayName || u.username} Live Monitor Hub access ${!enabled ? 'enabled' : 'disabled'}.` });
+                        } catch (err) {
+                          setFeedback({ type: 'error', text: err.message || 'Failed to update Hub access.' });
+                        } finally {
+                          setTogglingActivityId('');
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all disabled:opacity-50 ${
+                        enabled
+                          ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/45 shadow-xs'
+                          : 'border-[var(--nx-border)] nx-subtle nx-text-muted hover:text-[var(--nx-text)]'
+                      }`}
+                    >
+                      {enabled ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                      <span>{u.displayName || u.username}</span>
+                      <span className="text-[10px] opacity-80">{enabled ? '• Hub ON' : '• Off'}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {(adminActivity.users || []).map((u) => (

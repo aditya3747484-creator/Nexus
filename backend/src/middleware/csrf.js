@@ -12,7 +12,7 @@ export function ensureCsrfToken(req) {
 }
 
 export function csrfProtection(req, res, next) {
-  if (SAFE_METHODS.has(req.method)) {
+  if (SAFE_METHODS.has(req.method) || req.isBearerAuth) {
     return next();
   }
 

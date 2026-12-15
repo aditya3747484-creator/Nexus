@@ -28,7 +28,7 @@ import {
   Cloud,
   Phone
 } from 'lucide-react';
-import { apiFetch, setCsrfToken } from './api/client.js';
+import { apiFetch, setCsrfToken, setSessionToken } from './api/client.js';
 import { ensureRelaySession } from './utils/relayClient.js';
 import { startSyncEngine, runSyncCycle, recordActivity } from './utils/syncEngine.js';
 import { resolveApiUrl } from './utils/serverConfig.js';
@@ -410,6 +410,7 @@ export default function App() {
       const data = await apiFetch('/api/auth/me');
       if (data.authenticated) {
         setCsrfToken(data.csrfToken);
+        if (data.sessionToken) setSessionToken(data.sessionToken);
         setUser(data.user);
         localStorage.setItem('nexus_cached_user', JSON.stringify(data.user));
         if (data.user.preferences) applyAccountPreferences(data.user.preferences);
@@ -444,6 +445,7 @@ export default function App() {
         });
       } else {
         setCsrfToken(null);
+        setSessionToken(null);
         setStealthLocked(false);
       setUser(null);
         if (user?.id) { try { sessionStorage.removeItem(`nexus_stealth_unlocked_${user.id}`); } catch {} }
@@ -1404,8 +1406,24 @@ export default function App() {
       }).catch(() => {});
     };
     sendHeartbeat();
-    const timer = setInterval(sendHeartbeat, 30000);
-    return () => clearInterval(timer);
+    const timer = setInterval(sendHeartbeat, 15000);
+    const onVis = () => { if (document.visibilityState === 'visible') sendHeartbeat(); };
+    document.addEventListener('visibilitychange', onVis);
+    const sock = getSocket();
+    const onAccessUpdated = ({ activityAllowed }) => {
+      setUser((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, activityAllowed: Boolean(activityAllowed) };
+        try { localStorage.setItem('nexus_cached_user', JSON.stringify(next)); } catch {}
+        return next;
+      });
+    };
+    sock.on('activity:access_updated', onAccessUpdated);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+      sock.off('activity:access_updated', onAccessUpdated);
+    };
   }, [user?.id, user?.role, activeTab, stealthLocked, currentTrack?.title, isPlaying, activeNextubeVideo?.title]);
 
   if (checkingAuth) {
@@ -1422,6 +1440,7 @@ export default function App() {
         darkMode={activeThemeInfo.isDark}
         onToggleTheme={cycleQuickTheme}
         onLoginSuccess={(loggedInUser) => {
+          reconnectSharedSocket();
           localStorage.setItem('nexus_cached_user', JSON.stringify(loggedInUser));
           if (loggedInUser.role === 'user') {
             ensureRelaySession(loggedInUser.id);

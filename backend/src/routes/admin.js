@@ -1403,6 +1403,10 @@ adminRouter.patch('/users/:id/activity-access', async (req, res, next) => {
     if (!rows[0]) {
       return res.status(404).json({ error: 'User not found.' });
     }
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user:${userId}`).emit('activity:access_updated', { activityAllowed: Boolean(rows[0].activityAllowed) });
+    }
     return res.status(200).json({ ok: true, user: rows[0] });
   } catch (err) {
     return next(err);

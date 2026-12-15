@@ -1,5 +1,6 @@
 import { io } from 'socket.io-client';
 import { getApiBase } from './serverConfig.js';
+import { getSessionToken } from '../api/client.js';
 
 let sharedSocket = null;
 
@@ -7,6 +8,7 @@ export function getSocket() {
   if (!sharedSocket) {
     sharedSocket = io(getApiBase() || '/', {
       withCredentials: true,
+      auth: (cb) => cb({ token: getSessionToken() || '' }),
       transports: ['polling', 'websocket'],
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -17,6 +19,13 @@ export function getSocket() {
     sharedSocket.connect();
   }
   return sharedSocket;
+}
+
+export function reconnectSharedSocket() {
+  if (sharedSocket) {
+    sharedSocket.disconnect();
+    sharedSocket.connect();
+  }
 }
 
 export function disconnectSharedSocket() {

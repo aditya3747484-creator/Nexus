@@ -2,6 +2,22 @@ import { resolveApiUrl } from '../utils/serverConfig.js';
 import { getServerStatus, markServerOnline, markServerOfflineMaybe } from '../utils/serverHealth.js';
 
 let csrfToken = null;
+const SESSION_TOKEN_KEY = 'nexus_session_token';
+let sessionToken = (() => {
+  try { return localStorage.getItem(SESSION_TOKEN_KEY) || null; } catch { return null; }
+})();
+
+export function getSessionToken() {
+  return sessionToken;
+}
+
+export function setSessionToken(token) {
+  sessionToken = token || null;
+  try {
+    if (sessionToken) localStorage.setItem(SESSION_TOKEN_KEY, sessionToken);
+    else localStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch {}
+}
 let csrfRefreshPromise = null;
 
 export function setCsrfToken(token) {
@@ -15,6 +31,7 @@ async function refreshCsrfToken() {
     csrfRefreshPromise = fetch(resolveApiUrl('/api/auth/me'), {
       method: 'GET',
       credentials: 'include',
+      headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined,
       signal: ctrl.signal
     })
       .then(async (r) => {
@@ -22,8 +39,9 @@ async function refreshCsrfToken() {
         const ct = r.headers.get('content-type') || '';
         if (!ct.includes('application/json')) return null;
         const data = await r.json();
-        if (data?.authenticated && data?.csrfToken) {
-          csrfToken = data.csrfToken;
+        if (data?.authenticated) {
+          if (data.sessionToken) setSessionToken(data.sessionToken);
+          if (data.csrfToken) csrfToken = data.csrfToken;
           return csrfToken;
         }
         return null;
@@ -67,6 +85,9 @@ export async function apiFetch(path, options = {}) {
     if (options.body && !h.has('Content-Type')) {
       h.set('Content-Type', 'application/json');
     }
+    if (sessionToken && !h.has('Authorization')) {
+      h.set('Authorization', `Bearer ${sessionToken}`);
+    }
     if (isMutation && csrfToken) {
       h.set('X-CSRF-Token', csrfToken);
     }
@@ -109,6 +130,10 @@ export async function apiFetch(path, options = {}) {
       isJson = contentType.includes('application/json');
       data = isJson ? await res.json() : null;
     }
+  }
+
+  if (res.ok && path.startsWith('/api/')) {
+    markServerOnline();
   }
 
   if (!res.ok) {

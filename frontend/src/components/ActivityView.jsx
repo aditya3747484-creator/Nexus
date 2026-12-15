@@ -54,28 +54,51 @@ export default function ActivityView({ onBack }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const loadActivity = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const loadActivity = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const res = await apiFetch('/api/activity/partner');
       setPartner(res.partner || null);
       setLive(res.live || null);
       setHistory(res.history || []);
+      setError('');
     } catch (err) {
-      setError(err.message || 'Unable to load partner activity.');
+      if (!silent) setError(err.message || 'Unable to load partner activity.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadActivity();
+    loadActivity({ silent: false });
+    const pollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadActivity({ silent: true });
+      }
+    }, 4000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') loadActivity({ silent: true });
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
     const socket = getSocket();
     const onUpdate = (entry) => {
       if (!entry) return;
       setLive(entry);
+      setPartner((prev) => (prev && prev.id === entry.userId ? { ...prev, isOnline: true } : prev));
       setHistory((prev) => {
+        const top = prev[0];
+        if (
+          top &&
+          top.tab === entry.tab &&
+          (top.detail || '') === (entry.detail || '') &&
+          Boolean(top.disguised) === Boolean(entry.disguised)
+        ) {
+          return prev;
+        }
         const next = [
           {
             id: `live-${Date.now()}`,
@@ -98,6 +121,8 @@ export default function ActivityView({ onBack }) {
     socket.on('activity:update', onUpdate);
     socket.on('presence:update', onPresence);
     return () => {
+      clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', onVisible);
       socket.off('activity:update', onUpdate);
       socket.off('presence:update', onPresence);
     };
@@ -131,7 +156,7 @@ export default function ActivityView({ onBack }) {
           </div>
           <button
             type="button"
-            onClick={loadActivity}
+            onClick={() => loadActivity({ silent: false })}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--nx-border)] nx-card text-xs font-semibold hover:border-[var(--nx-accent)]"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />

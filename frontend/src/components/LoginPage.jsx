@@ -10,7 +10,7 @@ import {
   CheckCircle2,
   KeyRound
 } from 'lucide-react';
-import { apiFetch, setCsrfToken } from '../api/client.js';
+import { apiFetch, setCsrfToken, setSessionToken } from '../api/client.js';
 import { loginViaRelay } from '../utils/relayClient.js';
 
 export default function LoginPage({ darkMode, onToggleTheme, onLoginSuccess }) {
@@ -35,6 +35,7 @@ export default function LoginPage({ darkMode, onToggleTheme, onLoginSuccess }) {
         body: JSON.stringify({ username, password })
       });
       setCsrfToken(data.csrfToken);
+      if (data.sessionToken) setSessionToken(data.sessionToken);
       onLoginSuccess(data.user);
     } catch (err) {
       const fedoraUnreachable =

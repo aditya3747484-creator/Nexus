@@ -7,7 +7,7 @@ import { hashPassword, hashToken, verifyPassword } from '../utils/crypto.js';
 import { signRelayDeviceJwt } from '../utils/relayJwt.js';
 import { syncRelayUsersNow } from '../services/relaySync.js';
 import { getApproxIp, parseDeviceInfo } from '../utils/ua.js';
-import { requireAuth } from '../middleware/session.js';
+import { createSessionToken, requireAuth } from '../middleware/session.js';
 import { ensureCsrfToken } from '../middleware/csrf.js';
 import { loginRateLimiter, recoveryRateLimiter } from '../middleware/rateLimit.js';
 
@@ -29,7 +29,8 @@ authRouter.get('/me', (req, res) => {
   return res.status(200).json({
     authenticated: true,
     user: req.user,
-    csrfToken
+    csrfToken,
+    sessionToken: createSessionToken(req.authSid || req.sessionID)
   });
 });
 
@@ -156,6 +157,7 @@ authRouter.post('/login', loginRateLimiter, async (req, res, next) => {
     return res.status(200).json({
       authenticated: true,
       csrfToken,
+      sessionToken: createSessionToken(req.sessionID),
       user: {
         id: user.id,
         username: user.username,
@@ -173,7 +175,7 @@ authRouter.post('/login', loginRateLimiter, async (req, res, next) => {
 });
 
 authRouter.post('/logout', requireAuth, async (req, res, next) => {
-  const sid = req.sessionID;
+  const sid = req.authSid || req.sessionID;
   try {
     await pool.query('UPDATE sessions SET is_revoked = TRUE WHERE sid = $1', [sid]);
     await new Promise((resolve) => {

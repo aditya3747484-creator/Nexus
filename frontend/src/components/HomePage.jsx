@@ -483,8 +483,18 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
             </h1>
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-            <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-center gap-1 p-1 rounded-2xl border border-[var(--nx-border)] nx-card">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+            {currentUser?.activityAllowed && (
+              <button
+                type="button"
+                onClick={() => onNavigate('activity')}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-2xl border border-cyan-500/35 bg-cyan-500/15 text-cyan-400 text-xs font-semibold hover:bg-cyan-500/25 transition-colors"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Live Monitor</span>
+              </button>
+            )}
+            <div className="grid grid-cols-2 sm:inline-flex flex-1 sm:flex-initial sm:w-auto items-center gap-1 p-1 rounded-2xl border border-[var(--nx-border)] nx-card">
               <button
                 type="button"
                 onClick={() => setHubTab('overview')}

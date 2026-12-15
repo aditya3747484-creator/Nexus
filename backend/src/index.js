@@ -5,7 +5,7 @@ import cors from 'cors';
 import { Server as SocketIOServer } from 'socket.io';
 import { env } from './config/env.js';
 import { pool } from './db/pool.js';
-import { sessionMiddleware, hydrateSessionUser } from './middleware/session.js';
+import { sessionMiddleware, hydrateSessionUser, verifySessionToken } from './middleware/session.js';
 import { csrfProtection } from './middleware/csrf.js';
 import { healthRouter, isServerShutDown } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
@@ -70,7 +70,8 @@ function corsOriginCheck(origin, callback) {
 app.use(
   cors({
     origin: corsOriginCheck,
-    credentials: true
+    credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token']
   })
 );
 
@@ -184,18 +185,28 @@ io.use(async (socket, next) => {
   if (isServerShutDown()) {
     return next(new Error('Server is shut down'));
   }
-  const userId = socket.request.session?.userId;
-  const sid = socket.request.sessionID;
-  if (!userId || !sid) {
+  let userId = socket.request.session?.userId || null;
+  let sid = userId ? socket.request.sessionID : null;
+  if (!sid) {
+    const token = socket.handshake.auth?.token || '';
+    const verifiedSid = verifySessionToken(token);
+    if (verifiedSid) sid = verifiedSid;
+  }
+  if (!sid) {
     return next(new Error('Unauthorized'));
   }
   try {
     const { rows } = await pool.query(
-      `SELECT u.id, u.username, u.role, u.is_active, s.is_revoked
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.sid = $1 AND s.user_id = $2 AND s.expire > NOW()`,
-      [sid, userId]
+      userId
+        ? `SELECT u.id, u.username, u.role, u.is_active, s.is_revoked
+           FROM sessions s
+           JOIN users u ON u.id = s.user_id
+           WHERE s.sid = $1 AND s.user_id = $2 AND s.expire > NOW()`
+        : `SELECT u.id, u.username, u.role, u.is_active, s.is_revoked
+           FROM sessions s
+           JOIN users u ON u.id = s.user_id
+           WHERE s.sid = $1 AND s.expire > NOW()`,
+      userId ? [sid, userId] : [sid]
     );
     const record = rows[0];
     if (!record || record.is_revoked || !record.is_active) {
