@@ -20,13 +20,17 @@ import {
   Cloud,
   AlertCircle,
   Shield,
-  Phone
+  Phone,
+  Video,
+  Disc3,
+  Tv
 } from 'lucide-react';
 import { getSocket } from '../utils/socket.js';
 import { apiFetch } from '../api/client.js';
 import { APP_VERSION } from '../utils/appVersion.js';
 import { subscribeServerStatus, checkServerHealthNow } from '../utils/serverHealth.js';
 import { StatusCreatorModal, StatusViewerModal } from './StatusModal.jsx';
+import { nexcallManager } from '../utils/nexcallManager.js';
 
 const QUICK_MOODS = [
   { emoji: '😊', label: 'Happy' },
@@ -407,90 +411,81 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
     }
   ];
 
+  const mediaShelf = [
+    { id: 'nexai', label: 'NexAI', desc: 'Cloud AI', icon: Sparkles, grad: 'from-violet-500 to-fuchsia-500', badge: 'Cloud' },
+    { id: 'music', label: 'NexTune', desc: 'Music sync', icon: Disc3, grad: 'from-rose-500 to-amber-500' },
+    { id: 'nextube', label: 'Nextube', desc: 'Watch together', icon: Tv, grad: 'from-red-500 to-rose-600' },
+    { id: 'jellyfin', label: 'Jellyfin', desc: newJellyfinItem ? `New: ${newJellyfinItem}` : 'Movies & TV', icon: Film, grad: 'from-indigo-500 to-blue-600', badge: newJellyfinItem ? 'New' : null },
+    { id: 'games', label: 'Games', desc: 'Play together', icon: Gamepad2, grad: 'from-pink-500 to-purple-600' }
+  ];
+
+  const spaceRows = [
+    { id: 'together', label: 'Together', desc: 'Memories, journal & shared moments', icon: Heart, color: 'text-rose-500 bg-rose-500/10' },
+    { id: 'plans', label: 'Plans & Bucket List', desc: 'Trips, dates & future milestones', icon: Calendar, color: 'text-amber-500 bg-amber-500/10' },
+    { id: 'collections', label: 'Collections', desc: 'Saved links, YouTube & favourite messages', icon: LayoutGrid, color: 'text-sky-500 bg-sky-500/10' },
+    { id: 'calls', label: 'NexCall History', desc: 'Encrypted voice & video call logs', icon: Phone, color: 'text-emerald-500 bg-emerald-500/10' },
+    { id: 'nextcloud', label: 'Nextcloud Drive', desc: 'Private cloud files & backups', icon: Cloud, color: 'text-cyan-500 bg-cyan-500/10' },
+    { id: 'admin-chat', label: 'Admin Support', desc: 'Direct requests & system chat', icon: Shield, color: 'text-indigo-500 bg-indigo-500/10' },
+    { id: 'settings', label: 'Settings & Privacy', desc: 'Themes, layouts, E2EE & disguise', icon: Settings, color: 'text-zinc-500 bg-zinc-500/10' }
+  ];
+
+  const hasUnreadAnn = announcements.some((a) => Number(a.id) > lastSeenAnnId);
+  const unreadAnnCountLocal = announcements.filter((a) => Number(a.id) > lastSeenAnnId).length;
+  const markAnnouncementsRead = () => {
+    setHubTab('announcements');
+    const maxId = announcements.reduce((m, a) => Math.max(m, Number(a.id) || 0), 0);
+    if (maxId > lastSeenAnnId) {
+      setLastSeenAnnId(maxId);
+      try { localStorage.setItem(`nexus_last_seen_ann_${currentUser.id}`, String(maxId)); } catch {}
+      window.dispatchEvent(new CustomEvent('nexus:announcements-seen', { detail: { maxId } }));
+    }
+  };
+
   return (
-    <div className="flex-1 overflow-y-auto nx-bg">
-      <div className={`mx-auto p-4 sm:p-6 lg:p-8 ${
+    <div className="flex-1 min-h-0 overflow-y-auto nx-bg">
+      <div className={`mx-auto p-4 sm:p-6 lg:p-8 space-y-6 ${
         layout === 'macos' || layout === 'minimal' || layout === 'pocket' ? 'pb-24 ' : ''
       }${
         layout === 'minimal'
-          ? 'max-w-3xl grid grid-cols-1 gap-5'
+          ? 'max-w-3xl'
           : layout === 'pocket'
-            ? 'max-w-xl grid grid-cols-1 gap-4'
-            : layout === 'bento' || layout === 'split'
-              ? 'max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6'
-              : 'max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6'
+            ? 'max-w-xl'
+            : 'max-w-6xl'
       }`}>
-        {/* Left / Main Column */}
-        <div className={`${
-          layout === 'minimal' || layout === 'pocket'
-            ? 'col-span-1'
-            : layout === 'split'
-              ? 'lg:col-span-7 order-2'
-              : layout === 'righthand'
-                ? 'lg:col-span-8 order-2'
-                : layout === 'bento'
-                  ? 'lg:col-span-7'
-                  : 'lg:col-span-8'
-        } space-y-6`}>
-          {/* Theme-Adaptive Welcome Banner */}
-          <div className="relative overflow-hidden rounded-3xl nx-banner border p-6 sm:p-8 shadow-lg">
-            <div className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full bg-[var(--nx-accent)] opacity-15 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-12 left-10 h-36 w-36 rounded-full bg-[var(--nx-accent)] opacity-10 blur-2xl" />
-
-            <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-              <div className="space-y-1.5">
-                <p className="text-[11px] sm:text-xs font-medium tracking-wider uppercase nx-banner-sub">
-                  Your little corner, together ♡ · v{APP_VERSION}
-                </p>
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                  Welcome back, {currentUser.displayName || currentUser.username} ♡
-                </h1>
-                <p className="text-xs sm:text-sm nx-banner-sub">
-                  Another chapter together...
-                </p>
-              </div>
-              <div className="flex sm:flex-col items-center sm:items-end gap-2 self-start sm:self-end">
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
-                    connMode === 'online'
-                      ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
-                      : connMode === 'relay'
-                      ? 'bg-sky-500/15 text-sky-400 border-sky-500/30'
-                      : 'bg-amber-500/15 text-amber-500 border-amber-500/30'
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      connMode === 'online'
-                        ? 'bg-emerald-500 animate-pulse'
-                        : connMode === 'relay'
-                        ? 'bg-sky-400 animate-pulse'
-                        : 'bg-amber-500'
-                    }`}
-                  />
-                  {connMode === 'online'
-                    ? 'Server Online'
+        {/* 1. Editorial Header Strip */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[var(--nx-border)]">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
+                  connMode === 'online'
+                    ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/25'
                     : connMode === 'relay'
-                    ? 'Cloud Relay Online'
-                    : 'Offline Mode'}
-                </span>
-                <span className="text-xs italic nx-banner-sub">
-                  Always together ♡
-                </span>
-              </div>
+                    ? 'bg-sky-500/10 text-sky-400 border-sky-500/25'
+                    : 'bg-amber-500/10 text-amber-500 border-amber-500/25'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    connMode === 'online' ? 'bg-emerald-500 animate-pulse' : connMode === 'relay' ? 'bg-sky-400 animate-pulse' : 'bg-amber-500'
+                  }`}
+                />
+                {connMode === 'online' ? 'Fedora Online' : connMode === 'relay' ? 'Cloud Relay' : 'Offline'}
+              </span>
+              <span className="text-[11px] nx-text-muted font-medium">Nexus v{APP_VERSION}</span>
             </div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight truncate">
+              Welcome back, {currentUser.displayName || currentUser.username} ♡
+            </h1>
           </div>
 
-          {/* Hub Sub-Tabs: Overview | Announcements */}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl border border-[var(--nx-border)] nx-card">
+          <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+            <div className="inline-flex items-center gap-1 p-1 rounded-2xl border border-[var(--nx-border)] nx-card">
               <button
                 type="button"
                 onClick={() => setHubTab('overview')}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                  hubTab === 'overview'
-                    ? 'nx-accent-bg shadow-sm'
-                    : 'nx-text-muted hover:text-[var(--nx-text)]'
+                  hubTab === 'overview' ? 'nx-accent-bg shadow-xs' : 'nx-text-muted hover:text-[var(--nx-text)]'
                 }`}
               >
                 <Sparkles className="h-3.5 w-3.5" />
@@ -498,505 +493,454 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setHubTab('announcements');
-                  const maxId = announcements.reduce((m, a) => Math.max(m, Number(a.id) || 0), 0);
-                  if (maxId > lastSeenAnnId) {
-                    setLastSeenAnnId(maxId);
-                    try {
-                      localStorage.setItem(`nexus_last_seen_ann_${currentUser.id}`, String(maxId));
-                    } catch {}
-                    window.dispatchEvent(new CustomEvent('nexus:announcements-seen', { detail: { maxId } }));
-                  }
-                }}
+                onClick={markAnnouncementsRead}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                  hubTab === 'announcements'
-                    ? 'nx-accent-bg shadow-sm'
-                    : 'nx-text-muted hover:text-[var(--nx-text)]'
+                  hubTab === 'announcements' ? 'nx-accent-bg shadow-xs' : 'nx-text-muted hover:text-[var(--nx-text)]'
                 }`}
               >
-                {announcements.some((a) => Number(a.id) > lastSeenAnnId) ? (
-                  <AlertCircle className="h-3.5 w-3.5 text-rose-500 animate-pulse" />
-                ) : (
-                  <Megaphone className="h-3.5 w-3.5" />
-                )}
-                <span>Announcements</span>
+                {hasUnreadAnn ? <AlertCircle className="h-3.5 w-3.5 text-rose-500 animate-pulse" /> : <Megaphone className="h-3.5 w-3.5" />}
+                <span>Updates</span>
                 {announcements.length > 0 && (
-                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    announcements.some((a) => Number(a.id) > lastSeenAnnId)
-                      ? 'bg-rose-500 text-white animate-pulse'
-                      : 'bg-black/20'
-                  }`}>
-                    {announcements.some((a) => Number(a.id) > lastSeenAnnId)
-                      ? `${announcements.filter((a) => Number(a.id) > lastSeenAnnId).length} NEW`
-                      : announcements.length}
+                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${hasUnreadAnn ? 'bg-rose-500 text-white' : 'bg-black/15 dark:bg-white/15'}`}>
+                    {hasUnreadAnn ? unreadAnnCountLocal : announcements.length}
                   </span>
                 )}
               </button>
             </div>
           </div>
+        </div>
 
-          {hubTab === 'overview' && announcements.length > 0 && (announcements[0].isPinned || announcements[0].priority === 'urgent' || Number(announcements[0].id) > lastSeenAnnId) && (
-            <button
-              type="button"
-              onClick={() => {
-                setHubTab('announcements');
-                const maxId = announcements.reduce((m, a) => Math.max(m, Number(a.id) || 0), 0);
-                if (maxId > lastSeenAnnId) {
-                  setLastSeenAnnId(maxId);
-                  try {
-                    localStorage.setItem(`nexus_last_seen_ann_${currentUser.id}`, String(maxId));
-                  } catch {}
-                  window.dispatchEvent(new CustomEvent('nexus:announcements-seen', { detail: { maxId } }));
-                }
-              }}
-              className="w-full text-left rounded-2xl border border-[var(--nx-accent)]/35 nx-card p-3.5 flex items-center justify-between gap-3 hover:border-[var(--nx-accent)] transition-colors"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="h-8 w-8 rounded-xl nx-accent-bg flex items-center justify-center shrink-0">
-                  <Megaphone className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold truncate">{announcements[0].title}</div>
-                  <div className="text-[11px] nx-text-muted truncate">{announcements[0].body}</div>
-                </div>
+        {/* Urgent / Pinned Announcement Ribbon */}
+        {hubTab === 'overview' && announcements.length > 0 && (announcements[0].isPinned || announcements[0].priority === 'urgent' || Number(announcements[0].id) > lastSeenAnnId) && (
+          <button
+            type="button"
+            onClick={markAnnouncementsRead}
+            className="w-full text-left rounded-2xl border border-[var(--nx-accent)]/35 nx-card px-4 py-3 flex items-center justify-between gap-3 hover:border-[var(--nx-accent)] transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="h-8 w-8 rounded-xl nx-accent-bg flex items-center justify-center shrink-0">
+                <Megaphone className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-bold truncate">{announcements[0].title}</div>
+                <div className="text-[11px] nx-text-muted truncate">{announcements[0].body}</div>
               </div>
-              <ChevronRight className="h-4 w-4 nx-text-muted shrink-0" />
-            </button>
-          )}
-
-          {hubTab === 'announcements' ? (
-            <div className="rounded-3xl border nx-card p-5 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Megaphone className="h-4 w-4 nx-accent-text" />
-                  <h2 className="text-sm sm:text-base font-bold">Nexus Announcements</h2>
-                </div>
-                <span className="text-[11px] nx-text-muted">{announcements.length} total</span>
-              </div>
-              {announcements.length === 0 ? (
-                <div className="py-10 text-center space-y-1.5">
-                  <Megaphone className="h-8 w-8 mx-auto nx-text-muted opacity-50" />
-                  <p className="text-xs font-medium">No announcements yet</p>
-                  <p className="text-[11px] nx-text-muted">Updates and notices from Admin will appear here for every pair account.</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {announcements.map((a) => (
-                    <article
-                      key={a.id}
-                      className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-4 space-y-2 min-w-0 overflow-hidden"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        {a.isPinned && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                            <Pin className="h-2.5 w-2.5" />
-                            PINNED
-                          </span>
-                        )}
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                            a.priority === 'urgent'
-                              ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
-                              : a.priority === 'important'
-                              ? 'bg-sky-500/15 text-sky-400 border border-sky-500/30'
-                              : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                          }`}
-                        >
-                          {a.priority || 'normal'}
-                        </span>
-                        <h3 className="text-sm font-bold break-words [overflow-wrap:anywhere]">{a.title}</h3>
-                      </div>
-                      <p className="text-xs sm:text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">{a.body}</p>
-                      <div className="text-[11px] nx-text-muted pt-1">
-                        Posted by {a.authorName || a.authorUsername || 'Admin'} ·{' '}
-                        {new Date(a.createdAt).toLocaleString([], {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit'
-                        })}
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
             </div>
-          ) : (
-            <>
+            <ChevronRight className="h-4 w-4 nx-text-muted shrink-0" />
+          </button>
+        )}
 
-          {/* Instagram-Style Circular 24-Hour Status Rings */}
-          <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-4">
+        {hubTab === 'announcements' ? (
+          <div className="rounded-3xl border nx-card p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Radio className="h-4 w-4 nx-accent-text" />
-                <h2 className="text-sm font-semibold">24-Hour Stories</h2>
-                {partnerStories.some((s) => !s.viewedByPartnerAt) && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-fuchsia-500 to-amber-500 text-white text-[10px] font-bold shadow-sm animate-pulse">
-                    NEW STORY
-                  </span>
-                )}
+                <Megaphone className="h-4 w-4 nx-accent-text" />
+                <h2 className="text-sm sm:text-base font-bold">Nexus Announcements</h2>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowStatusCreator(true)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full nx-accent-bg text-xs font-medium shadow-xs"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Story
-              </button>
+              <span className="text-[11px] nx-text-muted">{announcements.length} total</span>
             </div>
-
-            <div className="flex items-center gap-6 sm:gap-8 overflow-x-auto pb-1 px-1">
-              {/* My Story Ring */}
-              <div className="flex flex-col items-center gap-2 shrink-0">
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (myStories.length > 0) setViewerTarget('mine');
-                      else setShowStatusCreator(true);
-                    }}
-                    className={`h-20 w-20 sm:h-24 sm:w-24 rounded-full p-[3px] transition-transform hover:scale-105 active:scale-95 ${
-                      myStories.length > 0
-                        ? 'bg-gradient-to-tr from-indigo-500 via-violet-500 to-fuchsia-500 shadow-md'
-                        : 'bg-zinc-300 dark:bg-zinc-700'
-                    }`}
-                  >
-                    <div className="h-full w-full rounded-full p-[3px] nx-card flex items-center justify-center overflow-hidden">
-                      <div className="h-full w-full rounded-full nx-subtle flex items-center justify-center overflow-hidden">
-                        {currentUser.avatarUrl ? (
-                          <img src={currentUser.avatarUrl} alt="" className="h-full w-full object-cover" />
-                        ) : (
-                          <span className="text-base sm:text-lg font-bold nx-accent-text">
-                            {(currentUser.displayName || currentUser.username || '?').slice(0, 2).toUpperCase()}
+            {announcements.length === 0 ? (
+              <div className="py-10 text-center space-y-1.5">
+                <Megaphone className="h-8 w-8 mx-auto nx-text-muted opacity-50" />
+                <p className="text-xs font-medium">No announcements yet</p>
+                <p className="text-[11px] nx-text-muted">Updates and notices from Admin will appear here for every pair account.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {announcements.map((a) => (
+                  <article key={a.id} className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-4 space-y-2 min-w-0 overflow-hidden">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {a.isPinned && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                          <Pin className="h-2.5 w-2.5" />
+                          PINNED
+                        </span>
+                      )}
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        a.priority === 'urgent' ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                        : a.priority === 'important' ? 'bg-sky-500/15 text-sky-400 border border-sky-500/30'
+                        : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                      }`}>
+                        {a.priority || 'normal'}
+                      </span>
+                      <h3 className="text-sm font-bold break-words [overflow-wrap:anywhere]">{a.title}</h3>
+                    </div>
+                    <p className="text-xs sm:text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">{a.body}</p>
+                    <div className="text-[11px] nx-text-muted pt-1">
+                      Posted by {a.authorName || a.authorUsername || 'Admin'} ·{' '}
+                      {new Date(a.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* 2. Partner Spotlight & 24-Hour Stories Row */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* Partner Connect Hero */}
+              <div className="lg:col-span-7 relative overflow-hidden rounded-3xl nx-banner border p-5 sm:p-6 flex flex-col justify-between gap-5 shadow-md">
+                <div className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full bg-[var(--nx-accent)] opacity-15 blur-3xl" />
+                <div className="relative z-10 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="h-14 w-14 rounded-2xl nx-accent-bg flex items-center justify-center text-2xl shrink-0 shadow-md">
+                      {partnerStatus?.moodEmoji || '💜'}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-base sm:text-lg font-bold truncate">
+                          {partner ? partner.displayName : 'Your Private Space'}
+                        </h2>
+                        {partner?.isOnline && !partner?.presenceHidden && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-semibold">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                            Online
                           </span>
                         )}
                       </div>
+                      <p className="text-xs nx-banner-sub truncate mt-0.5">
+                        {partnerStatus?.moodLabel
+                          ? `Feeling ${partnerStatus.moodLabel}`
+                          : partner?.isOnline && !partner?.presenceHidden
+                          ? 'Active right now · Ready to connect'
+                          : 'Messages & calls sync automatically'}
+                      </p>
                     </div>
-                  </button>
+                  </div>
+                </div>
+
+                <div className="relative z-10 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowStatusCreator(true)}
-                    aria-label="Add status"
-                    className="absolute bottom-0 right-0 h-7 w-7 rounded-full nx-accent-bg border-2 border-[var(--nx-surface)] flex items-center justify-center shadow-md hover:scale-110 transition-transform"
+                    onClick={() => onNavigate('chat')}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl nx-accent-bg text-xs font-bold shadow-sm hover:opacity-95 transition-opacity"
                   >
-                    <Plus className="h-4 w-4" />
+                    <MessageSquare className="h-4 w-4" />
+                    Open Chat
                   </button>
-                </div>
-                <div className="text-center">
-                  <div className="text-xs font-semibold">Your Story</div>
-                  <div className="text-[10px] nx-text-muted">
-                    {myStories.length > 0 ? `${myStories.length} active` : 'Tap to post'}
-                  </div>
+                  {partner?.id && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => nexcallManager.startCall({ partner, callType: 'audio', conversationId: 'direct' })}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/25 text-xs font-semibold transition-colors"
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                        Voice Call
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => nexcallManager.startCall({ partner, callType: 'video', conversationId: 'direct' })}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/25 text-xs font-semibold transition-colors"
+                      >
+                        <Video className="h-3.5 w-3.5" />
+                        Video Call
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('calls')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-2xl border border-white/15 hover:bg-white/10 text-xs font-medium transition-colors"
+                  >
+                    Call Logs
+                  </button>
                 </div>
               </div>
 
-              {/* Partner Story Ring */}
-              {partner && (
-                <div className="flex flex-col items-center gap-2 shrink-0">
-                  <div className="relative">
-                    <button
-                      type="button"
-                      disabled={partnerStories.length === 0}
-                      onClick={() => setViewerTarget('partner')}
-                      className={`h-20 w-20 sm:h-24 sm:w-24 rounded-full p-[3.5px] transition-transform hover:scale-105 active:scale-95 disabled:opacity-60 ${
-                        partnerStories.some((s) => !s.viewedByPartnerAt)
-                          ? 'bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 shadow-lg shadow-rose-500/30 ring-4 ring-rose-500/20'
-                          : partnerStories.length > 0
-                          ? 'bg-zinc-400 dark:bg-zinc-600'
-                          : 'bg-zinc-300 dark:bg-zinc-700'
-                      }`}
-                    >
-                      <div className="h-full w-full rounded-full p-[3px] nx-card flex items-center justify-center overflow-hidden">
-                        <div className="h-full w-full rounded-full nx-subtle flex items-center justify-center overflow-hidden">
-                          {partner.avatarUrl ? (
-                            <img src={partner.avatarUrl} alt="" className="h-full w-full object-cover" />
-                          ) : (
-                            <span className="text-base sm:text-lg font-bold nx-accent-text">
-                              {(partner.displayName || partner.username || '?').slice(0, 2).toUpperCase()}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </button>
+              {/* 24-Hour Stories Strip */}
+              <div className="lg:col-span-5 rounded-3xl border nx-card p-5 flex flex-col justify-between gap-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Radio className="h-4 w-4 nx-accent-text" />
+                    <h2 className="text-sm font-semibold">24-Hour Stories</h2>
                     {partnerStories.some((s) => !s.viewedByPartnerAt) && (
-                      <span className="absolute -top-1 -right-1 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-bold shadow-md animate-bounce">
+                      <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold animate-pulse">
                         NEW
                       </span>
                     )}
                   </div>
-                  <div className="text-center max-w-[96px]">
-                    <div className="text-xs font-semibold truncate">{partner.displayName}</div>
-                    <div className="text-[10px] nx-text-muted">
-                      {partnerStories.some((s) => !s.viewedByPartnerAt)
-                        ? 'Unwatched!'
-                        : partnerStories.length > 0
-                        ? `${partnerStories.length} viewed`
-                        : 'No story'}
+                  <button
+                    type="button"
+                    onClick={() => setShowStatusCreator(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full nx-accent-pill text-[11px] font-semibold"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Post
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-6 overflow-x-auto pb-1">
+                  {/* My Story */}
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (myStories.length > 0) setViewerTarget('mine');
+                          else setShowStatusCreator(true);
+                        }}
+                        className={`h-16 w-16 rounded-full p-[2.5px] transition-transform hover:scale-105 ${
+                          myStories.length > 0 ? 'bg-gradient-to-tr from-indigo-500 via-violet-500 to-fuchsia-500' : 'bg-zinc-300 dark:bg-zinc-700'
+                        }`}
+                      >
+                        <div className="h-full w-full rounded-full p-[2px] nx-card flex items-center justify-center overflow-hidden">
+                          <div className="h-full w-full rounded-full nx-subtle flex items-center justify-center overflow-hidden">
+                            {currentUser.avatarUrl ? (
+                              <img src={currentUser.avatarUrl} alt="" className="h-full w-full object-cover" />
+                            ) : (
+                              <span className="text-sm font-bold nx-accent-text">
+                                {(currentUser.displayName || currentUser.username || '?').slice(0, 2).toUpperCase()}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowStatusCreator(true)}
+                        aria-label="Add status"
+                        className="absolute -bottom-0.5 -right-0.5 h-6 w-6 rounded-full nx-accent-bg border-2 border-[var(--nx-surface)] flex items-center justify-center shadow-sm"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold">Your Story</div>
+                      <div className="text-[11px] nx-text-muted">{myStories.length > 0 ? `${myStories.length} active` : 'Tap to post'}</div>
                     </div>
                   </div>
-                </div>
-              )}
-            </div>
-          </div>
 
-          {/* Explore Nexus Navigation Cards */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between px-1">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 nx-accent-text" />
-                <h2 className="text-sm sm:text-base font-semibold tracking-tight">
-                  Explore Nexus
-                </h2>
-              </div>
-              <span className="hidden sm:inline text-xs text-zinc-500 dark:text-zinc-400">
-                Your personal space, organised beautifully.
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-              {navCards.map((card) => {
-                const Icon = card.icon;
-                return (
-                  <button
-                    key={card.id}
-                    type="button"
-                    onClick={() => onNavigate(card.id)}
-                    className="group relative text-left rounded-3xl border nx-card-interactive p-4 sm:p-5 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between gap-4 min-h-[136px] sm:min-h-[152px]"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="h-12 w-12 rounded-2xl nx-accent-pill border border-[var(--nx-border)] flex items-center justify-center group-hover:scale-105 transition-transform">
-                        <Icon className="h-6 w-6" />
-                      </div>
-                      {card.badge && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-medium">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          {card.badge}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-end justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-semibold text-sm sm:text-base truncate">
-                          {card.label}
+                  {/* Partner Story */}
+                  {partner && (
+                    <div className="flex items-center gap-3 shrink-0">
+                      <button
+                        type="button"
+                        disabled={partnerStories.length === 0}
+                        onClick={() => setViewerTarget('partner')}
+                        className={`h-16 w-16 rounded-full p-[2.5px] transition-transform hover:scale-105 disabled:opacity-60 ${
+                          partnerStories.some((s) => !s.viewedByPartnerAt)
+                            ? 'bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 ring-2 ring-rose-500/25'
+                            : partnerStories.length > 0 ? 'bg-zinc-400 dark:bg-zinc-600' : 'bg-zinc-300 dark:bg-zinc-700'
+                        }`}
+                      >
+                        <div className="h-full w-full rounded-full p-[2px] nx-card flex items-center justify-center overflow-hidden">
+                          <div className="h-full w-full rounded-full nx-subtle flex items-center justify-center overflow-hidden">
+                            {partner.avatarUrl ? (
+                              <img src={partner.avatarUrl} alt="" className="h-full w-full object-cover" />
+                            ) : (
+                              <span className="text-sm font-bold nx-accent-text">
+                                {(partner.displayName || partner.username || '?').slice(0, 2).toUpperCase()}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
-                          {card.desc}
+                      </button>
+                      <div className="min-w-0 max-w-[110px]">
+                        <div className="text-xs font-semibold truncate">{partner.displayName}</div>
+                        <div className="text-[11px] nx-text-muted">
+                          {partnerStories.some((s) => !s.viewedByPartnerAt)
+                            ? 'Unwatched!'
+                            : partnerStories.length > 0 ? `${partnerStories.length} viewed` : 'No story'}
                         </div>
                       </div>
-                      <span className="h-7 w-7 rounded-full nx-accent-pill flex items-center justify-center shrink-0 transition-colors">
-                        <ChevronRight className="h-4 w-4" />
-                      </span>
                     </div>
-                  </button>
-                );
-              })}
-
-              {/* Floating Notes Preview Card */}
-              <div className="rounded-3xl border nx-card p-4 sm:p-5 flex flex-col justify-between gap-3 min-h-[136px] sm:min-h-[152px]">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-600 dark:nx-accent-text">
-                    <StickyNote className="h-4 w-4" />
-                    Floating Note
-                  </span>
-                </div>
-                <div className="rounded-2xl bg-gradient-to-br from-violet-500/15 to-indigo-500/15 border border-violet-500/20 px-3 py-2.5 text-xs text-zinc-700 dark:text-violet-100 italic line-clamp-2">
-                  {notePreview || 'Tap to leave a quick sticky note... ♡'}
-                </div>
-                <button
-                  type="button"
-                  onClick={openFloatingNotes}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full nx-accent-pill hover:opacity-90 text-xs font-medium transition-colors"
-                >
-                  View All Notes
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-            </>
-          )}
-        </div>
-
-        {/* Right / Secondary Widgets Column */}
-        <div className={`${
-          layout === 'minimal' || layout === 'pocket'
-            ? 'col-span-1'
-            : layout === 'split'
-              ? 'lg:col-span-5 order-1'
-              : layout === 'righthand'
-                ? 'lg:col-span-4 order-1'
-                : layout === 'bento'
-                  ? 'lg:col-span-5'
-                  : 'lg:col-span-4'
-        } space-y-4`}>
-          {/* Compact Shared Status & Mood Card */}
-          <div className="rounded-3xl border border-fuchsia-500/25 bg-gradient-to-br from-fuchsia-500/10 via-[var(--nx-surface)] to-indigo-500/10 p-5 space-y-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="h-7 w-7 rounded-xl bg-gradient-to-tr from-fuchsia-500 to-indigo-500 text-white flex items-center justify-center shadow-xs">
-                  <Sparkles className="h-3.5 w-3.5" />
-                </span>
-                <h3 className="text-sm font-bold tracking-tight">Live Mood &amp; Vibe</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('together')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full nx-accent-pill text-[11px] font-semibold"
-              >
-                Together
-                <ArrowRight className="h-3 w-3" />
-              </button>
-            </div>
-
-            <div className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-gradient-to-r from-violet-500/15 via-fuchsia-500/10 to-rose-500/15 border border-fuchsia-500/25 shadow-inner">
-              <div className="h-14 w-14 rounded-2xl bg-gradient-to-tr from-fuchsia-500 to-violet-600 text-white flex items-center justify-center text-2xl shrink-0 shadow-md animate-pulse">
-                {partnerStatus?.moodEmoji || '💜'}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <p className="text-xs font-bold truncate">
-                    {partner ? partner.displayName : 'Together, always ♡'}
-                  </p>
-                  {partner?.isOnline && !partner?.presenceHidden && (
-                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
                   )}
                 </div>
-                <p className="text-xs font-medium nx-accent-text truncate mt-0.5">
-                  {partnerStatus?.moodLabel
-                    ? `Feeling ${partnerStatus.moodLabel}`
-                    : partner?.isOnline && !partner?.presenceHidden
-                    ? 'Online right now'
-                    : 'Connected in your private space'}
-                </p>
               </div>
             </div>
 
+            {/* 3. Media, AI & Play Horizontal Shelf */}
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
-                  <Smile className="h-3.5 w-3.5 text-fuchsia-500" />
-                  Set Your Mood
-                </span>
-                {myStatus?.moodEmoji && (
-                  <span className="px-2.5 py-0.5 rounded-full nx-accent-bg text-[11px] font-semibold shadow-xs">
-                    {myStatus.moodEmoji} {myStatus.moodLabel}
-                  </span>
-                )}
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-xs font-semibold uppercase tracking-wider nx-text-muted">
+                  Media, AI &amp; Play
+                </h2>
               </div>
-              <div className="grid grid-cols-6 gap-2">
-                {QUICK_MOODS.map((m) => {
-                  const selected = myStatus?.moodEmoji === m.emoji;
+              <div className="flex sm:grid sm:grid-cols-5 gap-3 overflow-x-auto pb-1">
+                {mediaShelf.map((item) => {
+                  const Icon = item.icon;
                   return (
                     <button
-                      key={m.label}
+                      key={item.id}
                       type="button"
-                      disabled={savingMood}
-                      onClick={() => handleQuickMood(m.emoji, m.label)}
-                      title={m.label}
-                      className={`py-2 rounded-2xl text-xl transition-all ${
-                        selected
-                          ? 'nx-accent-bg ring-2 ring-fuchsia-400 scale-110 shadow-md'
-                          : 'nx-subtle border border-[var(--nx-border)] hover:scale-105 hover:border-fuchsia-400/50'
-                      }`}
+                      onClick={() => onNavigate(item.id)}
+                      className="group shrink-0 w-36 sm:w-auto text-left rounded-2xl border nx-card-interactive p-3.5 flex items-center gap-3 hover:shadow-md transition-all"
                     >
-                      {m.emoji}
+                      <div className={`h-10 w-10 rounded-xl bg-gradient-to-tr ${item.grad} text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform`}>
+                        <Icon className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold truncate">{item.label}</span>
+                          {item.badge && (
+                            <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/15 text-emerald-500 text-[9px] font-bold">
+                              {item.badge}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] nx-text-muted truncate">{item.desc}</div>
+                      </div>
                     </button>
                   );
                 })}
               </div>
-              <form onSubmit={handleCustomStatusSubmit} className="flex gap-2 pt-1">
-                <input
-                  type="text"
-                  maxLength={40}
-                  value={customMoodText}
-                  onChange={(e) => setCustomMoodText(e.target.value)}
-                  placeholder="Share a custom vibe or thought..."
-                  className="flex-1 rounded-xl border border-[var(--nx-border)] nx-subtle px-3 py-2 text-xs outline-none focus:border-fuchsia-400"
-                />
-                <button
-                  type="submit"
-                  disabled={!customMoodText.trim() || savingMood}
-                  className="px-4 py-2 rounded-xl nx-accent-bg text-xs font-semibold disabled:opacity-50 shadow-xs"
-                >
-                  Set
-                </button>
-              </form>
-            </div>
-          </div>
-
-          {/* Upcoming Important Dates */}
-          <div className="rounded-3xl border nx-card p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-pink-500" />
-                <h3 className="text-sm font-semibold">Upcoming</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('together')}
-                className="inline-flex items-center gap-1 text-xs font-medium nx-accent-text hover:nx-accent-text"
-              >
-                See all
-                <ArrowRight className="h-3 w-3" />
-              </button>
             </div>
 
-            {upcomingDate ? (
-              <div className="rounded-2xl bg-gradient-to-r from-violet-600/20 to-pink-600/15 border border-violet-500/25 p-3.5 flex items-center gap-3">
-                <Heart className="h-6 w-6 text-pink-500 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold truncate">{upcomingDate.title}</p>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-300">
-                    {upcomingDate.daysLeft === 0
-                      ? 'Today!'
-                      : `in ${upcomingDate.daysLeft} day${upcomingDate.daysLeft === 1 ? '' : 's'}`}
-                  </p>
+            {/* 4. Two-Column Editorial Workspace: Grouped Space List + Live Vibe & Milestones */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left: Clean Grouped Directory (Replaces Tile Grid) */}
+              <div className={`${layout === 'split' ? 'lg:col-span-7 lg:order-2' : 'lg:col-span-7'} space-y-2.5`}>
+                <h2 className="px-1 text-xs font-semibold uppercase tracking-wider nx-text-muted">
+                  Your Space &amp; Tools
+                </h2>
+                <div className="rounded-3xl border nx-card divide-y divide-[var(--nx-border)] overflow-hidden shadow-xs">
+                  {spaceRows.map((row) => {
+                    const Icon = row.icon;
+                    return (
+                      <button
+                        key={row.id}
+                        type="button"
+                        onClick={() => onNavigate(row.id)}
+                        className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-black/[0.025] dark:hover:bg-white/[0.03] transition-colors group"
+                      >
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <span className={`h-10 w-10 rounded-2xl flex items-center justify-center shrink-0 ${row.color}`}>
+                            <Icon className="h-5 w-5" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold truncate">{row.label}</div>
+                            <div className="text-xs nx-text-muted truncate">{row.desc}</div>
+                          </div>
+                        </div>
+                        <ChevronRight className="h-4 w-4 nx-text-muted group-hover:translate-x-0.5 transition-transform shrink-0" />
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onNavigate('together')}
-                className="w-full text-left rounded-2xl nx-subtle border border-dashed border-zinc-300 dark:border-violet-800/60 p-3.5 hover:border-violet-500 transition-colors"
-              >
-                <p className="text-xs font-medium text-zinc-700 dark:text-zinc-200">
-                  Add an anniversary or special date ♡
-                </p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Keep track of important milestones together
-                </p>
-              </button>
-            )}
-          </div>
 
-          {/* Quick Actions */}
-          <div className="rounded-3xl border nx-card p-5 space-y-2.5">
-            <div className="flex items-center gap-2 mb-1">
-              <Zap className="h-4 w-4 nx-accent-text" />
-              <h3 className="text-sm font-semibold">Quick Actions</h3>
+              {/* Right: Mood Setter + Unified Milestones & Notes */}
+              <div className={`${layout === 'split' ? 'lg:col-span-5 lg:order-1' : 'lg:col-span-5'} space-y-5`}>
+                {/* Mood & Vibe */}
+                <div className="rounded-3xl border nx-card p-5 space-y-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-2 text-sm font-bold">
+                      <Smile className="h-4 w-4 text-fuchsia-500" />
+                      Your Live Mood
+                    </span>
+                    {myStatus?.moodEmoji && (
+                      <span className="px-2.5 py-0.5 rounded-full nx-accent-bg text-[11px] font-semibold">
+                        {myStatus.moodEmoji} {myStatus.moodLabel}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-5 gap-2">
+                    {QUICK_MOODS.map((m) => {
+                      const selected = myStatus?.moodEmoji === m.emoji;
+                      return (
+                        <button
+                          key={m.label}
+                          type="button"
+                          disabled={savingMood}
+                          onClick={() => handleQuickMood(m.emoji, m.label)}
+                          title={m.label}
+                          className={`py-2 rounded-2xl text-xl transition-all ${
+                            selected
+                              ? 'nx-accent-bg ring-2 ring-fuchsia-400 scale-105 shadow-sm'
+                              : 'nx-subtle border border-[var(--nx-border)] hover:scale-105'
+                          }`}
+                        >
+                          {m.emoji}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <form onSubmit={handleCustomStatusSubmit} className="flex gap-2">
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={customMoodText}
+                      onChange={(e) => setCustomMoodText(e.target.value)}
+                      placeholder="Set a custom vibe..."
+                      className="flex-1 rounded-xl border border-[var(--nx-border)] nx-subtle px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!customMoodText.trim() || savingMood}
+                      className="px-4 py-2 rounded-xl nx-accent-bg text-xs font-semibold disabled:opacity-50"
+                    >
+                      Set
+                    </button>
+                  </form>
+                </div>
+
+                {/* Unified Upcoming Milestone & Floating Note Panel */}
+                <div className="rounded-3xl border nx-card divide-y divide-[var(--nx-border)] overflow-hidden">
+                  <div className="p-4 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                        <Calendar className="h-3.5 w-3.5 text-pink-500" />
+                        Upcoming Milestone
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('together')}
+                        className="text-[11px] font-semibold nx-accent-text hover:underline"
+                      >
+                        Manage
+                      </button>
+                    </div>
+                    {upcomingDate ? (
+                      <div className="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-violet-600/15 to-pink-600/15 border border-pink-500/20 px-3.5 py-2.5">
+                        <Heart className="h-5 w-5 text-pink-500 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold truncate">{upcomingDate.title}</div>
+                          <div className="text-[11px] nx-text-muted">
+                            {upcomingDate.daysLeft === 0 ? 'Today!' : `in ${upcomingDate.daysLeft} day${upcomingDate.daysLeft === 1 ? '' : 's'}`}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('together')}
+                        className="w-full text-left rounded-2xl nx-subtle border border-dashed border-[var(--nx-border)] px-3.5 py-2.5 text-xs nx-text-muted hover:border-[var(--nx-accent)] transition-colors"
+                      >
+                        Add an anniversary or countdown date ♡
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="p-4 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                        <StickyNote className="h-3.5 w-3.5 text-violet-500" />
+                        Floating Note
+                      </span>
+                      <button
+                        type="button"
+                        onClick={openFloatingNotes}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold nx-accent-text hover:underline"
+                      >
+                        Open Hub
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openFloatingNotes}
+                      className="w-full text-left rounded-2xl bg-gradient-to-br from-violet-500/10 to-indigo-500/10 border border-violet-500/20 px-3.5 py-2.5 text-xs italic line-clamp-2 hover:border-violet-500/40 transition-colors"
+                    >
+                      {notePreview || 'Tap to leave a quick sticky note... ♡'}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
-
-            {[
-              { label: 'Write a Note', action: openFloatingNotes },
-              { label: 'Open Chat', action: () => onNavigate('chat') },
-              { label: 'Add to Bucket List', action: () => onNavigate('plans') },
-              { label: 'Browse Shared Media', action: () => onNavigate('collections') }
-            ].map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={item.action}
-                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl nx-subtle hover:bg-violet-500/15 text-xs font-medium transition-colors"
-              >
-                <span>{item.label}</span>
-                <ChevronRight className="h-4 w-4 text-zinc-400" />
-              </button>
-            ))}
-          </div>
-        </div>
+          </>
+        )}
       </div>
 
       {showStatusCreator && (

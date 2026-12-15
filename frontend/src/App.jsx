@@ -1590,20 +1590,35 @@ export default function App() {
             {desktopNav.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
+              const groupLabel = !isRailLayout && user.role === 'user'
+                ? item.id === 'home'
+                  ? 'Connect'
+                  : item.id === 'music'
+                    ? 'Media & Play'
+                    : item.id === 'together'
+                      ? 'Space & System'
+                      : null
+                : null;
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-all ${
-                    active
-                      ? 'nx-accent-bg shadow-sm'
-                      : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
-                  }`}
-                >
-                  <Icon className="h-5 w-5 shrink-0" />
-                  {!isRailLayout && <span>{item.label}</span>}
-                </button>
+                <div key={item.id}>
+                  {groupLabel && (
+                    <div className="px-3 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider nx-text-muted opacity-65">
+                      {groupLabel}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-all ${
+                      active
+                        ? 'nx-accent-bg shadow-sm'
+                        : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
+                    }`}
+                  >
+                    <Icon className="h-4.5 w-4.5 shrink-0" />
+                    {!isRailLayout && <span>{item.label}</span>}
+                  </button>
+                </div>
               );
             })}
           </nav>
