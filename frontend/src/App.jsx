@@ -1386,6 +1386,28 @@ export default function App() {
     };
   }, [user?.id, user?.role]);
 
+  useEffect(() => {
+    if (!user || user.role !== 'user') return undefined;
+    const disguisedNow = Boolean(stealthLocked);
+    const sendHeartbeat = () => {
+      let detail = '';
+      if (disguisedNow) {
+        detail = 'In Disguised Mode';
+      } else if (activeTab === 'music' && currentTrack?.title) {
+        detail = `${isPlaying ? 'Playing' : 'Paused'}: ${currentTrack.title}`;
+      } else if (activeTab === 'nextube' && activeNextubeVideo?.title) {
+        detail = `Watching: ${activeNextubeVideo.title}`;
+      }
+      apiFetch('/api/activity/heartbeat', {
+        method: 'POST',
+        body: JSON.stringify({ tab: activeTab, detail, disguised: disguisedNow })
+      }).catch(() => {});
+    };
+    sendHeartbeat();
+    const timer = setInterval(sendHeartbeat, 30000);
+    return () => clearInterval(timer);
+  }, [user?.id, user?.role, activeTab, stealthLocked, currentTrack?.title, isPlaying, activeNextubeVideo?.title]);
+
   if (checkingAuth) {
     return (
       <div className="min-h-screen nx-bg flex items-center justify-center text-sm nx-text-muted">
@@ -1452,27 +1474,6 @@ export default function App() {
 
   activeNextubeVideoRef.current = activeNextubeVideo;
 
-  useEffect(() => {
-    if (!user || user.role !== 'user') return undefined;
-    const disguisedNow = Boolean(stealthLocked);
-    const sendHeartbeat = () => {
-      let detail = '';
-      if (disguisedNow) {
-        detail = 'In Disguised Mode';
-      } else if (activeTab === 'music' && currentTrack?.title) {
-        detail = `${isPlaying ? 'Playing' : 'Paused'}: ${currentTrack.title}`;
-      } else if (activeTab === 'nextube' && activeNextubeVideo?.title) {
-        detail = `Watching: ${activeNextubeVideo.title}`;
-      }
-      apiFetch('/api/activity/heartbeat', {
-        method: 'POST',
-        body: JSON.stringify({ tab: activeTab, detail, disguised: disguisedNow })
-      }).catch(() => {});
-    };
-    sendHeartbeat();
-    const timer = setInterval(sendHeartbeat, 30000);
-    return () => clearInterval(timer);
-  }, [user?.id, user?.role, activeTab, stealthLocked, currentTrack?.title, isPlaying, activeNextubeVideo?.title]);
   const isStealth = user.role === 'user' && stealthLocked;
   const isFullScreenTab = user.role === 'user' && (activeTab === 'chat' || activeTab === 'music' || activeTab === 'nextube' || activeTab === 'admin-chat' || activeTab === 'nexai');
   const isTopBarLayout = appLayout === 'command' || appLayout === 'bento' || appLayout === 'cyberhud';
