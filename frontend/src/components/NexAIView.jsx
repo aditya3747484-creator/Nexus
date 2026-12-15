@@ -40,7 +40,7 @@ const TEXT_EXTENSIONS = new Set([
 const DEFAULT_PROVIDERS = [
   { id: 'gemini', name: 'Google Gemini', configured: true, models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-pro', 'gemini-2.5-flash-lite'] },
   { id: 'groq', name: 'Groq', configured: false, models: ['groq:llama-3.3-70b-versatile', 'groq:llama-3.1-8b-instant', 'groq:mixtral-8x7b-32768', 'groq:qwen/qwen3-32b'] },
-  { id: 'openrouter', name: 'OpenRouter', configured: false, models: ['openrouter:google/gemini-3.5-flash-lite', 'openrouter:meta-llama/llama-3.3-70b-instruct:free', 'openrouter:deepseek/deepseek-chat-v3-0324:free', 'openrouter:anthropic/claude-3.5-sonnet', 'openrouter:openai/gpt-4o-mini'] },
+  { id: 'openrouter', name: 'OpenRouter', configured: false, models: ['openrouter:openrouter/free', 'openrouter:google/gemini-2.5-flash', 'openrouter:meta-llama/llama-3.3-70b-instruct', 'openrouter:deepseek/deepseek-chat-v3-0324', 'openrouter:openai/gpt-4o-mini', 'openrouter:anthropic/claude-3.5-sonnet'] },
   { id: 'openai', name: 'OpenAI', configured: false, models: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'o4-mini'] }
 ];
 
@@ -416,6 +416,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
   const [workerUrlInput, setWorkerUrlInput] = useState(() => getNexaiBaseUrl());
 
   const bottomRef = useRef(null);
+  const messagesContainerRef = useRef(null);
   const textareaRef = useRef(null);
   const abortRef = useRef(null);
   const skipConvFetchRef = useRef(false);
@@ -478,7 +479,10 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
   }, [activeConvId]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = messagesContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [messages.length, streaming]);
 
   useEffect(() => {
@@ -1143,7 +1147,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
         ) : (
           /* MAIN CHAT AREA */
           <>
-            <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-5">
+            <div ref={messagesContainerRef} className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-5">
               <div className="max-w-3xl mx-auto space-y-5">
                 {messages.length === 0 ? (
                   <div className="py-10 sm:py-16 text-center space-y-6">

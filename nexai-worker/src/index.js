@@ -779,7 +779,7 @@ async function callOpenAICompatStream({ endpoint, apiKey, model, messages, maxOu
       }))
     : null;
 
-  const makeReq = async (useTools) => fetch(endpoint, {
+  const makeReq = async (targetModel, useTools) => fetch(endpoint, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -787,7 +787,7 @@ async function callOpenAICompatStream({ endpoint, apiKey, model, messages, maxOu
       ...extraHeaders
     },
     body: JSON.stringify({
-      model,
+      model: targetModel,
       messages,
       max_tokens: Number(maxOutputTokens) || 1800,
       stream: true,
@@ -795,11 +795,21 @@ async function callOpenAICompatStream({ endpoint, apiKey, model, messages, maxOu
     })
   });
 
-  let resp = await makeReq(true);
+  let activeTryModel = model;
+  let resp = await makeReq(activeTryModel, true);
+  if (!resp.ok && resp.status === 404 && endpoint.includes('openrouter.ai') && activeTryModel !== 'openrouter/free') {
+    const err404 = await resp.text().catch(() => '');
+    if (activeTryModel.endsWith(':free') || /unavailable for free/i.test(err404)) {
+      activeTryModel = 'openrouter/free';
+      resp = await makeReq(activeTryModel, true);
+    } else {
+      throw new Error(`Provider error (404): ${err404.slice(0, 260)}`);
+    }
+  }
   if (!resp.ok && openAiTools && (resp.status === 400 || resp.status === 404 || resp.status === 422)) {
     const errPreview = await resp.text().catch(() => '');
     if (/tool|function/i.test(errPreview)) {
-      resp = await makeReq(false);
+      resp = await makeReq(activeTryModel, false);
     } else {
       throw new Error(`Provider error (${resp.status}): ${errPreview.slice(0, 260)}`);
     }
