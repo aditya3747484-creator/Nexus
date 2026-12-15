@@ -21,7 +21,9 @@ import {
   MessageSquare,
   Volume2,
   VolumeX,
-  Upload
+  Upload,
+  Eye,
+  RefreshCw
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { resolveApiUrl } from '../utils/serverConfig.js';
@@ -139,6 +141,25 @@ export default function FloatingNotesWidget({
     }
   });
   const soundAudioRef = useRef(null);
+  const [activityPartner, setActivityPartner] = useState(null);
+  const [activityLive, setActivityLive] = useState(null);
+  const [activityHistory, setActivityHistory] = useState([]);
+  const [activityLoading, setActivityLoading] = useState(false);
+
+  const loadHubActivity = useCallback(async ({ silent = false } = {}) => {
+    if (!currentUser?.activityAllowed) return;
+    if (!silent) setActivityLoading(true);
+    try {
+      const res = await apiFetch('/api/activity/partner');
+      setActivityPartner(res.partner || null);
+      setActivityLive(res.live || null);
+      setActivityHistory(res.history || []);
+    } catch {
+      // Ignore transient errors
+    } finally {
+      if (!silent) setActivityLoading(false);
+    }
+  }, [currentUser?.activityAllowed]);
 
   useEffect(() => {
     Promise.all([
@@ -303,6 +324,37 @@ export default function FloatingNotesWidget({
     if (!open || hubTab !== 'sounds') return;
     loadSoundClips();
   }, [open, hubTab, loadSoundClips]);
+
+  useEffect(() => {
+    if (!open || hubTab !== 'activity' || !currentUser?.activityAllowed) return undefined;
+    loadHubActivity({ silent: false });
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadHubActivity({ silent: true });
+    }, 4000);
+    const sock = getSocket();
+    const onAct = (entry) => {
+      if (!entry) return;
+      setActivityLive(entry);
+      setActivityPartner((prev) => (prev && prev.id === entry.userId ? { ...prev, isOnline: true } : prev));
+      setActivityHistory((prev) => {
+        const top = prev[0];
+        if (top && top.tab === entry.tab && (top.detail || '') === (entry.detail || '') && Boolean(top.disguised) === Boolean(entry.disguised)) {
+          return prev;
+        }
+        return [{ id: `live-${Date.now()}`, tab: entry.tab, detail: entry.detail, disguised: entry.disguised, created_at: entry.updatedAt || new Date().toISOString() }, ...prev].slice(0, 20);
+      });
+    };
+    const onPres = ({ userId, isOnline }) => {
+      setActivityPartner((prev) => (prev && prev.id === userId ? { ...prev, isOnline } : prev));
+    };
+    sock.on('activity:update', onAct);
+    sock.on('presence:update', onPres);
+    return () => {
+      clearInterval(timer);
+      sock.off('activity:update', onAct);
+      sock.off('presence:update', onPres);
+    };
+  }, [open, hubTab, currentUser?.activityAllowed, loadHubActivity]);
 
   const handlePlaySoundPad = async (clip) => {
     if (!clip?.id) return;
@@ -661,7 +713,7 @@ export default function FloatingNotesWidget({
           >
             {/* Header + Tabs */}
             <div className="px-4 py-3 border-b border-[var(--nx-border)] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+              <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar">
                 <button
                   type="button"
                   onClick={() => setHubTab('notes')}
@@ -717,6 +769,20 @@ export default function FloatingNotesWidget({
                     </span>
                   )}
                 </button>
+                {currentUser?.activityAllowed && (
+                  <button
+                    type="button"
+                    onClick={() => setHubTab('activity')}
+                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 transition-colors ${
+                      hubTab === 'activity'
+                        ? 'nx-accent-bg'
+                        : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
+                    }`}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>Live</span>
+                  </button>
+                )}
               </div>
 
               <button
@@ -1076,6 +1142,79 @@ export default function FloatingNotesWidget({
                           </div>
                         );
                       })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {hubTab === 'activity' && currentUser?.activityAllowed && (
+              <div className="p-4 space-y-3 overflow-y-auto max-h-[60vh]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold flex items-center gap-1.5">
+                      <Eye className="h-3.5 w-3.5 text-cyan-400" />
+                      <span>{activityPartner?.displayName || activityPartner?.username || 'Partner'} Live Monitor</span>
+                    </div>
+                    <div className="text-[11px] nx-text-muted">
+                      {activityPartner?.isOnline ? 'Online · auto-checking every 4s' : 'Offline · auto-checking every 4s'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={activityLoading}
+                    onClick={() => loadHubActivity({ silent: false })}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--nx-border)] nx-subtle text-[11px] font-semibold hover:border-[var(--nx-accent)] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${activityLoading ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+
+                <div className={`rounded-2xl border p-3.5 space-y-1 ${
+                  activityLive?.disguised
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                    : 'border-[var(--nx-border)] nx-subtle'
+                }`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] uppercase tracking-wider font-semibold opacity-75">
+                      {activityLive?.disguised ? 'Stealth Status' : 'Currently In'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      activityPartner?.isOnline ? 'bg-emerald-500/20 text-emerald-400' : 'bg-zinc-500/20 text-zinc-400'
+                    }`}>
+                      {activityPartner?.isOnline ? 'Online' : 'Offline'}
+                    </span>
+                  </div>
+                  <div className="text-sm font-bold">
+                    {activityLive?.disguised ? 'In Disguised Mode' : (activityLive?.tab ? `In ${activityLive.tab}` : 'No live session yet')}
+                  </div>
+                  {activityLive?.detail && !activityLive?.disguised && (
+                    <div className="text-xs nx-text-muted truncate">{activityLive.detail}</div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider nx-text-muted">Recent Activity</div>
+                  {activityHistory.length === 0 ? (
+                    <p className="text-xs nx-text-muted py-3 text-center">No recent activity recorded yet.</p>
+                  ) : (
+                    <div className="divide-y divide-[var(--nx-border)] max-h-44 overflow-y-auto text-xs">
+                      {activityHistory.map((item) => (
+                        <div key={item.id} className="py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className={`font-semibold truncate ${item.disguised ? 'text-amber-300' : ''}`}>
+                              {item.disguised ? 'In Disguised Mode' : item.tab}
+                            </div>
+                            {item.detail && !item.disguised && (
+                              <div className="text-[11px] nx-text-muted truncate">{item.detail}</div>
+                            )}
+                          </div>
+                          <span className="text-[10px] nx-text-muted shrink-0">
+                            {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
