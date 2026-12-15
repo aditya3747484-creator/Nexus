@@ -31,6 +31,61 @@ function corsHeaders(request, env) {
   };
 }
 
+
+async function signLivekitToken(apiKey, apiSecret, { identity, name, roomName, ttlSeconds = 7200 }) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const claims = {
+    iss: apiKey,
+    sub: String(identity),
+    name: String(name || identity),
+    nbf: nowSec - 10,
+    exp: nowSec + ttlSeconds,
+    jti: crypto.randomUUID(),
+    video: {
+      roomJoin: true,
+      room: String(roomName),
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true
+    }
+  };
+  const enc = new TextEncoder();
+  const headerPart = uint8ArrayToBase64Url(enc.encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
+  const payloadPart = uint8ArrayToBase64Url(enc.encode(JSON.stringify(claims)));
+  const signingInput = `${headerPart}.${payloadPart}`;
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(apiSecret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(signingInput));
+  return `${signingInput}.${uint8ArrayToBase64Url(new Uint8Array(sig))}`;
+}
+
+async function ensureCallLogsTable(env) {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS call_logs (
+      call_id TEXT PRIMARY KEY,
+      conversation_id TEXT NOT NULL,
+      caller_id TEXT NOT NULL,
+      callee_id TEXT NOT NULL,
+      call_type TEXT NOT NULL CHECK (call_type IN ('audio', 'video')),
+      room_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'ringing' CHECK (status IN ('ringing', 'active', 'completed', 'declined', 'missed', 'failed')),
+      end_reason TEXT,
+      started_at TEXT NOT NULL,
+      answered_at TEXT,
+      ended_at TEXT,
+      duration_sec INTEGER NOT NULL DEFAULT 0,
+      sync_status TEXT NOT NULL DEFAULT 'pending' CHECK (sync_status IN ('pending', 'synchronised')),
+      fedora_synced_at TEXT,
+      created_at TEXT NOT NULL
+    )`
+  ).run();
+}
+
 function jsonResponse(data, status, request, env) {
   return new Response(JSON.stringify(data), {
     status,
@@ -871,6 +926,222 @@ export default {
         if (!q) return jsonResponse({ items: [], artists: [], albums: [] }, 200, request, env);
         const items = await fetchEdgeYouTubeSearch(q, { isMusic: true });
         return jsonResponse({ items, artists: [], albums: [] }, 200, request, env);
+      }
+
+
+      // 12. NexConnect / NexCall: Cloud-first E2EE LiveKit signaling & call history (independent of Fedora)
+      if (path === '/relay/calls/initiate' && request.method === 'POST') {
+        const auth = await authenticateUser(request, env);
+        if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
+        if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
+          return jsonResponse({ error: 'LiveKit Cloud secrets (LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) are not configured on relay-worker yet.' }, 503, request, env);
+        }
+        await ensureCallLogsTable(env);
+        const body = await request.json().catch(() => ({}));
+        const calleeId = String(body.calleeId || '').trim();
+        const callType = body.callType === 'video' ? 'video' : 'audio';
+        const conversationId = String(body.conversationId || 'direct').trim();
+        if (!calleeId || calleeId === String(auth.userId)) {
+          return jsonResponse({ error: 'Valid calleeId is required' }, 400, request, env);
+        }
+
+        const callId = crypto.randomUUID();
+        const roomName = `nxcall-${callId}`;
+        const nowIso = new Date().toISOString();
+
+        const callerRow = await env.DB.prepare(
+          'SELECT display_name, username, avatar_url FROM relay_users WHERE id = ? LIMIT 1'
+        ).bind(String(auth.userId)).first();
+        const callerName = callerRow?.display_name || callerRow?.username || `User ${auth.userId}`;
+
+        await env.DB.prepare(
+          `INSERT INTO call_logs (
+            call_id, conversation_id, caller_id, callee_id, call_type, room_name,
+            status, started_at, sync_status, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 'ringing', ?, 'pending', ?)`
+        ).bind(
+          callId,
+          conversationId,
+          String(auth.userId),
+          calleeId,
+          callType,
+          roomName,
+          nowIso,
+          nowIso
+        ).run();
+
+        const token = await signLivekitToken(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET, {
+          identity: String(auth.userId),
+          name: callerName,
+          roomName
+        });
+
+        await broadcastToPairRoom(env, {
+          type: 'call:incoming',
+          callId,
+          conversationId,
+          callerId: String(auth.userId),
+          callerName,
+          callerAvatarUrl: callerRow?.avatar_url || null,
+          calleeId,
+          callType,
+          roomName,
+          startedAt: nowIso
+        });
+
+        await notifyPartnerViaNtfy(env, {
+          recipientId: calleeId,
+          senderName: callerName,
+          previewText: callType === 'video' ? 'Incoming NexCall video call...' : 'Incoming NexCall audio call...'
+        });
+
+        return jsonResponse({
+          callId,
+          conversationId,
+          roomName,
+          callType,
+          livekitUrl: env.LIVEKIT_URL,
+          token,
+          startedAt: nowIso
+        }, 200, request, env);
+      }
+
+      if (path === '/relay/calls/accept' && request.method === 'POST') {
+        const auth = await authenticateUser(request, env);
+        if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
+        if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
+          return jsonResponse({ error: 'LiveKit Cloud secrets not configured' }, 503, request, env);
+        }
+        await ensureCallLogsTable(env);
+        const body = await request.json().catch(() => ({}));
+        const callId = String(body.callId || '').trim();
+        if (!callId) return jsonResponse({ error: 'callId is required' }, 400, request, env);
+
+        const row = await env.DB.prepare('SELECT * FROM call_logs WHERE call_id = ? LIMIT 1').bind(callId).first();
+        if (!row) return jsonResponse({ error: 'Call not found' }, 404, request, env);
+        if (String(row.callee_id) !== String(auth.userId) && String(row.caller_id) !== String(auth.userId)) {
+          return jsonResponse({ error: 'Forbidden for this call' }, 403, request, env);
+        }
+        if (['completed', 'declined', 'missed', 'failed'].includes(row.status)) {
+          return jsonResponse({ error: 'Call already ended' }, 409, request, env);
+        }
+
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare(
+          `UPDATE call_logs SET status = 'active', answered_at = COALESCE(answered_at, ?), sync_status = 'pending' WHERE call_id = ?`
+        ).bind(nowIso, callId).run();
+
+        const userRow = await env.DB.prepare(
+          'SELECT display_name, username FROM relay_users WHERE id = ? LIMIT 1'
+        ).bind(String(auth.userId)).first();
+        const myName = userRow?.display_name || userRow?.username || `User ${auth.userId}`;
+
+        const token = await signLivekitToken(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET, {
+          identity: String(auth.userId),
+          name: myName,
+          roomName: row.room_name
+        });
+
+        await broadcastToPairRoom(env, {
+          type: 'call:accepted',
+          callId,
+          acceptedBy: String(auth.userId),
+          answeredAt: nowIso
+        });
+
+        return jsonResponse({
+          callId,
+          roomName: row.room_name,
+          callType: row.call_type,
+          livekitUrl: env.LIVEKIT_URL,
+          token,
+          answeredAt: nowIso
+        }, 200, request, env);
+      }
+
+      if ((path === '/relay/calls/decline' || path === '/relay/calls/end') && request.method === 'POST') {
+        const auth = await authenticateUser(request, env);
+        if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
+        await ensureCallLogsTable(env);
+        const body = await request.json().catch(() => ({}));
+        const callId = String(body.callId || '').trim();
+        const reason = String(body.reason || (path.endsWith('/decline') ? 'declined' : 'hangup')).slice(0, 64);
+        if (!callId) return jsonResponse({ error: 'callId is required' }, 400, request, env);
+
+        const row = await env.DB.prepare('SELECT * FROM call_logs WHERE call_id = ? LIMIT 1').bind(callId).first();
+        if (!row) return jsonResponse({ error: 'Call not found' }, 404, request, env);
+        if (String(row.callee_id) !== String(auth.userId) && String(row.caller_id) !== String(auth.userId)) {
+          return jsonResponse({ error: 'Forbidden' }, 403, request, env);
+        }
+
+        const nowIso = new Date().toISOString();
+        const startMs = Date.parse(row.answered_at || row.started_at) || Date.now();
+        const durationSec = row.answered_at ? Math.max(0, Math.round((Date.now() - startMs) / 1000)) : 0;
+        const nextStatus = path.endsWith('/decline')
+          ? 'declined'
+          : row.answered_at
+            ? 'completed'
+            : (reason === 'missed' ? 'missed' : 'completed');
+
+        await env.DB.prepare(
+          `UPDATE call_logs
+           SET status = ?, end_reason = ?, ended_at = COALESCE(ended_at, ?),
+               duration_sec = CASE WHEN duration_sec > 0 THEN duration_sec ELSE ? END,
+               sync_status = 'pending'
+           WHERE call_id = ?`
+        ).bind(nextStatus, reason, nowIso, durationSec, callId).run();
+
+        await broadcastToPairRoom(env, {
+          type: 'call:ended',
+          callId,
+          endedBy: String(auth.userId),
+          status: nextStatus,
+          reason,
+          endedAt: nowIso,
+          durationSec
+        });
+
+        return jsonResponse({ ok: true, callId, status: nextStatus, endedAt: nowIso, durationSec }, 200, request, env);
+      }
+
+      if (path === '/relay/calls/history' && request.method === 'GET') {
+        const auth = await authenticateUser(request, env);
+        if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
+        await ensureCallLogsTable(env);
+        const rows = await env.DB.prepare(
+          `SELECT * FROM call_logs
+           WHERE caller_id = ? OR callee_id = ?
+           ORDER BY datetime(created_at) DESC
+           LIMIT 50`
+        ).bind(String(auth.userId), String(auth.userId)).all();
+        return jsonResponse({ calls: rows?.results || [] }, 200, request, env);
+      }
+
+      if (path === '/relay/calls/sync/pending' && request.method === 'GET') {
+        if (!verifyFedoraAuth(request, env)) {
+          return jsonResponse({ error: 'Unauthorized server' }, 401, request, env);
+        }
+        await ensureCallLogsTable(env);
+        const rows = await env.DB.prepare(
+          `SELECT * FROM call_logs WHERE sync_status = 'pending' AND ended_at IS NOT NULL ORDER BY datetime(created_at) ASC LIMIT 100`
+        ).all();
+        return jsonResponse({ calls: rows?.results || [] }, 200, request, env);
+      }
+
+      if (path === '/relay/calls/sync/ack' && request.method === 'POST') {
+        if (!verifyFedoraAuth(request, env)) {
+          return jsonResponse({ error: 'Unauthorized server' }, 401, request, env);
+        }
+        await ensureCallLogsTable(env);
+        const body = await request.json().catch(() => ({}));
+        const callIds = Array.isArray(body.callIds) ? body.callIds.map(String).filter(Boolean).slice(0, 100) : [];
+        const nowIso = new Date().toISOString();
+        for (const id of callIds) {
+          await env.DB.prepare(
+            `UPDATE call_logs SET sync_status = 'synchronised', fedora_synced_at = ? WHERE call_id = ?`
+          ).bind(nowIso, id).run();
+        }
+        return jsonResponse({ ok: true, acknowledged: callIds.length }, 200, request, env);
       }
 
       return jsonResponse({ error: 'Not found' }, 404, request, env);

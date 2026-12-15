@@ -63,3 +63,25 @@ CREATE TABLE IF NOT EXISTS relay_login_attempts (
 
 CREATE INDEX IF NOT EXISTS idx_relay_login_attempts_ip
   ON relay_login_attempts (ip_key, attempted_at);
+
+
+CREATE TABLE IF NOT EXISTS call_logs (
+  call_id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL,
+  caller_id TEXT NOT NULL,
+  callee_id TEXT NOT NULL,
+  call_type TEXT NOT NULL CHECK (call_type IN ('audio', 'video')),
+  room_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ringing' CHECK (status IN ('ringing', 'active', 'completed', 'declined', 'missed', 'failed')),
+  end_reason TEXT,
+  started_at TEXT NOT NULL,
+  answered_at TEXT,
+  ended_at TEXT,
+  duration_sec INTEGER NOT NULL DEFAULT 0,
+  sync_status TEXT NOT NULL DEFAULT 'pending' CHECK (sync_status IN ('pending', 'synchronised')),
+  fedora_synced_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_call_logs_sync
+  ON call_logs (sync_status, created_at);

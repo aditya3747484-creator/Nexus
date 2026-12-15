@@ -233,6 +233,8 @@ export function connectRelayWebSocket(relaySession, { onMessage, onDelivery, onS
           onDelivery?.(data);
         } else if (data?.type === 'relay:synced') {
           onSynced?.(data);
+        } else if (typeof data?.type === 'string' && data.type.startsWith('call:')) {
+          window.dispatchEvent(new CustomEvent('nexus:call-signal', { detail: data }));
         }
       } catch {}
     };

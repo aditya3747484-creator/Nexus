@@ -64,6 +64,8 @@ import DisguiseShell from './components/DisguiseShell.jsx';
 import NextubePlayer from './components/NextubePlayer.jsx';
 import FloatingNotesWidget from './components/FloatingNotesWidget.jsx';
 import FloatingDisguiseButton from './components/FloatingDisguiseButton.jsx';
+import NexCallOverlay from './components/NexCallOverlay.jsx';
+import { nexcallManager } from './utils/nexcallManager.js';
 import ChatEffects from './components/ChatEffects.jsx';
 import WelcomeTourModal, { APP_VERSION, WELCOME_TOUR_HIDE_KEY } from './components/WelcomeTourModal.jsx';
 import EmojiBurstOverlay from './components/EmojiBurstOverlay.jsx';
@@ -2165,6 +2167,7 @@ export default function App() {
       {/* Draggable Floating Quick Disguise Button (hidden once disguised) */}
       {user.role === 'user' && !isStealth && (
         <FloatingDisguiseButton currentUser={user} onTrigger={() => {
+          nexcallManager.endCall('disguised').catch(() => {});
           try { sessionStorage.removeItem(`nexus_stealth_unlocked_${user.id}`); } catch {}
           setNextubePipMinimized(false);
           setStealthLocked(true);
@@ -2247,6 +2250,8 @@ export default function App() {
       )}
 
       {/* Global Floating Notes Widget (for messaging users) */}
+      {user.role === 'user' && !isStealth && <NexCallOverlay />}
+
       {user.role === 'user' && !isStealth && (
         <FloatingNotesWidget
           currentUser={user}

@@ -30,6 +30,8 @@ import {
   Download,
   FolderOpen,
   MoreVertical,
+  Phone,
+  Video,
   Play,
   Clock,
   Star,
@@ -40,6 +42,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
+import { nexcallManager } from '../utils/nexcallManager.js';
 import { resolveApiUrl } from '../utils/serverConfig.js';
 import EmojiPicker from './EmojiPicker.jsx';
 import ChatEffects from './ChatEffects.jsx';
@@ -1976,6 +1979,29 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
               <WifiOff className="h-3.5 w-3.5" />
               <span className="hidden sm:inline text-[11px] font-medium">Reconnecting</span>
             </span>
+          )}
+
+          {partner?.id && (
+            <>
+              <button
+                type="button"
+                onClick={() => nexcallManager.startCall({ partner, callType: 'audio', conversationId: 'direct' })}
+                aria-label="Voice call"
+                title="NexCall Voice Call"
+                className="p-2 rounded-full text-zinc-500 hover:text-emerald-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                <Phone className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => nexcallManager.startCall({ partner, callType: 'video', conversationId: 'direct' })}
+                aria-label="Video call"
+                title="NexCall Video Call"
+                className="p-2 rounded-full text-zinc-500 hover:text-sky-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                <Video className="h-5 w-5" />
+              </button>
+            </>
           )}
 
           <button
