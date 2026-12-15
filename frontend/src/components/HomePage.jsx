@@ -19,7 +19,8 @@ import {
   Pin,
   Cloud,
   AlertCircle,
-  Shield
+  Shield,
+  Phone
 } from 'lucide-react';
 import { getSocket } from '../utils/socket.js';
 import { apiFetch } from '../api/client.js';
@@ -341,6 +342,12 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
       desc: 'Message & connect',
       icon: MessageSquare,
       badge: partner?.isOnline && !partner?.presenceHidden ? 'Online' : null
+    },
+    {
+      id: 'calls',
+      label: 'Calls',
+      desc: 'NexCall voice & video logs',
+      icon: Phone
     },
     {
       id: 'nexai',

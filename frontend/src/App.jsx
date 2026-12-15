@@ -23,7 +23,8 @@ import {
   Maximize2,
   GripHorizontal,
   ArrowLeft,
-  Sparkles
+  Sparkles,
+  Phone
 } from 'lucide-react';
 import { apiFetch, setCsrfToken } from './api/client.js';
 import { ensureRelaySession } from './utils/relayClient.js';
@@ -65,6 +66,7 @@ import NextubePlayer from './components/NextubePlayer.jsx';
 import FloatingNotesWidget from './components/FloatingNotesWidget.jsx';
 import FloatingDisguiseButton from './components/FloatingDisguiseButton.jsx';
 import NexCallOverlay from './components/NexCallOverlay.jsx';
+import NexCallHistoryView from './components/NexCallHistoryView.jsx';
 import { nexcallManager } from './utils/nexcallManager.js';
 import ChatEffects from './components/ChatEffects.jsx';
 import WelcomeTourModal, { APP_VERSION, WELCOME_TOUR_HIDE_KEY } from './components/WelcomeTourModal.jsx';
@@ -1459,6 +1461,7 @@ export default function App() {
       ? [
           { id: 'home', label: 'Home', icon: Home },
           { id: 'chat', label: 'Chat', icon: MessageSquare },
+          { id: 'calls', label: 'Calls', icon: Phone },
           { id: 'nexai', label: 'NexAI', icon: Sparkles },
           { id: 'music', label: 'NexTune', icon: Disc3 },
           { id: 'nextube', label: 'Nextube', icon: Tv },
@@ -1667,6 +1670,7 @@ export default function App() {
             {[
               { id: 'home', label: 'Home', icon: Home },
               { id: 'chat', label: 'Chat', icon: MessageSquare },
+          { id: 'calls', label: 'Calls', icon: Phone },
               { id: 'music', label: 'NexTune', icon: Disc3 },
               { id: 'nextube', label: 'Nextube', icon: Tv }
             ].map((item) => {
@@ -1766,6 +1770,7 @@ export default function App() {
           {[
             { id: 'home', label: 'Home', icon: Home },
             { id: 'chat', label: 'Chat', icon: MessageSquare },
+          { id: 'calls', label: 'Calls', icon: Phone },
             { id: 'music', label: 'NexTune', icon: Disc3 },
             { id: 'nextube', label: 'Nextube', icon: Tv }
           ].map((item) => {
@@ -1845,7 +1850,8 @@ export default function App() {
         {user.role === 'user' && activeTab === 'home' && (
           <HomePage currentUser={user} onNavigate={setActiveTab} newJellyfinItem={newJellyfinItem} layout={appLayout} />
         )}
-        {user.role === 'user' && activeTab === 'chat' && <ChatView currentUser={user} onBack={() => setActiveTab('home')} />}
+        {user.role === 'user' && activeTab === 'chat' && <ChatView currentUser={user} onBack={() => setActiveTab('home')} onOpenCalls={() => setActiveTab('calls')} />}
+        {user.role === 'user' && activeTab === 'calls' && <NexCallHistoryView currentUser={user} />}
         {user.role === 'user' && activeTab === 'music' && (
           <div className="flex-1 flex flex-col min-h-0 overflow-hidden nx-bg">
             <div className="shrink-0 border-b border-[var(--nx-border)] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-3 nx-surface">
@@ -2343,7 +2349,7 @@ export default function App() {
             type="button"
             onClick={() => setShowMobileMore(true)}
             className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[11px] font-medium ${
-              activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'security' || activeTab === 'settings' || showMobileMore
+              activeTab === 'calls' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'security' || activeTab === 'settings' || showMobileMore
                 ? 'nx-accent-text'
                 : 'nx-text-muted'
             }`}
@@ -2394,6 +2400,18 @@ export default function App() {
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('calls');
+                setShowMobileMore(false);
+              }}
+              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl nx-subtle text-sm font-medium"
+            >
+              <Phone className="h-5 w-5 text-emerald-500" />
+              Calls (NexCall Logs)
+            </button>
 
             <button
               type="button"

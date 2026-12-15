@@ -12,8 +12,8 @@ import {
   Check
 } from 'lucide-react';
 
-export const APP_VERSION = 'v3.2.0';
-export const WELCOME_TOUR_HIDE_KEY = 'nexus_hide_welcome_v320';
+export const APP_VERSION = 'v6.0.0';
+export const WELCOME_TOUR_HIDE_KEY = 'nexus_hide_welcome_v600';
 
 const SLIDES = [
   {

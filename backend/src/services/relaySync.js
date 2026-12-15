@@ -66,6 +66,73 @@ export async function syncRelayUsersNow() {
   lastUsersSyncAt = Date.now();
 }
 
+
+async function syncPendingCallsFromRelay(io) {
+  if (!env.relayUrl || !env.fedoraSyncSecret) return;
+  try {
+    const data = await relayFetch('/relay/calls/sync/pending', { method: 'GET' });
+    const calls = Array.isArray(data?.calls) ? data.calls : [];
+    if (calls.length === 0) return;
+
+    const ackIds = [];
+    for (const c of calls) {
+      const callId = String(c.call_id || '').trim();
+      if (!callId || !UUID_RE.test(String(c.caller_id || '')) || !UUID_RE.test(String(c.callee_id || ''))) {
+        continue;
+      }
+      try {
+        await pool.query(
+          `INSERT INTO call_logs (
+             call_id, conversation_id, caller_id, callee_id, call_type, room_name,
+             status, end_reason, started_at, answered_at, ended_at, duration_sec, relay_synced_at, created_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, NOW()), $10::timestamptz, $11::timestamptz, $12, NOW(), COALESCE($13::timestamptz, NOW()))
+           ON CONFLICT (call_id) DO UPDATE SET
+             status = EXCLUDED.status,
+             end_reason = COALESCE(EXCLUDED.end_reason, call_logs.end_reason),
+             answered_at = COALESCE(EXCLUDED.answered_at, call_logs.answered_at),
+             ended_at = COALESCE(EXCLUDED.ended_at, call_logs.ended_at),
+             duration_sec = GREATEST(call_logs.duration_sec, EXCLUDED.duration_sec),
+             relay_synced_at = NOW()`,
+          [
+            callId,
+            String(c.conversation_id || 'direct'),
+            String(c.caller_id),
+            String(c.callee_id),
+            String(c.call_type || 'audio'),
+            String(c.room_name || ''),
+            String(c.status || 'completed'),
+            c.end_reason || null,
+            c.started_at || c.created_at || null,
+            c.answered_at || null,
+            c.ended_at || null,
+            Math.max(0, Number.parseInt(String(c.duration_sec || 0), 10) || 0),
+            c.created_at || c.started_at || null
+          ]
+        );
+        ackIds.push(callId);
+        if (io) {
+          io.to(`user:${c.caller_id}`).to(`user:${c.callee_id}`).emit('calls:synced', { callId });
+        }
+      } catch (err) {
+        console.warn('Relay call sync row error:', callId, err.message);
+      }
+    }
+
+    if (ackIds.length > 0) {
+      await relayFetch('/relay/calls/sync/ack', {
+        method: 'POST',
+        body: JSON.stringify({ callIds: ackIds })
+      });
+    }
+  } catch (err) {
+    // Non-fatal: keep message sync running even if call sync temporarily fails
+    if (failureStreak <= 2) {
+      console.warn('Relay call sync skipped:', err.message);
+    }
+  }
+}
+
 async function syncPendingFromRelay(io) {
   if (!env.relayUrl || !env.fedoraSyncSecret) return false;
 
@@ -75,6 +142,8 @@ async function syncPendingFromRelay(io) {
       console.warn('Relay user verifier sync failed:', err.message);
     });
   }
+
+  await syncPendingCallsFromRelay(io);
 
   const data = await relayFetch('/relay/fedora/pending', { method: 'GET' });
   const pending = Array.isArray(data?.messages) ? data.messages : [];

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { getSocket } from '../utils/socket.js';
 import {
   Send,
@@ -32,6 +32,9 @@ import {
   MoreVertical,
   Phone,
   Video,
+  PhoneIncoming,
+  PhoneOutgoing,
+  PhoneMissed,
   Play,
   Clock,
   Star,
@@ -334,7 +337,7 @@ function blobToBase64(blob) {
   });
 }
 
-export default function ChatView({ currentUser, embedded = false, floatingBanner = null, onExpandChat = null, onBack = null }) {
+export default function ChatView({ currentUser, embedded = false, floatingBanner = null, onExpandChat = null, onBack = null, onOpenCalls = null }) {
   const [partner, setPartner] = useState(null);
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [messages, setMessages] = useState([]);
@@ -418,6 +421,56 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   const outboxSyncingRef = useRef(false);
   const [error, setError] = useState('');
   const [socketConnected, setSocketConnected] = useState(false);
+  const [callLogs, setCallLogs] = useState(() => nexcallManager.getCachedCallHistory());
+  const [showCallLogsModal, setShowCallLogsModal] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const loadCalls = () => {
+      nexcallManager.fetchCallHistory().then((list) => {
+        if (active) setCallLogs(list);
+      }).catch(() => {});
+    };
+    loadCalls();
+    const onSignal = (ev) => {
+      if (ev?.detail?.type === 'call:ended') loadCalls();
+    };
+    window.addEventListener('nexus:call-history-updated', loadCalls);
+    window.addEventListener('nexus:call-signal', onSignal);
+    return () => {
+      active = false;
+      window.removeEventListener('nexus:call-history-updated', loadCalls);
+      window.removeEventListener('nexus:call-signal', onSignal);
+    };
+  }, []);
+
+  const timelineItems = useMemo(() => {
+    const msgItems = messages.map((m) => ({
+      _kind: 'message',
+      _key: `m-${m.id}`,
+      createdAt: m.createdAt,
+      msg: m
+    }));
+    const oldestMsgMs = messages.length > 0
+      ? Math.min(...messages.map((m) => new Date(m.createdAt).getTime() || Date.now()))
+      : 0;
+    const callItems = callLogs
+      .filter((c) => {
+        if (!c?.startedAt) return false;
+        const ts = new Date(c.startedAt).getTime();
+        return messages.length === 0 || ts >= oldestMsgMs - 6 * 3600 * 1000;
+      })
+      .map((c) => ({
+        _kind: 'call',
+        _key: `c-${c.callId}`,
+        createdAt: c.startedAt,
+        call: c
+      }));
+    return [...msgItems, ...callItems].sort(
+      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    );
+  }, [messages, callLogs]);
+
   const [showScrollDown, setShowScrollDown] = useState(false);
   const [unreadWhileAway, setUnreadWhileAway] = useState(0);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -2044,6 +2097,26 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                 type="button"
                 onClick={() => {
                   setShowHeaderMenu(false);
+                  if (onOpenCalls) onOpenCalls();
+                  else setShowCallLogsModal(true);
+                }}
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                <span className="flex items-center gap-3">
+                  <Phone className="h-4 w-4 text-emerald-500 shrink-0" />
+                  <span>Call Logs</span>
+                </span>
+                {callLogs.length > 0 && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                    {callLogs.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHeaderMenu(false);
                   setShowMediaDocs(true);
                 }}
                 className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
@@ -2279,21 +2352,78 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           </div>
         )}
 
-        {messages.length === 0 && (
+        {timelineItems.length === 0 && (
           <div className="text-center py-16 text-xs text-zinc-500 dark:text-zinc-400">
             Say hello to start your private conversation.
           </div>
         )}
 
-        {messages.map((msg, idx) => {
-          const isMine = msg.senderId === currentUser.id;
-          const prevMsg = idx > 0 ? messages[idx - 1] : null;
-          const nextMsg = idx < messages.length - 1 ? messages[idx + 1] : null;
+        {timelineItems.map((entry, idx) => {
+          const prevEntry = idx > 0 ? timelineItems[idx - 1] : null;
+          const nextEntry = idx < timelineItems.length - 1 ? timelineItems[idx + 1] : null;
 
           const showDateSeparator =
-            !prevMsg ||
-            new Date(prevMsg.createdAt).toDateString() !==
-              new Date(msg.createdAt).toDateString();
+            !prevEntry ||
+            new Date(prevEntry.createdAt).toDateString() !==
+              new Date(entry.createdAt).toDateString();
+
+          if (entry._kind === 'call') {
+            const c = entry.call;
+            const isOutgoing = String(c.callerId) === String(currentUser.id);
+            const isMissed = c.status === 'missed' || c.status === 'declined' || c.status === 'failed' || (c.durationSec === 0 && !isOutgoing);
+            const isVideo = c.callType === 'video';
+            const CallDirIcon = isMissed ? PhoneMissed : isOutgoing ? PhoneOutgoing : PhoneIncoming;
+            const durText = c.durationSec > 0
+              ? `${Math.floor(c.durationSec / 60) > 0 ? `${Math.floor(c.durationSec / 60)}m ` : ''}${c.durationSec % 60}s`
+              : c.status === 'declined'
+                ? 'Declined'
+                : 'No answer';
+            return (
+              <div key={entry._key} className="my-2.5">
+                {showDateSeparator && (
+                  <div className="flex justify-center my-4">
+                    <span className="px-3 py-0.5 rounded-full text-[11px] font-medium bg-white/90 dark:bg-zinc-900/90 border border-zinc-200/70 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 shadow-xs">
+                      {formatDateLabel(entry.createdAt)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-center">
+                  <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-white/85 dark:bg-zinc-900/85 backdrop-blur-sm shadow-xs text-xs">
+                    <span className={`h-7 w-7 rounded-xl flex items-center justify-center shrink-0 ${
+                      isMissed ? 'bg-rose-500/15 text-rose-500' : isOutgoing ? 'bg-sky-500/15 text-sky-500' : 'bg-emerald-500/15 text-emerald-500'
+                    }`}>
+                      <CallDirIcon className="h-3.5 w-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className={`font-semibold text-[11px] ${isMissed ? 'text-rose-500' : 'text-zinc-800 dark:text-zinc-100'}`}>
+                        {isOutgoing ? 'Outgoing' : 'Incoming'} {isVideo ? 'Video' : 'Voice'} Call
+                      </div>
+                      <div className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                        {durText} · {formatTime(entry.createdAt)}
+                      </div>
+                    </div>
+                    {partner?.id && (
+                      <button
+                        type="button"
+                        onClick={() => nexcallManager.startCall({ partner, callType: isVideo ? 'video' : 'audio', conversationId: 'direct' })}
+                        title="Call back"
+                        className="ml-1 p-1.5 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25 transition-colors"
+                      >
+                        {isVideo ? <Video className="h-3.5 w-3.5" /> : <Phone className="h-3.5 w-3.5" />}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          const msg = entry.msg;
+          const isMine = msg.senderId === currentUser.id;
+          const prevMsg = prevEntry?._kind === 'message' ? prevEntry.msg : null;
+          const nextMsg = nextEntry?._kind === 'message' ? nextEntry.msg : null;
+
+
 
           const sameSenderAsPrev =
             !showDateSeparator &&
@@ -3494,6 +3624,75 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
             setIsChatLocked(false);
           }}
         />
+      )}
+
+      {showCallLogsModal && (
+        <div
+          onClick={() => setShowCallLogsModal(false)}
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[80vh] flex flex-col rounded-3xl nx-card border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-[var(--nx-border)] flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-bold">
+                <Phone className="h-4 w-4 text-emerald-500" />
+                Recent Call Logs
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCallLogsModal(false)}
+                className="p-1.5 rounded-lg nx-text-muted hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto divide-y divide-[var(--nx-border)]">
+              {callLogs.length === 0 ? (
+                <div className="py-10 text-center text-xs nx-text-muted">No calls recorded yet.</div>
+              ) : (
+                callLogs.slice(0, 30).map((c) => {
+                  const isOutgoing = String(c.callerId) === String(currentUser.id);
+                  const isMissed = c.status === 'missed' || c.status === 'declined' || c.status === 'failed' || (c.durationSec === 0 && !isOutgoing);
+                  const isVideo = c.callType === 'video';
+                  const Icon = isMissed ? PhoneMissed : isOutgoing ? PhoneOutgoing : PhoneIncoming;
+                  return (
+                    <div key={c.callId} className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${
+                          isMissed ? 'bg-rose-500/15 text-rose-500' : isOutgoing ? 'bg-sky-500/15 text-sky-500' : 'bg-emerald-500/15 text-emerald-500'
+                        }`}>
+                          <Icon className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className={`font-semibold truncate ${isMissed ? 'text-rose-500' : ''}`}>
+                            {isOutgoing ? 'Outgoing' : 'Incoming'} {isVideo ? 'Video' : 'Voice'} Call
+                          </div>
+                          <div className="text-[11px] nx-text-muted">
+                            {c.durationSec > 0 ? `${Math.floor(c.durationSec / 60)}m ${c.durationSec % 60}s` : c.status === 'declined' ? 'Declined' : 'No answer'} · {formatDateLabel(c.startedAt)} {formatTime(c.startedAt)}
+                          </div>
+                        </div>
+                      </div>
+                      {partner?.id && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowCallLogsModal(false);
+                            nexcallManager.startCall({ partner, callType: isVideo ? 'video' : 'audio', conversationId: 'direct' });
+                          }}
+                          className="p-2 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                        >
+                          {isVideo ? <Video className="h-4 w-4" /> : <Phone className="h-4 w-4" />}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

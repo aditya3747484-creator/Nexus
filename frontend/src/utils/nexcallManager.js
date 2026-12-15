@@ -1,8 +1,10 @@
 import { Room, RoomEvent, Track } from 'livekit-client';
 import { loadCachedRelaySession, connectRelayWebSocket, DEFAULT_RELAY_URL } from './relayClient.js';
+import { apiFetch } from '../api/client.js';
 
 const UNSYNCED_LOGS_KEY = 'nexcall:unsynced_call_logs';
 const TEMP_SESSION_KEY = 'nexcall:temp_session_state';
+const CACHED_HISTORY_KEY = 'nexcall:cached_history';
 
 async function getRelayBaseAndToken() {
   const session = await loadCachedRelaySession().catch(() => null);
@@ -475,6 +477,9 @@ class NexCallManager {
       remoteVideoTrack: null,
       remoteAudioTracks: []
     });
+    if (typeof window !== 'undefined') {
+      setTimeout(() => window.dispatchEvent(new CustomEvent('nexus:call-history-updated')), 400);
+    }
   }
 
   async toggleMute() {
@@ -502,6 +507,84 @@ class NexCallManager {
       const pub = await this.room.localParticipant.setCameraEnabled(true, { facingMode: nextFacing });
       this.setState({ facingMode: nextFacing, localVideoTrack: pub?.track || null });
     } catch {}
+  }
+
+
+  getCachedCallHistory() {
+    try {
+      const raw = localStorage.getItem(CACHED_HISTORY_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async fetchCallHistory() {
+    const normalize = (row, source) => {
+      if (!row) return null;
+      const callId = row.call_id || row.callId;
+      if (!callId) return null;
+      return {
+        callId: String(callId),
+        conversationId: row.conversation_id || row.conversationId || 'direct',
+        callerId: row.caller_id || row.callerId || '',
+        calleeId: row.callee_id || row.calleeId || '',
+        callerName: row.caller_name || row.callerName || '',
+        calleeName: row.callee_name || row.calleeName || '',
+        callType: (row.call_type || row.callType) === 'video' ? 'video' : 'audio',
+        status: row.status || (row.reason === 'declined' ? 'declined' : row.reason === 'missed' ? 'missed' : 'completed'),
+        endReason: row.end_reason || row.endReason || row.reason || '',
+        startedAt: row.started_at || row.startedAt || row.created_at || row.endedAt || new Date().toISOString(),
+        answeredAt: row.answered_at || row.answeredAt || null,
+        endedAt: row.ended_at || row.endedAt || null,
+        durationSec: Number(row.duration_sec ?? row.durationSec ?? 0) || 0,
+        syncStatus: source === 'fedora' ? 'synchronised' : (row.sync_status || row.syncStatus || 'pending')
+      };
+    };
+
+    const { relayUrl, token } = await getRelayBaseAndToken();
+    const [relayRes, fedoraRes] = await Promise.all([
+      relayUrl && token
+        ? fetch(`${relayUrl}/relay/calls/history`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(4500)
+          }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        : Promise.resolve(null),
+      apiFetch('/api/calls/history', { timeoutMs: 4000 }).catch(() => null)
+    ]);
+
+    const byId = new Map();
+    const put = (item) => {
+      if (!item?.callId) return;
+      const prev = byId.get(item.callId);
+      if (!prev) {
+        byId.set(item.callId, item);
+        return;
+      }
+      byId.set(item.callId, {
+        ...prev,
+        ...item,
+        callerName: item.callerName || prev.callerName,
+        calleeName: item.calleeName || prev.calleeName,
+        durationSec: Math.max(prev.durationSec || 0, item.durationSec || 0),
+        syncStatus: prev.syncStatus === 'synchronised' || item.syncStatus === 'synchronised' ? 'synchronised' : item.syncStatus
+      });
+    };
+
+    for (const c of this.getCachedCallHistory()) put(c);
+    for (const c of readUnsyncedLogs()) put(normalize(c, 'local'));
+    for (const c of (relayRes?.calls || [])) put(normalize(c, 'relay'));
+    for (const c of (fedoraRes?.calls || [])) put(normalize(c, 'fedora'));
+
+    const merged = Array.from(byId.values())
+      .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())
+      .slice(0, 100);
+
+    try {
+      localStorage.setItem(CACHED_HISTORY_KEY, JSON.stringify(merged));
+    } catch {}
+
+    return merged;
   }
 
   setMinimized(min) {
