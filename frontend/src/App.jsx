@@ -22,7 +22,8 @@ import {
   Radio,
   Maximize2,
   GripHorizontal,
-  ArrowLeft
+  ArrowLeft,
+  Sparkles
 } from 'lucide-react';
 import { apiFetch, setCsrfToken } from './api/client.js';
 import { ensureRelaySession } from './utils/relayClient.js';
