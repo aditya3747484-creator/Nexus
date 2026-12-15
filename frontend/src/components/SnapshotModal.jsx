@@ -5,6 +5,7 @@ export default function SnapshotModal({ onSendSnapshot, onClose }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const [facingMode, setFacingMode] = useState('user');
+  const [retryKey, setRetryKey] = useState(0);
   const [captured, setCaptured] = useState(null); // { dataUrl, base64, mimeType, sizeBytes }
   const [caption, setCaption] = useState('');
   const [error, setError] = useState('');
@@ -26,7 +27,7 @@ export default function SnapshotModal({ onSendSnapshot, onClose }) {
       setError('');
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('Camera is not supported in this browser.');
+          throw new Error('Camera is not supported on this device.');
         }
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode, width: { ideal: 1280 }, height: { ideal: 960 } },
@@ -44,7 +45,7 @@ export default function SnapshotModal({ onSendSnapshot, onClose }) {
         if (!cancelled) {
           setError(
             err.name === 'NotAllowedError'
-              ? 'Camera permission was denied. Allow camera access in your browser settings and try again.'
+              ? 'Camera permission is required. Allow camera access when prompted or in your device/browser settings, then tap Retry.'
               : err.message || 'Could not access camera.'
           );
         }
@@ -59,7 +60,7 @@ export default function SnapshotModal({ onSendSnapshot, onClose }) {
       cancelled = true;
       stopStream();
     };
-  }, [facingMode, captured]);
+  }, [facingMode, captured, retryKey]);
 
   const handleCapture = () => {
     const video = videoRef.current;
@@ -140,8 +141,16 @@ export default function SnapshotModal({ onSendSnapshot, onClose }) {
 
         <div className="relative aspect-[3/4] max-h-[60vh] w-full bg-black flex items-center justify-center overflow-hidden">
           {error ? (
-            <div className="p-6 text-center space-y-2">
-              <p className="text-sm text-rose-400">{error}</p>
+            <div className="p-6 text-center space-y-3">
+              <p className="text-sm text-rose-400 leading-relaxed">{error}</p>
+              <button
+                type="button"
+                onClick={() => setRetryKey((k) => k + 1)}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry Camera
+              </button>
             </div>
           ) : captured ? (
             <img

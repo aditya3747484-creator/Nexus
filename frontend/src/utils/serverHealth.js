@@ -70,6 +70,11 @@ export function markServerOnline() {
   setState(true, 'online');
 }
 
+export function markServerOfflineNow() {
+  consecutiveFailures = 2;
+  setState(false, 'relay');
+}
+
 export async function checkServerHealthNow({ timeoutMs = 3500, forceImmediateOffline = false } = {}) {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     consecutiveFailures = 2;

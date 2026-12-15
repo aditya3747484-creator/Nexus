@@ -54,11 +54,12 @@ import {
   submitToRelay,
   pullPendingFromRelay,
   ackRelayDelivery,
+  connectRelayWebSocket,
   generateClientUuid,
   getOrCreateDeviceId
 } from '../utils/relayClient.js';
 import { saveRelayMessages, getRelayMessages, nextClientSeq } from '../utils/relayDb.js';
-import { getServerStatus, subscribeServerStatus } from '../utils/serverHealth.js';
+import { getServerStatus, subscribeServerStatus, markServerOfflineNow } from '../utils/serverHealth.js';
 
 const QUICK_REACTIONS = ['❤️', '😂', '😮', '😢', '🙏', '👍', '🔥'];
 
@@ -393,6 +394,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   const [offlineMode, setOfflineMode] = useState(false);
   const [relaySession, setRelaySession] = useState(null);
   const [relayStatus, setRelayStatus] = useState('idle'); // 'idle' | 'relay_active' | 'relay_unavailable'
+  const [relayWsConnected, setRelayWsConnected] = useState(false);
   const [outbox, setOutbox] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(`nexus_outbox_${currentUser.id}`) || '[]');
@@ -741,10 +743,57 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     return () => clearInterval(t);
   }, [offlineMode, loadConversation]);
 
-  // Poll Cloudflare Relay when Fedora is offline
+  // Real-Time Cloudflare Relay WebSocket + adaptive fallback polling when Fedora is offline
   useEffect(() => {
-    if (!offlineMode) return undefined;
+    if (!offlineMode) {
+      setRelayWsConnected(false);
+      return undefined;
+    }
     let cancelled = false;
+    let disconnectWs = () => {};
+    let wsLive = false;
+
+    const mapRelayRow = (r) => ({
+      id: r.client_message_id,
+      clientMessageId: r.client_message_id,
+      senderId: r.sender_id,
+      recipientId: r.recipient_id,
+      body: r.encrypted_payload,
+      createdAt: r.created_at,
+      relayReceivedAt: r.relay_received_at,
+      fedoraSyncedAt: r.fedora_synced_at,
+      deliveredAt: r.delivered_at,
+      readAt: r.read_at,
+      viaRelay: true,
+      syncStatus: r.sync_status,
+      deliveryStatus: r.delivery_status,
+      attachments: [],
+      reactions: []
+    });
+
+    const mergeRelayMessages = (mapped, sess) => {
+      if (!mapped.length) return;
+      const deliveredIds = [];
+      for (const m of mapped) {
+        if (m.recipientId === currentUser.id && m.deliveryStatus === 'pending') {
+          deliveredIds.push(m.clientMessageId);
+        }
+      }
+      setMessages((prev) => {
+        const byKey = new Map(prev.map((m) => [m.clientMessageId || m.id, m]));
+        for (const m of mapped) {
+          const existing = byKey.get(m.clientMessageId);
+          byKey.set(m.clientMessageId, existing ? { ...existing, ...m, optimistic: false } : m);
+        }
+        return Array.from(byKey.values()).sort(
+          (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+        );
+      });
+      saveRelayMessages(mapped);
+      if (deliveredIds.length > 0 && sess) {
+        ackRelayDelivery(sess, { deliveredIds, readIds: deliveredIds });
+      }
+    };
 
     const pollRelay = async () => {
       if (cancelled || document.visibilityState === 'hidden') return;
@@ -759,57 +808,79 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
         setRelayStatus('relay_active');
         const rows = Array.isArray(res?.messages) ? res.messages : [];
         if (rows.length > 0) {
-          const deliveredIds = [];
-          const mapped = rows.map((r) => {
-            if (r.recipient_id === currentUser.id && r.delivery_status === 'pending') {
-              deliveredIds.push(r.client_message_id);
-            }
-            return {
-              id: r.client_message_id,
-              clientMessageId: r.client_message_id,
-              senderId: r.sender_id,
-              recipientId: r.recipient_id,
-              body: r.encrypted_payload,
-              createdAt: r.created_at,
-              relayReceivedAt: r.relay_received_at,
-              fedoraSyncedAt: r.fedora_synced_at,
-              deliveredAt: r.delivered_at,
-              readAt: r.read_at,
-              viaRelay: true,
-              syncStatus: r.sync_status,
-              deliveryStatus: r.delivery_status,
-              attachments: [],
-              reactions: []
-            };
-          });
-          setMessages((prev) => {
-            const byKey = new Map(prev.map((m) => [m.clientMessageId || m.id, m]));
-            for (const m of mapped) {
-              const existing = byKey.get(m.clientMessageId);
-              byKey.set(m.clientMessageId, existing ? { ...existing, ...m } : m);
-            }
-            const next = Array.from(byKey.values()).sort(
-              (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-            );
-            return next;
-          });
-          saveRelayMessages(mapped);
-          if (deliveredIds.length > 0) {
-            ackRelayDelivery(sess, { deliveredIds, readIds: deliveredIds });
-          }
+          mergeRelayMessages(rows.map(mapRelayRow), sess);
         }
       } catch {
         if (!cancelled) setRelayStatus('relay_unavailable');
       }
     };
 
-    pollRelay();
-    const timer = setInterval(pollRelay, 4000);
+    (async () => {
+      const sess = relaySession || (await loadCachedRelaySession());
+      if (cancelled) return;
+      if (sess?.token && sess?.relayUrl) {
+        disconnectWs = connectRelayWebSocket(sess, {
+          onStatus: (up) => {
+            wsLive = up;
+            if (!cancelled) {
+              setRelayWsConnected(up);
+              if (up) setRelayStatus('relay_active');
+            }
+          },
+          onMessage: (row) => {
+            if (cancelled) return;
+            const mapped = mapRelayRow(row);
+            mergeRelayMessages([mapped], sess);
+            if (mapped.senderId !== currentUser.id) {
+              if (document.visibilityState !== 'visible') playSoftChime();
+              setTimeout(() => scrollToBottom('smooth'), 40);
+            }
+          },
+          onDelivery: ({ deliveredIds = [], readIds = [], at }) => {
+            if (cancelled) return;
+            const dSet = new Set(deliveredIds);
+            const rSet = new Set(readIds);
+            setMessages((prev) =>
+              prev.map((m) => {
+                const key = m.clientMessageId || m.id;
+                if (!dSet.has(key) && !rSet.has(key)) return m;
+                return {
+                  ...m,
+                  deliveredAt: m.deliveredAt || at,
+                  readAt: rSet.has(key) ? (m.readAt || at) : m.readAt,
+                  deliveryStatus: rSet.has(key) ? 'read' : (m.deliveryStatus === 'read' ? 'read' : 'delivered')
+                };
+              })
+            );
+          },
+          onSynced: ({ syncedIds = [], fedoraSyncedAt }) => {
+            if (cancelled) return;
+            const sSet = new Set(syncedIds);
+            setMessages((prev) =>
+              prev.map((m) =>
+                sSet.has(m.clientMessageId || m.id)
+                  ? { ...m, syncStatus: 'synchronised', fedoraSyncedAt: fedoraSyncedAt || m.fedoraSyncedAt }
+                  : m
+              )
+            );
+          }
+        });
+      }
+      await pollRelay();
+    })();
+
+    const timer = setInterval(() => {
+      if (!wsLive) pollRelay();
+    }, 2500);
+    const syncRefreshTimer = setInterval(pollRelay, 15000);
+
     return () => {
       cancelled = true;
+      disconnectWs();
       clearInterval(timer);
+      clearInterval(syncRefreshTimer);
     };
-  }, [offlineMode, relaySession, currentUser.id]);
+  }, [offlineMode, relaySession, currentUser.id, scrollToBottom]);
 
   useEffect(() => {
     if (outbox.length === 0) return;
@@ -879,11 +950,14 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
         .then(([partnerRes, msgRes]) => {
           if (partnerRes.partner) setPartner(partnerRes.partner);
           setMessages((prev) => {
-            const byId = new Map(prev.map((m) => [m.id, m]));
-            for (const m of msgRes.messages || []) {
-              byId.set(m.id, m);
+            const byKey = new Map();
+            for (const m of prev) {
+              byKey.set(m.clientMessageId || m.id, m);
             }
-            return Array.from(byId.values()).sort(
+            for (const m of msgRes.messages || []) {
+              byKey.set(m.clientMessageId || m.id, m);
+            }
+            return Array.from(byKey.values()).sort(
               (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
             );
           });
@@ -931,7 +1005,14 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
 
     const onMessageNew = (msg) => {
       setMessages((prev) => {
-        if (prev.some((m) => m.id === msg.id)) return prev;
+        const idx = prev.findIndex(
+          (m) => m.id === msg.id || (msg.clientMessageId && m.clientMessageId === msg.clientMessageId)
+        );
+        if (idx !== -1) {
+          const next = [...prev];
+          next[idx] = { ...prev[idx], ...msg, optimistic: false };
+          return next;
+        }
         return [...prev, msg];
       });
       if (msg.senderId !== currentUser.id) {
@@ -1258,89 +1339,131 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   const handleSubmit = async (e) => {
     e?.preventDefault();
     const trimmed = draft.trim();
-    if ((!trimmed && pendingPhotos.length === 0 && pendingDocs.length === 0) || sending) return;
+    const hasAttachments = pendingPhotos.length > 0 || pendingDocs.length > 0;
+    if ((!trimmed && !hasAttachments) || (sending && (editingMsg || hasAttachments))) return;
 
     const prevDraft = draft;
     const prevReplyTo = replyTo;
     const prevPhotos = pendingPhotos;
     const prevDocs = pendingDocs;
 
-    // Keep mobile keyboard open by keeping focus on textarea and clearing optimistically
+    // Keep mobile keyboard open and clear composer immediately
     if (!editingMsg) {
       setDraft('');
       setReplyTo(null);
       setPendingPhotos([]);
-    setPendingDocs([]);
       setPendingDocs([]);
     }
     inputRef.current?.focus({ preventScroll: true });
 
     stopTypingSignal();
     setError('');
-    setSending(true);
+    if (editingMsg || hasAttachments) setSending(true);
     setShowEmojis(false);
 
-    try {
-      if (!getServerStatus().online && !editingMsg) {
-        throw new Error('Server offline - routing via Relay');
-      }
-      const outboundBody =
-        trimmed && e2eeState.enabled && e2eeState.key
-          ? await encryptText(trimmed, e2eeState.key)
-          : trimmed;
-
-      if (editingMsg) {
+    if (editingMsg) {
+      try {
+        const outboundBody =
+          trimmed && e2eeState.enabled && e2eeState.key
+            ? await encryptText(trimmed, e2eeState.key)
+            : trimmed;
         await apiFetch(`/api/messages/${editingMsg.id}`, {
           method: 'PATCH',
           body: JSON.stringify({ body: outboundBody })
         });
         setEditingMsg(null);
         setDraft('');
-      } else {
-        const attachmentsPayload = [
-          ...prevPhotos.map((p) => ({
-            attachmentType: 'image',
-            mimeType: p.mimeType,
-            dataBase64: p.dataBase64
-          })),
-          ...prevDocs.map((d) => ({
-            attachmentType: 'document',
-            mimeType: d.mimeType,
-            fileName: d.fileName,
-            dataBase64: d.dataBase64
-          }))
-        ];
-        const clientMessageId = generateClientUuid();
-        if (trimmed) {
-          plaintextByClientIdRef.current.set(clientMessageId, trimmed);
-        }
-        const senderDeviceId = getOrCreateDeviceId();
-        const clientSequenceNumber = await nextClientSeq(currentUser.id);
-        await apiFetch('/api/messages', {
-          method: 'POST',
-          body: JSON.stringify({
-            body: outboundBody,
-            replyToId: prevReplyTo ? prevReplyTo.id : null,
-            attachments: attachmentsPayload,
-            clientMessageId,
-            senderDeviceId,
-            clientSequenceNumber
-          })
-        });
+        inputRef.current?.focus({ preventScroll: true });
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setSending(false);
       }
+      return;
+    }
+
+    const clientMessageId = generateClientUuid();
+    const senderDeviceId = getOrCreateDeviceId();
+    const nowIso = new Date().toISOString();
+    if (trimmed) {
+      plaintextByClientIdRef.current.set(clientMessageId, trimmed);
+    }
+
+    // Show optimistic message immediately in chat (<16ms) for text messages
+    if (!hasAttachments) {
+      const optimisticMsg = {
+        id: clientMessageId,
+        clientMessageId,
+        senderId: currentUser.id,
+        recipientId: partner?.id || relaySession?.partnerId || '',
+        replyToId: prevReplyTo ? prevReplyTo.id : null,
+        replyTo: prevReplyTo || null,
+        body: trimmed,
+        createdAt: nowIso,
+        optimistic: true,
+        deliveryStatus: 'sending',
+        attachments: [],
+        reactions: []
+      };
+      setMessages((prev) => [...prev, optimisticMsg]);
+      setTimeout(() => scrollToBottom('smooth'), 16);
+    }
+
+    let outboundBody = trimmed;
+    let clientSequenceNumber = 0;
+
+    try {
+      outboundBody =
+        trimmed && e2eeState.enabled && e2eeState.key
+          ? await encryptText(trimmed, e2eeState.key)
+          : trimmed;
+      clientSequenceNumber = await nextClientSeq(currentUser.id);
+
+      if (!getServerStatus().online || !socketConnected) {
+        throw new Error('Server offline - routing via Relay');
+      }
+
+      const attachmentsPayload = [
+        ...prevPhotos.map((p) => ({
+          attachmentType: 'image',
+          mimeType: p.mimeType,
+          dataBase64: p.dataBase64
+        })),
+        ...prevDocs.map((d) => ({
+          attachmentType: 'document',
+          mimeType: d.mimeType,
+          fileName: d.fileName,
+          dataBase64: d.dataBase64
+        }))
+      ];
+
+      await apiFetch('/api/messages', {
+        method: 'POST',
+        timeoutMs: hasAttachments ? 14000 : 3500,
+        body: JSON.stringify({
+          body: outboundBody,
+          replyToId: prevReplyTo ? prevReplyTo.id : null,
+          attachments: attachmentsPayload,
+          clientMessageId,
+          senderDeviceId,
+          clientSequenceNumber
+        })
+      });
       inputRef.current?.focus({ preventScroll: true });
     } catch (err) {
-      const isNetworkOrServerDown = !navigator.onLine || !socketConnected || !err.status || err.status >= 500;
-      if (!editingMsg && isNetworkOrServerDown) {
-        const outboundBody =
-          trimmed && e2eeState.enabled && e2eeState.key
-            ? await encryptText(trimmed, e2eeState.key).catch(() => trimmed)
-            : trimmed;
-        const clientMessageId = generateClientUuid();
-        const senderDeviceId = getOrCreateDeviceId();
-        const clientSequenceNumber = await nextClientSeq(currentUser.id);
-        const nowIso = new Date().toISOString();
-        const hasAttachments = prevPhotos.length > 0 || prevDocs.length > 0;
+      const isNetworkOrServerDown =
+        !navigator.onLine ||
+        !socketConnected ||
+        !getServerStatus().online ||
+        !err.status ||
+        err.status >= 500 ||
+        err.name === 'AbortError' ||
+        err.message === 'Server offline - routing via Relay';
+
+      if (isNetworkOrServerDown) {
+        if (err.message !== 'Server offline - routing via Relay') {
+          markServerOfflineNow();
+        }
         const sess = relaySession || (await loadCachedRelaySession());
 
         if (!hasAttachments && sess?.token && sess?.relayUrl && (partner?.id || sess.partnerId)) {
@@ -1361,20 +1484,33 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
               body: outboundBody,
               createdAt: nowIso,
               viaRelay: true,
+              optimistic: false,
               syncStatus: 'pending',
               deliveryStatus: 'pending',
               attachments: [],
               reactions: []
             };
-            setMessages((prev) => [...prev, relayMsg]);
+            setMessages((prev) => {
+              const idx = prev.findIndex((m) => m.clientMessageId === clientMessageId || m.id === clientMessageId);
+              if (idx !== -1) {
+                const next = [...prev];
+                next[idx] = { ...prev[idx], ...relayMsg };
+                return next;
+              }
+              return [...prev, relayMsg];
+            });
             saveRelayMessages([relayMsg]);
             setOfflineMode(true);
             setRelayStatus('relay_active');
-            setTimeout(() => scrollToBottom('smooth'), 40);
             return;
           } catch {
             setRelayStatus('relay_unavailable');
           }
+        }
+
+        // Remove optimistic bubble if neither Fedora nor Relay accepted it, and queue in outbox
+        if (!hasAttachments) {
+          setMessages((prev) => prev.filter((m) => m.clientMessageId !== clientMessageId));
         }
 
         const queuedItem = {
@@ -1412,16 +1548,17 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
         setOfflineMode(true);
         setTimeout(() => scrollToBottom('smooth'), 40);
       } else {
-        if (!editingMsg) {
-          setDraft(prevDraft);
-          setReplyTo(prevReplyTo);
-          setPendingPhotos(prevPhotos);
-          setPendingDocs(prevDocs);
+        if (!hasAttachments) {
+          setMessages((prev) => prev.filter((m) => m.clientMessageId !== clientMessageId));
         }
+        setDraft(prevDraft);
+        setReplyTo(prevReplyTo);
+        setPendingPhotos(prevPhotos);
+        setPendingDocs(prevDocs);
         setError(err.message);
       }
     } finally {
-      setSending(false);
+      if (hasAttachments) setSending(false);
     }
   };
 

@@ -126,7 +126,8 @@ export async function submitToRelay(relaySession, payload) {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${relaySession.token}`
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(8000)
   });
 
   const data = await res.json().catch(() => null);
@@ -149,7 +150,8 @@ export async function pullPendingFromRelay(relaySession, sinceIso = '1970-01-01T
       method: 'GET',
       headers: {
         Authorization: `Bearer ${relaySession.token}`
-      }
+      },
+      signal: AbortSignal.timeout(8000)
     }
   );
 
@@ -185,4 +187,83 @@ export async function fetchRelayHealth(relayUrl) {
   } catch {
     return null;
   }
+}
+
+export function connectRelayWebSocket(relaySession, { onMessage, onDelivery, onSynced, onStatus } = {}) {
+  if (!relaySession?.relayUrl || !relaySession?.token || typeof WebSocket === 'undefined') {
+    return () => {};
+  }
+
+  let closedByClient = false;
+  let ws = null;
+  let pingTimer = null;
+  let reconnectTimer = null;
+  let attempt = 0;
+
+  const wsBase = relaySession.relayUrl.replace(/^http/i, 'ws').replace(/\/+$/, '');
+  const wsUrl = `${wsBase}/relay/ws?token=${encodeURIComponent(relaySession.token)}`;
+
+  const connect = () => {
+    if (closedByClient) return;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch {
+      scheduleReconnect();
+      return;
+    }
+
+    ws.onopen = () => {
+      attempt = 0;
+      onStatus?.(true);
+      pingTimer = setInterval(() => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(JSON.stringify({ type: 'ping' }));
+          } catch {}
+        }
+      }, 25_000);
+    };
+
+    ws.onmessage = (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        if (data?.type === 'relay:message' && data.message) {
+          onMessage?.(data.message);
+        } else if (data?.type === 'relay:delivery') {
+          onDelivery?.(data);
+        } else if (data?.type === 'relay:synced') {
+          onSynced?.(data);
+        }
+      } catch {}
+    };
+
+    ws.onclose = () => {
+      if (pingTimer) {
+        clearInterval(pingTimer);
+        pingTimer = null;
+      }
+      onStatus?.(false);
+      if (!closedByClient) scheduleReconnect();
+    };
+
+    ws.onerror = () => {
+      try { ws?.close(); } catch {}
+    };
+  };
+
+  const scheduleReconnect = () => {
+    if (closedByClient) return;
+    attempt += 1;
+    const delay = Math.min(15_000, 1000 * Math.pow(1.6, Math.min(attempt, 6)));
+    reconnectTimer = setTimeout(connect, delay);
+  };
+
+  connect();
+
+  return () => {
+    closedByClient = true;
+    if (pingTimer) clearInterval(pingTimer);
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    try { ws?.close(1000, 'Cleanup'); } catch {}
+  };
 }

@@ -63,14 +63,15 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Ensure Android permissions & incrementing versionCode
+      - name: Ensure Android permissions, WebView camera/mic grant & incrementing versionCode
         working-directory: frontend
         env:
           RUN_NUM: ${{ github.run_number }}
         run: |
           python3 - << 'PY'
-          import os, re
+          import json, os, re
           from pathlib import Path
+
           manifest = Path('android/app/src/main/AndroidManifest.xml')
           text = manifest.read_text()
           perms = [
@@ -78,16 +79,139 @@ jobs:
             '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
             '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
             '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+            '<uses-permission android:name="android.permission.CAMERA" />',
+            '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
+            '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
+            '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+            '<uses-feature android:name="android.hardware.camera" android:required="false" />',
+            '<uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />',
           ]
           for p in perms:
             if p not in text:
               text = text.replace('<application', f'    {p}\n    <application', 1)
           manifest.write_text(text)
 
+          main_activities = list(Path('android/app/src/main/java').rglob('MainActivity.java'))
+          if not main_activities:
+            raise SystemExit('MainActivity.java not found')
+          ma_path = main_activities[0]
+          ma_src = ma_path.read_text()
+          pkg_match = re.search(r'^package\s+([^;]+);', ma_src, re.MULTILINE)
+          pkg_name = pkg_match.group(1) if pkg_match else 'com.nexus.app'
+
+          ma_path.write_text(f"""package {pkg_name};
+
+          import android.Manifest;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.webkit.PermissionRequest;
+          import androidx.annotation.NonNull;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.BridgeWebChromeClient;
+          import java.util.ArrayList;
+          import java.util.List;
+
+          public class MainActivity extends BridgeActivity {{
+              private static final int NEXUS_PERM_REQ = 4102;
+              private PermissionRequest pendingWebPermissionRequest = null;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {{
+                  super.onCreate(savedInstanceState);
+                  requestNexusPermissions();
+              }}
+
+              @Override
+              public void onStart() {{
+                  super.onStart();
+                  if (this.bridge != null && this.bridge.getWebView() != null) {{
+                      this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {{
+                          @Override
+                          public void onPermissionRequest(final PermissionRequest request) {{
+                              runOnUiThread(() -> {{
+                                  String[] resources = request.getResources();
+                                  List<String> needed = new ArrayList<>();
+                                  for (String res : resources) {{
+                                      if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)
+                                          && ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {{
+                                          needed.add(Manifest.permission.CAMERA);
+                                      }}
+                                      if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)
+                                          && ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {{
+                                          needed.add(Manifest.permission.RECORD_AUDIO);
+                                      }}
+                                  }}
+                                  if (needed.isEmpty()) {{
+                                      request.grant(resources);
+                                  }} else {{
+                                      pendingWebPermissionRequest = request;
+                                      ActivityCompat.requestPermissions(MainActivity.this, needed.toArray(new String[0]), NEXUS_PERM_REQ);
+                                  }}
+                              }});
+                          }}
+                      }});
+                  }}
+              }}
+
+              private void requestNexusPermissions() {{
+                  List<String> needed = new ArrayList<>();
+                  String[] basePerms = new String[] {{
+                      Manifest.permission.CAMERA,
+                      Manifest.permission.RECORD_AUDIO
+                  }};
+                  for (String p : basePerms) {{
+                      if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {{
+                          needed.add(p);
+                      }}
+                  }}
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {{
+                          needed.add(Manifest.permission.POST_NOTIFICATIONS);
+                      }}
+                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {{
+                          needed.add(Manifest.permission.READ_MEDIA_IMAGES);
+                      }}
+                  }} else {{
+                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {{
+                          needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+                      }}
+                  }}
+                  if (!needed.isEmpty()) {{
+                      ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), NEXUS_PERM_REQ);
+                  }}
+              }}
+
+              @Override
+              public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {{
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+                  if (requestCode == NEXUS_PERM_REQ && pendingWebPermissionRequest != null) {{
+                      final PermissionRequest req = pendingWebPermissionRequest;
+                      pendingWebPermissionRequest = null;
+                      boolean allGranted = grantResults.length > 0;
+                      for (int r : grantResults) {{
+                          if (r != PackageManager.PERMISSION_GRANTED) {{
+                              allGranted = false;
+                              break;
+                          }}
+                      }}
+                      runOnUiThread(() -> {{
+                          if (allGranted) {{
+                              req.grant(req.getResources());
+                          }} else {{
+                              req.deny();
+                          }}
+                      }});
+                  }}
+              }}
+          }}
+          """.replace('\n          ', '\n'))
+
           gradle = Path('android/app/build.gradle')
           gtext = gradle.read_text()
           run_num = os.environ.get('RUN_NUM', '1')
-          import json
           pkg_ver = json.loads(Path('package.json').read_text()).get('version', '5.0.0')
           gtext = re.sub(r'versionCode\s+\d+', f'versionCode {run_num}', gtext, count=1)
           gtext = re.sub(r'versionName\s+"[^"]+"', f'versionName "{pkg_ver}"', gtext, count=1)

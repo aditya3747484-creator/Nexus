@@ -8,10 +8,10 @@ let failureStreak = 0;
 let lastHeartbeatAt = 0;
 let lastUsersSyncAt = 0;
 
-function nextDelayMs() {
-  if (failureStreak === 0) return 10_000;
-  const base = Math.min(60_000, 5_000 * Math.pow(2, Math.min(failureStreak, 4)));
-  const jitter = Math.floor(Math.random() * 1500);
+function nextDelayMs(hadFullBatch = false) {
+  if (failureStreak === 0) return hadFullBatch ? 400 : 3_000;
+  const base = Math.min(60_000, 4_000 * Math.pow(2, Math.min(failureStreak, 4)));
+  const jitter = Math.floor(Math.random() * 1200);
   return base + jitter;
 }
 
@@ -67,7 +67,7 @@ export async function syncRelayUsersNow() {
 }
 
 async function syncPendingFromRelay(io) {
-  if (!env.relayUrl || !env.fedoraSyncSecret) return;
+  if (!env.relayUrl || !env.fedoraSyncSecret) return false;
 
   const nowMs = Date.now();
   if (nowMs - lastUsersSyncAt >= 5 * 60_000) {
@@ -85,7 +85,7 @@ async function syncPendingFromRelay(io) {
       await relayFetch('/relay/fedora/heartbeat', { method: 'POST', body: '{}' });
       lastHeartbeatAt = now;
     }
-    return;
+    return false;
   }
 
   const synced = [];
@@ -195,6 +195,8 @@ async function syncPendingFromRelay(io) {
     });
     lastHeartbeatAt = Date.now();
   }
+
+  return pending.length >= 100;
 }
 
 export function startRelaySyncWorker(io) {
@@ -207,8 +209,9 @@ export function startRelaySyncWorker(io) {
 
   const tick = async () => {
     if (stopped) return;
+    let hadFullBatch = false;
     try {
-      await syncPendingFromRelay(io);
+      hadFullBatch = await syncPendingFromRelay(io);
       failureStreak = 0;
     } catch (err) {
       failureStreak += 1;
@@ -217,12 +220,12 @@ export function startRelaySyncWorker(io) {
       }
     } finally {
       if (!stopped) {
-        syncTimer = setTimeout(tick, nextDelayMs());
+        syncTimer = setTimeout(tick, nextDelayMs(hadFullBatch));
       }
     }
   };
 
-  syncTimer = setTimeout(tick, 3000);
+  syncTimer = setTimeout(tick, 1500);
 
   return () => {
     stopped = true;

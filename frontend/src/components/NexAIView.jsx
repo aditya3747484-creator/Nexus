@@ -34,7 +34,7 @@ function renderInlineFormatting(line) {
     }
     if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
       return (
-        <code key={i} className="px-1.5 py-0.5 rounded-md bg-black/30 font-mono text-[11px]">
+        <code key={i} className="px-1.5 py-0.5 rounded-md bg-black/30 font-mono text-[11px] break-all">
           {tok.slice(1, -1)}
         </code>
       );
@@ -51,7 +51,7 @@ function formatMessageText(text = '') {
       return (
         <pre
           key={idx}
-          className="my-2 overflow-x-auto rounded-xl bg-black/45 border border-white/10 p-3 text-[11px] font-mono leading-relaxed"
+          className="my-2 w-full max-w-full overflow-x-auto rounded-xl bg-black/45 border border-white/10 p-3 text-[11px] font-mono leading-relaxed"
         >
           <code>{inner}</code>
         </pre>
@@ -59,7 +59,7 @@ function formatMessageText(text = '') {
     }
     const lines = part.split('\n');
     return (
-      <div key={idx} className="space-y-1 break-words [overflow-wrap:anywhere]">
+      <div key={idx} className="min-w-0 max-w-full space-y-1 break-words [overflow-wrap:anywhere]">
         {lines.map((line, lIdx) => {
           if (!line.trim()) return <div key={lIdx} className="h-1" />;
           if (line.startsWith('### ')) {
@@ -628,8 +628,8 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
           </div>
         ) : (
           <>
-            <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-5">
-              <div className="max-w-3xl mx-auto space-y-4">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 sm:px-6 py-4 sm:py-5">
+              <div className="w-full max-w-3xl mx-auto space-y-3.5 sm:space-y-4 min-w-0">
                 {messages.length === 0 ? (
                   <div className="mt-6 sm:mt-12 space-y-5">
                     <div className="rounded-3xl border nx-card p-6 sm:p-8 text-center space-y-3 shadow-sm">
@@ -670,10 +670,12 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
                   messages.map((m) => {
                     const isUser = m.role === 'user';
                     return (
-                      <div key={m.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+                      <div key={m.id} className={`flex flex-col w-full min-w-0 ${isUser ? 'items-end' : 'items-start'}`}>
                         <div
-                          className={`max-w-[90%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-xs sm:text-sm shadow-sm ${
-                            isUser ? 'nx-accent-bg rounded-br-md' : 'border nx-card rounded-bl-md'
+                          className={`min-w-0 overflow-hidden rounded-2xl px-3.5 sm:px-4 py-3 text-[13px] sm:text-sm shadow-sm ${
+                            isUser
+                              ? 'max-w-[92%] sm:max-w-[78%] nx-accent-bg rounded-br-md'
+                              : 'w-full sm:w-auto max-w-full sm:max-w-[85%] border nx-card rounded-bl-md'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-4 mb-1.5">
@@ -726,7 +728,7 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
                             </div>
                           )}
 
-                          <div className="leading-relaxed">
+                          <div className="leading-relaxed min-w-0 max-w-full break-words [overflow-wrap:anywhere]">
                             {m.content ? formatMessageText(m.content) : <span className="opacity-60 animate-pulse">Thinking...</span>}
                           </div>
                         </div>

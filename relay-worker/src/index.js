@@ -1,3 +1,5 @@
+import { DurableObject } from 'cloudflare:workers';
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_PAYLOAD_BYTES = 32 * 1024;
 
@@ -9,7 +11,10 @@ function corsHeaders(request, env) {
     .filter(Boolean);
 
   const isPagesOrigin = /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(origin);
-  const isCapacitorOrigin = origin === 'https://localhost' || origin === 'http://localhost' || origin === 'capacitor://localhost';
+  const isCapacitorOrigin =
+    origin === 'https://localhost' ||
+    origin === 'http://localhost' ||
+    origin === 'capacitor://localhost';
   const allowOrigin =
     allowed.length === 0
       ? '*'
@@ -102,11 +107,8 @@ function base64UrlToUint8Array(str) {
   return out;
 }
 
-async function verifyDeviceJwt(request, env) {
-  const auth = request.headers.get('Authorization') || '';
-  if (!auth.startsWith('Bearer ')) return null;
-  const token = auth.slice(7).trim();
-  const parts = token.split('.');
+async function verifyDeviceJwtToken(token, env) {
+  const parts = String(token || '').split('.');
   if (parts.length !== 3 || !env.RELAY_JWT_SECRET) return null;
 
   try {
@@ -145,6 +147,12 @@ async function verifyDeviceJwt(request, env) {
   }
 }
 
+async function verifyDeviceJwt(request, env) {
+  const auth = request.headers.get('Authorization') || '';
+  if (!auth.startsWith('Bearer ')) return null;
+  return verifyDeviceJwtToken(auth.slice(7).trim(), env);
+}
+
 function verifyFedoraAuth(request, env) {
   const auth = request.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ') || !env.FEDORA_SYNC_SECRET) return false;
@@ -162,6 +170,39 @@ function computeServerStatus(row) {
   return 'offline';
 }
 
+async function notifyPairRoom(env, eventPayload) {
+  if (!env.RELAY_ROOM) return;
+  try {
+    const id = env.RELAY_ROOM.idFromName('global-pair');
+    const stub = env.RELAY_ROOM.get(id);
+    await stub.fetch('https://relay-room.internal/broadcast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(eventPayload)
+    });
+  } catch {
+    // Non-fatal: D1 fallback polling still delivers
+  }
+}
+
+async function sendNtfyWakeup(env, title, message) {
+  const topic = String(env.NTFY_TOPIC || '').trim();
+  if (!topic) return;
+  const baseUrl = String(env.NTFY_URL || 'https://ntfy.sh').replace(/\/+$/, '');
+  try {
+    await fetch(`${baseUrl}/${encodeURIComponent(topic)}`, {
+      method: 'POST',
+      headers: {
+        Title: title,
+        Priority: 'high',
+        Tags: 'speech_balloon'
+      },
+      body: message
+    });
+  } catch {
+    // Optional notification failure should never block relay
+  }
+}
 
 function extractYtText(obj) {
   if (!obj) return '';
@@ -256,8 +297,78 @@ async function fetchEdgeYouTubeSearch(query, { isMusic = false } = {}) {
   return videos;
 }
 
+export class PairRelayRoom extends DurableObject {
+  async fetch(request) {
+    const url = new URL(request.url);
+
+    if (url.pathname === '/ws') {
+      if (request.headers.get('Upgrade') !== 'websocket') {
+        return new Response('Expected WebSocket', { status: 426 });
+      }
+      const userId = url.searchParams.get('userId') || '';
+      const deviceId = url.searchParams.get('deviceId') || '';
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+
+      const tags = [];
+      if (userId) tags.push(`user:${userId}`);
+      if (deviceId) tags.push(`device:${deviceId}`);
+      this.ctx.acceptWebSocket(server, tags);
+
+      server.send(JSON.stringify({ type: 'relay:connected', userId, deviceId, ts: new Date().toISOString() }));
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    if (url.pathname === '/broadcast' && request.method === 'POST') {
+      const payload = await request.json().catch(() => null);
+      if (!payload) return new Response('Bad payload', { status: 400 });
+      const text = JSON.stringify(payload);
+      const targetUserIds = Array.isArray(payload.targetUserIds) ? payload.targetUserIds.map(String) : null;
+
+      const sockets = targetUserIds && targetUserIds.length > 0
+        ? targetUserIds.flatMap((uid) => this.ctx.getWebSockets(`user:${uid}`))
+        : this.ctx.getWebSockets();
+
+      const seen = new Set();
+      for (const ws of sockets) {
+        if (seen.has(ws)) continue;
+        seen.add(ws);
+        try {
+          ws.send(text);
+        } catch {
+          try { ws.close(1011, 'Send failed'); } catch {}
+        }
+      }
+      return new Response(JSON.stringify({ ok: true, deliveredSockets: seen.size }), {
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+
+    return new Response('Not found', { status: 404 });
+  }
+
+  async webSocketMessage(ws, message) {
+    try {
+      const data = typeof message === 'string' ? JSON.parse(message) : null;
+      if (data?.type === 'ping') {
+        ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
+      }
+    } catch {
+      // Ignore malformed client frames
+    }
+  }
+
+  async webSocketClose(ws) {
+    try { ws.close(1000, 'Closed'); } catch {}
+  }
+
+  async webSocketError(ws) {
+    try { ws.close(1011, 'Error'); } catch {}
+  }
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders(request, env) });
     }
@@ -266,6 +377,24 @@ export default {
     const path = url.pathname;
 
     try {
+      // 0. Real-Time WebSocket Upgrade via Durable Object
+      if (path === '/relay/ws' && request.method === 'GET') {
+        const token = url.searchParams.get('token') || '';
+        const claims = await verifyDeviceJwtToken(token, env);
+        if (!claims) {
+          return new Response('Unauthorized device', { status: 401 });
+        }
+        if (!env.RELAY_ROOM) {
+          return new Response('Relay WebSocket room not configured', { status: 503 });
+        }
+        const id = env.RELAY_ROOM.idFromName('global-pair');
+        const stub = env.RELAY_ROOM.get(id);
+        const wsUrl = new URL('https://relay-room.internal/ws');
+        wsUrl.searchParams.set('userId', String(claims.userId));
+        wsUrl.searchParams.set('deviceId', String(claims.deviceId));
+        return stub.fetch(new Request(wsUrl.toString(), request));
+      }
+
       // 1. Relay & Fedora Health
       if (path === '/relay/health' && request.method === 'GET') {
         const row = await env.DB.prepare(
@@ -274,6 +403,8 @@ export default {
         return jsonResponse(
           {
             relay: 'online',
+            websocket: Boolean(env.RELAY_ROOM),
+            retentionDays: Math.max(1, Number.parseInt(String(env.RETENTION_DAYS || '5'), 10) || 5),
             fedoraStatus: computeServerStatus(row),
             lastHeartbeatAt: row?.last_heartbeat_at || null,
             lastSyncAt: row?.last_sync_at || null
@@ -284,7 +415,7 @@ export default {
         );
       }
 
-      // 2. Phone: Submit message idempotently
+      // 2. Phone: Submit message idempotently + Instant Durable Object Push
       if (path === '/relay/messages' && request.method === 'POST') {
         const claims = await verifyDeviceJwt(request, env);
         if (!claims) return jsonResponse({ error: 'Unauthorized device' }, 401, request, env);
@@ -334,6 +465,9 @@ export default {
           );
         }
 
+        const senderId = String(claims.userId);
+        const senderDeviceId = String(claims.deviceId);
+
         await env.DB.prepare(
           `INSERT INTO relay_messages (
              client_message_id, conversation_id, sender_id, recipient_id, encrypted_payload,
@@ -344,17 +478,47 @@ export default {
           .bind(
             body.client_message_id,
             conversationId,
-            String(claims.userId),
+            senderId,
             recipientId,
             encryptedPayload,
             replyToClientId,
-            String(claims.deviceId),
+            senderDeviceId,
             seq,
             version,
             createdAt,
             nowIso
           )
           .run();
+
+        const pushedMessage = {
+          client_message_id: body.client_message_id,
+          conversation_id: conversationId,
+          sender_id: senderId,
+          recipient_id: recipientId,
+          encrypted_payload: encryptedPayload,
+          reply_to_client_id: replyToClientId,
+          sender_device_id: senderDeviceId,
+          client_sequence_number: seq,
+          message_version: version,
+          created_at: createdAt,
+          relay_received_at: nowIso,
+          relay_status: 'accepted',
+          delivery_status: 'pending',
+          sync_status: 'pending'
+        };
+
+        if (ctx?.waitUntil) {
+          ctx.waitUntil(
+            Promise.all([
+              notifyPairRoom(env, {
+                type: 'relay:message',
+                targetUserIds: [senderId, recipientId],
+                message: pushedMessage
+              }),
+              sendNtfyWakeup(env, 'Nexus Relay Message', 'New encrypted message waiting in Nexus')
+            ])
+          );
+        }
 
         return jsonResponse(
           {
@@ -372,7 +536,7 @@ export default {
         );
       }
 
-      // 3. Phone: Pull pending messages & sync status updates
+      // 3. Phone: Pull recent 5-day history & pending messages (newest 400 first, returned chronological)
       if (path === '/relay/messages/pending' && request.method === 'GET') {
         const claims = await verifyDeviceJwt(request, env);
         if (!claims) return jsonResponse({ error: 'Unauthorized device' }, 401, request, env);
@@ -383,11 +547,13 @@ export default {
            FROM relay_messages
            WHERE (recipient_id = ? AND (delivery_status = 'pending' OR sync_status != 'synchronised' OR created_at > ?))
               OR (sender_id = ? AND (sync_status != 'synchronised' OR created_at > ?))
-           ORDER BY created_at ASC, client_sequence_number ASC
-           LIMIT 200`
+           ORDER BY created_at DESC, client_sequence_number DESC
+           LIMIT 400`
         )
           .bind(String(claims.userId), since, String(claims.userId), since)
           .all();
+
+        const chronological = Array.isArray(results) ? results.slice().reverse() : [];
 
         const health = await env.DB.prepare(
           'SELECT status, last_heartbeat_at, last_sync_at FROM server_health WHERE id = 1'
@@ -395,7 +561,7 @@ export default {
 
         return jsonResponse(
           {
-            messages: results || [],
+            messages: chronological,
             fedoraStatus: computeServerStatus(health),
             lastSyncAt: health?.last_sync_at || null
           },
@@ -440,6 +606,17 @@ export default {
             .run();
         }
 
+        if ((deliveredIds.length > 0 || readIds.length > 0) && ctx?.waitUntil) {
+          ctx.waitUntil(
+            notifyPairRoom(env, {
+              type: 'relay:delivery',
+              deliveredIds,
+              readIds,
+              at: nowIso
+            })
+          );
+        }
+
         return jsonResponse({ ok: true }, 200, request, env);
       }
 
@@ -477,6 +654,7 @@ export default {
         const synced = Array.isArray(body.synced) ? body.synced.slice(0, 200) : [];
         const failed = Array.isArray(body.failed) ? body.failed.slice(0, 200) : [];
         const nowIso = new Date().toISOString();
+        const syncedIds = [];
 
         for (const item of synced) {
           const id = typeof item === 'string' ? item : item?.client_message_id;
@@ -489,6 +667,7 @@ export default {
           )
             .bind(syncedAt, String(id))
             .run();
+          syncedIds.push(String(id));
         }
 
         for (const item of failed) {
@@ -509,7 +688,17 @@ export default {
           .bind(nowIso, nowIso)
           .run();
 
-        return jsonResponse({ ok: true, syncedCount: synced.length }, 200, request, env);
+        if (syncedIds.length > 0 && ctx?.waitUntil) {
+          ctx.waitUntil(
+            notifyPairRoom(env, {
+              type: 'relay:synced',
+              syncedIds,
+              fedoraSyncedAt: nowIso
+            })
+          );
+        }
+
+        return jsonResponse({ ok: true, syncedCount: syncedIds.length }, 200, request, env);
       }
 
       // 7. Fedora: Heartbeat
@@ -669,7 +858,7 @@ export default {
         return jsonResponse({ ok: true, syncedUsers: users.length }, 200, request, env);
       }
 
-      // 1b. Edge YouTube discovery for Nextube & NexTune when Fedora is offline
+      // 11. Edge YouTube discovery for Nextube & NexTune when Fedora is offline
       if (path === '/relay/media/nextube-search' && request.method === 'GET') {
         const q = String(url.searchParams.get('q') || '').trim();
         if (!q) return jsonResponse({ items: [] }, 200, request, env);
@@ -691,15 +880,21 @@ export default {
   },
 
   async scheduled(_event, env) {
-    const days = Math.max(1, Number.parseInt(String(env.RETENTION_DAYS || '7'), 10) || 7);
+    const days = Math.max(1, Number.parseInt(String(env.RETENTION_DAYS || '5'), 10) || 5);
+    // Prune only messages that Fedora has permanently confirmed syncing, older than RETENTION_DAYS (5 days)
     await env.DB.prepare(
       `DELETE FROM relay_messages
-       WHERE sync_status = 'synchronised'
-         AND delivery_status IN ('delivered', 'read')
+       WHERE sync_status IN ('synchronised', 'synced')
          AND fedora_synced_at IS NOT NULL
          AND datetime(fedora_synced_at) <= datetime('now', ?)`
     )
       .bind(`-${days} days`)
       .run();
+
+    // Also prune stale login rate-limit rows older than 1 day
+    await env.DB.prepare(
+      `DELETE FROM relay_login_attempts
+       WHERE datetime(attempted_at) <= datetime('now', '-1 day')`
+    ).run();
   }
 };
