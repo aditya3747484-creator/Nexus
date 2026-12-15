@@ -1,4 +1,4 @@
-import { Room, RoomEvent, Track, ExternalE2EEKeyProvider } from 'livekit-client';
+import { Room, RoomEvent, Track } from 'livekit-client';
 import { loadCachedRelaySession, connectRelayWebSocket, DEFAULT_RELAY_URL } from './relayClient.js';
 
 const UNSYNCED_LOGS_KEY = 'nexcall:unsynced_call_logs';
@@ -35,19 +35,10 @@ function cleanupTemporarySessionData() {
   } catch {}
 }
 
-async function deriveRoomE2eePassphrase(callId, roomName) {
-  const enc = new TextEncoder();
-  const digest = await crypto.subtle.digest('SHA-256', enc.encode(`nx-e2ee:${callId}:${roomName}`));
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
 class NexCallManager {
   constructor() {
     this.listeners = new Set();
     this.room = null;
-    this.keyProvider = null;
     this.durationTimer = null;
     this.pollTimer = null;
     this.disconnectWs = null;
@@ -231,49 +222,40 @@ class NexCallManager {
     }
   }
 
-  async connectLiveKit({ livekitUrl, token, callId, roomName, callType }) {
-    await this.cleanupRoomOnly();
-
-    let e2eeOptions = undefined;
-    let e2eeActive = false;
-    try {
-      if (typeof RTCRtpSender !== 'undefined' && ('createEncodedStreams' in RTCRtpSender.prototype || 'transform' in RTCRtpSender.prototype)) {
-        const provider = new ExternalE2EEKeyProvider();
-        const keyStr = await deriveRoomE2eePassphrase(callId, roomName);
-        await provider.setKey(keyStr);
-        this.keyProvider = provider;
-        e2eeOptions = { keyProvider: provider };
-        e2eeActive = true;
+  attachRemoteTrack(track) {
+    if (!track) return;
+    if (track.kind === Track.Kind.Video) {
+      this.setState({ remoteVideoTrack: track });
+    } else if (track.kind === Track.Kind.Audio) {
+      const exists = this.state.remoteAudioTracks.some((t) => t === track || (t.sid && t.sid === track.sid));
+      if (!exists) {
+        this.setState({ remoteAudioTracks: [...this.state.remoteAudioTracks, track] });
       }
-    } catch {
-      e2eeActive = false;
     }
+  }
+
+  async connectLiveKit({ livekitUrl, token, callType }) {
+    await this.cleanupRoomOnly();
 
     const room = new Room({
       adaptiveStream: true,
-      dynacast: true,
-      ...(e2eeOptions ? { e2ee: e2eeOptions } : {})
+      dynacast: true
     });
     this.room = room;
-
-    if (e2eeActive) {
-      try {
-        await room.setE2EEEnabled(true);
-      } catch {
-        e2eeActive = false;
-      }
-    }
 
     room.on(RoomEvent.ConnectionStateChanged, (connState) => {
       this.setState({ connectionState: String(connState || 'connected') });
     });
 
-    room.on(RoomEvent.TrackSubscribed, (track) => {
-      if (track.kind === Track.Kind.Video) {
-        this.setState({ remoteVideoTrack: track });
-      } else if (track.kind === Track.Kind.Audio) {
-        this.setState({ remoteAudioTracks: [...this.state.remoteAudioTracks, track] });
+    room.on(RoomEvent.ParticipantConnected, () => {
+      if (this.state.status === 'outgoing') {
+        this.setState({ status: 'connected' });
+        this.startTimer();
       }
+    });
+
+    room.on(RoomEvent.TrackSubscribed, (track) => {
+      this.attachRemoteTrack(track);
     });
 
     room.on(RoomEvent.TrackUnsubscribed, (track) => {
@@ -305,17 +287,35 @@ class NexCallManager {
     });
 
     await room.connect(livekitUrl, token);
-    await room.localParticipant.setMicrophoneEnabled(true);
+
+    // Ensure browser audio playback is unlocked on mobile & desktop
+    await room.startAudio().catch(() => {});
+
+    // Attach any already-published remote tracks
+    for (const p of room.remoteParticipants.values()) {
+      for (const pub of p.trackPublications.values()) {
+        if (pub.isSubscribed && pub.track) {
+          this.attachRemoteTrack(pub.track);
+        }
+      }
+    }
+
+    await room.localParticipant.setMicrophoneEnabled(true).catch(() => {});
     let camOn = false;
+    let localVid = null;
     if (callType === 'video') {
-      await room.localParticipant.setCameraEnabled(true);
-      camOn = true;
+      const pub = await room.localParticipant.setCameraEnabled(true).catch(() => null);
+      if (pub?.track) {
+        localVid = pub.track;
+        camOn = true;
+      }
     }
 
     this.setState({
-      e2eeActive,
+      e2eeActive: false,
       muted: false,
       cameraEnabled: camOn,
+      localVideoTrack: localVid,
       connectionState: 'connected'
     });
   }
@@ -359,8 +359,6 @@ class NexCallManager {
       await this.connectLiveKit({
         livekitUrl: data.livekitUrl,
         token: data.token,
-        callId: data.callId,
-        roomName: data.roomName,
         callType
       });
     } catch (err) {
@@ -393,8 +391,6 @@ class NexCallManager {
       await this.connectLiveKit({
         livekitUrl: data.livekitUrl,
         token: data.token,
-        callId: data.callId,
-        roomName: data.roomName,
         callType: data.callType || this.state.callType
       });
       this.setState({ status: 'connected' });
@@ -458,7 +454,6 @@ class NexCallManager {
       } catch {}
       this.room = null;
     }
-    this.keyProvider = null;
   }
 
   async cleanupRoom() {
@@ -492,8 +487,11 @@ class NexCallManager {
   async toggleCamera() {
     if (!this.room) return;
     const nextCam = !this.state.cameraEnabled;
-    await this.room.localParticipant.setCameraEnabled(nextCam).catch(() => {});
-    this.setState({ cameraEnabled: nextCam });
+    const pub = await this.room.localParticipant.setCameraEnabled(nextCam).catch(() => null);
+    this.setState({
+      cameraEnabled: nextCam,
+      localVideoTrack: nextCam ? (pub?.track || this.state.localVideoTrack) : null
+    });
   }
 
   async switchCamera() {
@@ -501,8 +499,8 @@ class NexCallManager {
     const nextFacing = this.state.facingMode === 'user' ? 'environment' : 'user';
     try {
       await this.room.localParticipant.setCameraEnabled(false);
-      await this.room.localParticipant.setCameraEnabled(true, { facingMode: nextFacing });
-      this.setState({ facingMode: nextFacing });
+      const pub = await this.room.localParticipant.setCameraEnabled(true, { facingMode: nextFacing });
+      this.setState({ facingMode: nextFacing, localVideoTrack: pub?.track || null });
     } catch {}
   }
 

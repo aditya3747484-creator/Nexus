@@ -432,14 +432,14 @@ export default function NexTuneView({
             handlePlayItem(item, list);
           }
         }}
-        className={`group relative flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl transition-colors cursor-pointer min-h-[64px] ${
+        className={`group relative flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl transition-colors cursor-pointer min-h-[56px] sm:min-h-[64px] ${
           active
             ? 'bg-emerald-500/15 border border-emerald-500/35'
             : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.07]'
         }`}
       >
         <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          <div className="h-13 w-13 sm:h-14 sm:w-14 rounded-xl shrink-0 overflow-hidden relative bg-zinc-800/60 shadow-sm">
+          <div className="h-11 w-11 sm:h-14 sm:w-14 rounded-xl shrink-0 overflow-hidden relative bg-zinc-800/60 shadow-sm">
             <img
               src={item.thumbnailUrl || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`}
               alt=""
@@ -460,13 +460,13 @@ export default function NexTuneView({
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className={`text-sm sm:text-[15px] font-semibold truncate flex items-center gap-1.5 ${active ? 'text-emerald-400' : ''}`}>
+            <div className={`text-[13px] sm:text-[15px] font-semibold truncate flex items-center gap-1.5 ${active ? 'text-emerald-400' : ''}`}>
               <span className="truncate">{item.title}</span>
               {active && listenTogether && (
                 <Radio className="h-3.5 w-3.5 text-rose-400 shrink-0 animate-pulse" />
               )}
             </div>
-            <div className="text-xs sm:text-[13px] nx-text-muted truncate mt-0.5">
+            <div className="text-[11px] sm:text-[13px] nx-text-muted truncate mt-0.5">
               {item.artist}
               {item.durationText ? ` • ${item.durationText}` : ''}
             </div>
@@ -479,7 +479,7 @@ export default function NexTuneView({
             onClick={() => toggleLike(item)}
             title={isLiked ? 'Remove from Liked' : 'Like song'}
             aria-label={isLiked ? 'Remove from Liked' : 'Like song'}
-            className={`min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition-colors ${
+            className={`h-8 w-8 sm:h-10 sm:w-10 rounded-full flex items-center justify-center transition-colors ${
               isLiked ? 'text-rose-500 bg-rose-500/10' : 'nx-text-muted hover:text-rose-400 hover:bg-white/5'
             }`}
           >
@@ -494,7 +494,7 @@ export default function NexTuneView({
             }}
             title="React with emoji burst"
             aria-label="React with emoji burst"
-            className={`min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition-colors ${
+            className={`h-8 w-8 sm:h-10 sm:w-10 rounded-full flex items-center justify-center transition-colors ${
               reactPickerKey === rowKey
                 ? 'nx-accent-bg'
                 : 'nx-text-muted hover:text-rose-400 hover:bg-black/5 dark:hover:bg-white/10'
@@ -529,7 +529,7 @@ export default function NexTuneView({
             }}
             title="Song options"
             aria-label="Song options"
-            className={`min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition-colors ${
+            className={`h-8 w-8 sm:h-10 sm:w-10 rounded-full flex items-center justify-center transition-colors ${
               menuOpen
                 ? 'nx-accent-bg'
                 : 'nx-text-muted hover:text-[var(--nx-text)] hover:bg-black/5 dark:hover:bg-white/10'
@@ -600,7 +600,7 @@ export default function NexTuneView({
   const quickPicks = localRecs.length > 0 ? localRecs : history;
 
   return (
-    <div className="flex-1 overflow-y-auto pb-28">
+    <div className="flex-1 w-full max-w-full overflow-y-auto overflow-x-hidden pb-28">
       {/* 1. YT MUSIC-STYLE COMPACT STICKY HEADER */}
       {section !== 'search' ? (
         <div className="sticky top-0 z-30 nx-bg/95 backdrop-blur-md border-b border-[var(--nx-border)]">
@@ -789,7 +789,7 @@ export default function NexTuneView({
                       setQuery(m.query);
                       runSearch(m.query, 'all');
                     }}
-                    className={`min-w-[148px] sm:min-w-0 p-3.5 rounded-2xl border border-[var(--nx-border)] bg-gradient-to-br ${m.grad} text-left hover:scale-[1.02] transition-transform shrink-0`}
+                    className={`min-w-[126px] sm:min-w-0 p-3 sm:p-3.5 rounded-2xl border border-[var(--nx-border)] bg-gradient-to-br ${m.grad} text-left hover:scale-[1.02] transition-transform shrink-0`}
                   >
                     <div className="text-xs sm:text-sm font-bold">{m.label}</div>
                     <div className="text-[11px] nx-text-muted mt-0.5">Tap to play</div>
@@ -839,7 +839,7 @@ export default function NexTuneView({
                         key={`la-${item.videoId}`}
                         type="button"
                         onClick={() => handlePlayItem(item, history)}
-                        className="w-32 sm:w-36 shrink-0 text-left group space-y-2"
+                        className="w-28 sm:w-36 shrink-0 text-left group space-y-1.5"
                       >
                         <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-zinc-800/60 border border-[var(--nx-border)]">
                           <img
