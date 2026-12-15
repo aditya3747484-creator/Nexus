@@ -292,6 +292,19 @@ const NEXAI_TOOLS = [
   },
   {
     type: 'function',
+    name: 'generate_image',
+    description: 'Generate an image from a text prompt and display it inline in the chat.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'Detailed visual description of the image to generate' }
+      },
+      required: ['prompt'],
+      additionalProperties: false
+    }
+  },
+  {
+    type: 'function',
     name: 'start_call',
     description: 'Start an encrypted NexCall voice or video call with the user partner.',
     parameters: {
@@ -465,6 +478,59 @@ async function executeNexaiTool(name, args, ctx) {
     return { saved: true, fact, category };
   }
 
+  if (name === 'generate_image') {
+    const imgPrompt = String(args?.prompt || '').trim();
+    if (!imgPrompt) return { ok: false, error: 'Prompt is required.' };
+    if (env.OPENROUTER_API_KEY) {
+      try {
+        const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': 'https://nexus-aditya.pages.dev',
+            'X-Title': 'Nexus AI'
+          },
+          body: JSON.stringify({
+            model: 'google/gemini-2.5-flash-image-preview',
+            messages: [{ role: 'user', content: imgPrompt }],
+            modalities: ['image', 'text']
+          })
+        });
+        if (r.ok) {
+          const d = await r.json();
+          const imgUrl = d?.choices?.[0]?.message?.images?.[0]?.image_url?.url;
+          if (imgUrl) return { ok: true, markdown: `![${imgPrompt.slice(0, 60)}](${imgUrl})`, note: 'Include the exact markdown image string in your reply so the user sees the image.' };
+        }
+      } catch {}
+    }
+    if (env.GEMINI_API_KEY) {
+      try {
+        const r = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: imgPrompt }] }],
+              generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
+            })
+          }
+        );
+        if (r.ok) {
+          const d = await r.json();
+          const parts = d?.candidates?.[0]?.content?.parts || [];
+          const imgPart = parts.find((p) => p.inlineData?.data);
+          if (imgPart?.inlineData?.data) {
+            const mime = imgPart.inlineData.mimeType || 'image/png';
+            const dataUrl = `data:${mime};base64,${imgPart.inlineData.data}`;
+            return { ok: true, markdown: `![${imgPrompt.slice(0, 60)}](${dataUrl})`, note: 'Include the exact markdown image string in your reply so the user sees the image.' };
+          }
+        }
+      } catch {}
+    }
+    return { ok: false, error: 'Image generation is not available on the current API key/plan.' };
+  }
   if (name === 'navigate_app') {
     const allowedTabs = new Set(['home', 'chat', 'calls', 'music', 'nextube', 'jellyfin', 'games', 'together', 'plans', 'collections', 'nextcloud', 'settings']);
     const tab = String(args?.tab || '').trim();
@@ -701,8 +767,19 @@ async function callGeminiStream(env, { model, systemInstructions, contents, maxO
 }
 
 
-async function callOpenAICompatStream({ endpoint, apiKey, model, messages, maxOutputTokens, extraHeaders = {} }, onDelta) {
-  const resp = await fetch(endpoint, {
+async function callOpenAICompatStream({ endpoint, apiKey, model, messages, maxOutputTokens, tools = null, extraHeaders = {} }, onDelta) {
+  const openAiTools = Array.isArray(tools) && tools.length
+    ? tools.map((t) => ({
+        type: 'function',
+        function: {
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters
+        }
+      }))
+    : null;
+
+  const makeReq = async (useTools) => fetch(endpoint, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -712,10 +789,21 @@ async function callOpenAICompatStream({ endpoint, apiKey, model, messages, maxOu
     body: JSON.stringify({
       model,
       messages,
-      max_tokens: Number(maxOutputTokens) || 1600,
-      stream: true
+      max_tokens: Number(maxOutputTokens) || 1800,
+      stream: true,
+      ...(useTools && openAiTools ? { tools: openAiTools, tool_choice: 'auto' } : {})
     })
   });
+
+  let resp = await makeReq(true);
+  if (!resp.ok && openAiTools && (resp.status === 400 || resp.status === 404 || resp.status === 422)) {
+    const errPreview = await resp.text().catch(() => '');
+    if (/tool|function/i.test(errPreview)) {
+      resp = await makeReq(false);
+    } else {
+      throw new Error(`Provider error (${resp.status}): ${errPreview.slice(0, 260)}`);
+    }
+  }
 
   if (!resp.ok) {
     const errText = await resp.text().catch(() => '');
@@ -725,6 +813,11 @@ async function callOpenAICompatStream({ endpoint, apiKey, model, messages, maxOu
   const reader = resp.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let assistantText = '';
+  const toolCallsByIndex = new Map();
+  let inputTokens = 0;
+  let outputTokens = 0;
+
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
@@ -738,11 +831,36 @@ async function callOpenAICompatStream({ endpoint, apiKey, model, messages, maxOu
       if (!dataStr || dataStr === '[DONE]') continue;
       try {
         const parsed = JSON.parse(dataStr);
-        const delta = parsed?.choices?.[0]?.delta?.content || '';
-        if (delta) onDelta(delta);
+        if (parsed?.usage) {
+          inputTokens = Number(parsed.usage.prompt_tokens || inputTokens);
+          outputTokens = Number(parsed.usage.completion_tokens || outputTokens);
+        }
+        const deltaObj = parsed?.choices?.[0]?.delta;
+        if (!deltaObj) continue;
+        if (deltaObj.content) {
+          assistantText += deltaObj.content;
+          onDelta(deltaObj.content);
+        }
+        if (Array.isArray(deltaObj.tool_calls)) {
+          for (const tc of deltaObj.tool_calls) {
+            const idx = tc.index ?? 0;
+            const prev = toolCallsByIndex.get(idx) || {
+              id: tc.id || `call_${idx}_${Date.now()}`,
+              type: 'function',
+              function: { name: '', arguments: '' }
+            };
+            if (tc.id) prev.id = tc.id;
+            if (tc.function?.name) prev.function.name += tc.function.name;
+            if (tc.function?.arguments) prev.function.arguments += tc.function.arguments;
+            toolCallsByIndex.set(idx, prev);
+          }
+        }
       } catch {}
     }
   }
+
+  const toolCalls = Array.from(toolCallsByIndex.values()).filter((tc) => tc.function?.name);
+  return { assistantText, toolCalls, inputTokens, outputTokens };
 }
 
 export default {
@@ -1001,7 +1119,7 @@ export default {
         const prefLang = String(pers.language || 'English').trim().slice(0, 32) || 'English';
         const respLength = ['concise', 'balanced', 'detailed'].includes(pers.responseLength) ? pers.responseLength : 'balanced';
         const customInst = String(pers.customInstructions || '').trim().slice(0, 600);
-        const persDirectives = `\nAssistant Name: ${assistantName}. Style: ${responseStyle}. Language: ${prefLang}. Length: ${respLength}. Format cleanly with Markdown (headings, bullet lists, comparison tables, syntax-tagged code blocks, and clickable links) whenever helpful.${customInst ? ` Custom user instructions: ${customInst}` : ''}`;
+        const persDirectives = `\nAssistant Name: ${assistantName}. Style: ${responseStyle}. Language: ${prefLang}. Length: ${respLength}. Format cleanly with Markdown (headings, bullet lists, comparison tables, syntax-tagged code blocks, LaTeX math using $...$ or $$...$$, and clickable links) whenever helpful. Use your built-in tools (search_music, request_music_playback, search_videos, request_video_playback, generate_image, navigate_app, start_call) whenever the user asks to play music/videos, generate images, or open an app section.${customInst ? ` Custom user instructions: ${customInst}` : ''}`;
         const systemInstructions = disguised
           ? `You are NexAI, a smart AI assistant built into the NexTune & Nextube media app. ` +
             `You can search music (NexTune), search videos (Nextube), play songs or videos in the app (interactive cards appear automatically when you call search_music or search_videos), analyze uploaded images/PDFs/files, and answer any question. ` +
@@ -1100,31 +1218,66 @@ export default {
               const endpoint = isGroq
                 ? 'https://api.groq.com/openai/v1/chat/completions'
                 : 'https://openrouter.ai/api/v1/chat/completions';
+
+              const imageAtts = attachments.filter((a) => a.dataBase64 && a.mimeType?.startsWith('image/'));
+              const textAtts = attachments.filter((a) => a.textContent).map((a) => `\n[File: ${a.name}]\n${a.textContent}`).join('');
+              const userContent = imageAtts.length > 0
+                ? [
+                    { type: 'text', text: `${prompt}${textAtts}` },
+                    ...imageAtts.map((a) => ({ type: 'image_url', image_url: { url: `data:${a.mimeType};base64,${a.dataBase64}` } }))
+                  ]
+                : `${prompt}${textAtts}`;
+
               const compatMsgs = [
                 { role: 'system', content: systemInstructions },
                 ...inputItems.slice(0, -1).map((m) => ({ role: m.role, content: m.content })),
-                {
-                  role: 'user',
-                  content: [
-                    prompt,
-                    ...attachments.filter((a) => a.textContent).map((a) => `\n[File: ${a.name}]\n${a.textContent}`)
-                  ].join('')
-                }
+                { role: 'user', content: userContent }
               ];
-              await callOpenAICompatStream(
-                {
-                  endpoint,
-                  apiKey,
-                  model: realModel,
-                  messages: compatMsgs,
-                  maxOutputTokens: settings.max_output_tokens,
-                  extraHeaders: isGroq ? {} : { 'HTTP-Referer': 'https://nexus-aditya.pages.dev', 'X-Title': 'Nexus AI' }
-                },
-                (delta) => {
-                  fullText += delta;
-                  emit('delta', { text: delta });
+
+              for (let step = 0; step < 3; step += 1) {
+                const res = await callOpenAICompatStream(
+                  {
+                    endpoint,
+                    apiKey,
+                    model: realModel,
+                    messages: compatMsgs,
+                    maxOutputTokens: settings.max_output_tokens,
+                    tools: NEXAI_TOOLS,
+                    extraHeaders: isGroq ? {} : { 'HTTP-Referer': 'https://nexus-aditya.pages.dev', 'X-Title': 'Nexus AI' }
+                  },
+                  (delta) => {
+                    fullText += delta;
+                    emit('delta', { text: delta });
+                  }
+                );
+                totalIn += res.inputTokens || 0;
+                totalOut += res.outputTokens || 0;
+                if (!res.toolCalls.length) break;
+
+                compatMsgs.push({
+                  role: 'assistant',
+                  content: res.assistantText || null,
+                  tool_calls: res.toolCalls
+                });
+                for (const tc of res.toolCalls) {
+                  const fnName = tc.function.name;
+                  emit('tool_status', { name: fnName });
+                  let parsedArgs = {};
+                  try { parsedArgs = JSON.parse(tc.function.arguments || '{}'); } catch {}
+                  const result = await executeNexaiTool(fnName, parsedArgs, {
+                    env,
+                    authHeader,
+                    userId: user.userId,
+                    emit,
+                    disguised
+                  });
+                  compatMsgs.push({
+                    role: 'tool',
+                    tool_call_id: tc.id,
+                    content: JSON.stringify(result)
+                  });
                 }
-              );
+              }
             } else {
               const openaiLatestContent = [{ type: 'input_text', text: prompt }];
               for (const att of attachments) {

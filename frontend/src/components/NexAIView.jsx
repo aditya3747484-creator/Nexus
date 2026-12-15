@@ -28,7 +28,8 @@ import {
   Pencil,
   Search,
   Bot,
-  Cpu
+  Cpu,
+  Download
 } from 'lucide-react';
 import { nexaiFetch, streamNexaiChat, getNexaiBaseUrl } from '../utils/nexaiClient.js';
 
@@ -50,24 +51,65 @@ const SUGGESTION_PROMPTS = [
   { label: 'Check Fedora server', prompt: 'Check the status of my Fedora home server and cloud services' }
 ];
 
+const LANG_EXT = {
+  python: 'py', py: 'py', javascript: 'js', js: 'js', jsx: 'jsx', typescript: 'ts', ts: 'ts', tsx: 'tsx',
+  html: 'html', css: 'css', json: 'json', csv: 'csv', sql: 'sql', markdown: 'md', md: 'md',
+  bash: 'sh', sh: 'sh', yaml: 'yml', yml: 'yml', xml: 'xml', java: 'java', cpp: 'cpp', c: 'c'
+};
+
+function triggerTextDownload(filename, content, mimeType = 'text/plain;charset=utf-8') {
+  try {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {}
+}
+
+function renderKatexHtml(expr, displayMode) {
+  try {
+    if (typeof window !== 'undefined' && window.katex?.renderToString) {
+      return window.katex.renderToString(expr, { displayMode, throwOnError: false });
+    }
+  } catch {}
+  return null;
+}
+
 function CodeBlock({ lang, code }) {
   const [copied, setCopied] = useState(false);
+  const ext = LANG_EXT[String(lang || '').trim().toLowerCase()] || 'txt';
   return (
     <div className="my-2.5 rounded-xl overflow-hidden border border-cyan-500/20 bg-[#040812]">
       <div className="flex items-center justify-between px-3 py-1.5 bg-[#0B1324] border-b border-white/10 text-[10px] text-cyan-300/80 font-mono">
         <span className="uppercase tracking-wider">{lang || 'code'}</span>
-        <button
-          type="button"
-          onClick={() => {
-            navigator.clipboard?.writeText(code).catch(() => {});
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          }}
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-white/10 text-slate-300 transition-colors"
-        >
-          {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => triggerTextDownload(`nexai-file.${ext}`, code)}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-white/10 text-slate-300 transition-colors"
+            title={`Download as .${ext}`}
+          >
+            <Download className="h-3 w-3" />
+            <span>.{ext}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard?.writeText(code).catch(() => {});
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-white/10 text-slate-300 transition-colors"
+          >
+            {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
       </div>
       <pre className="p-3 overflow-x-auto text-[12px] font-mono leading-relaxed text-slate-200">
         <code>{code}</code>
@@ -77,20 +119,39 @@ function CodeBlock({ lang, code }) {
 }
 
 function renderInlineFormatting(line) {
-  const tokenRe = /(!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g;
+  const tokenRe = /(!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\)|\$\$[^$]+\$\$|\$[^$\n]+\$|\\\([^)]+\\\)|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g;
   const tokens = String(line).split(tokenRe);
   return tokens.map((tok, i) => {
-    const imgMatch = tok.match(/^!\[([^\]]*)\]\((https?:\/\/[^)]+)\)$/);
+    const imgMatch = tok.match(/^!\[([^\]]*)\]\(((?:https?:\/\/|data:image\/)[^)]+)\)$/);
     if (imgMatch) {
       return (
-        <a key={i} href={imgMatch[2]} target="_blank" rel="noopener noreferrer" className="block my-2">
+        <div key={i} className="my-2 inline-block max-w-full">
           <img
             src={imgMatch[2]}
             alt={imgMatch[1] || 'Image'}
             className="max-h-72 rounded-xl border border-cyan-500/20 object-contain bg-black/30"
           />
-        </a>
+          <a
+            href={imgMatch[2]}
+            download="nexai-image.png"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-1 inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:underline"
+          >
+            <Download className="h-3 w-3" />
+            <span>Download Image</span>
+          </a>
+        </div>
       );
+    }
+    if ((tok.startsWith('$$') && tok.endsWith('$$') && tok.length > 4) || (tok.startsWith('$') && tok.endsWith('$') && tok.length > 2) || (tok.startsWith('\\(') && tok.endsWith('\\)') && tok.length > 4)) {
+      const isDisp = tok.startsWith('$$');
+      const expr = isDisp ? tok.slice(2, -2).trim() : tok.startsWith('$') ? tok.slice(1, -1).trim() : tok.slice(2, -2).trim();
+      const html = renderKatexHtml(expr, isDisp);
+      if (html) {
+        return <span key={i} className={isDisp ? 'block my-2 overflow-x-auto' : 'inline-block align-middle px-0.5'} dangerouslySetInnerHTML={{ __html: html }} />;
+      }
+      return <code key={i} className="px-1.5 py-0.5 rounded bg-cyan-950/50 text-cyan-200 font-mono text-xs">{expr}</code>;
     }
     const linkMatch = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
     if (linkMatch) {
@@ -155,8 +216,21 @@ function RichMarkdown({ text = '' }) {
               rows.push(cells);
               i += 1;
             }
+            const csvText = [headerCells, ...rows].map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
             blocks.push(
-              <div key={`tbl-${i}`} className="my-2 overflow-x-auto rounded-xl border border-cyan-500/20 bg-[#081020]">
+              <div key={`tbl-${i}`} className="my-2 overflow-hidden rounded-xl border border-cyan-500/20 bg-[#081020]">
+                <div className="flex items-center justify-between px-3 py-1 bg-[#0B1324] border-b border-white/10 text-[10px] text-cyan-300/80">
+                  <span>Table ({rows.length} rows)</span>
+                  <button
+                    type="button"
+                    onClick={() => triggerTextDownload('nexai-table.csv', csvText, 'text/csv;charset=utf-8')}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-white/10 text-slate-300"
+                  >
+                    <Download className="h-3 w-3" />
+                    <span>CSV</span>
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-cyan-500/10 border-b border-cyan-500/20">
@@ -179,7 +253,36 @@ function RichMarkdown({ text = '' }) {
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
+            );
+            continue;
+          }
+
+          if (line.trim().startsWith('$$') || line.trim().startsWith('\\[')) {
+            const endDelim = line.trim().startsWith('$$') ? '$$' : '\\]';
+            let mathBuf = line.trim().slice(2);
+            if (mathBuf.endsWith(endDelim) && mathBuf.length >= 2) {
+              mathBuf = mathBuf.slice(0, -2);
+              i += 1;
+            } else {
+              i += 1;
+              while (i < lines.length && !lines[i].includes(endDelim)) {
+                mathBuf += '\n' + lines[i];
+                i += 1;
+              }
+              if (i < lines.length) {
+                mathBuf += '\n' + lines[i].split(endDelim)[0];
+                i += 1;
+              }
+            }
+            const html = renderKatexHtml(mathBuf.trim(), true);
+            blocks.push(
+              html ? (
+                <div key={`math-${i}`} className="my-2 overflow-x-auto py-1 text-center" dangerouslySetInnerHTML={{ __html: html }} />
+              ) : (
+                <pre key={`math-${i}`} className="my-2 p-2.5 rounded-xl bg-[#081020] text-cyan-200 font-mono text-xs overflow-x-auto">{mathBuf.trim()}</pre>
+              )
             );
             continue;
           }
