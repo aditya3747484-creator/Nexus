@@ -23,7 +23,8 @@ import {
   Phone,
   Video,
   Disc3,
-  Tv
+  Tv,
+  Eye
 } from 'lucide-react';
 import { getSocket } from '../utils/socket.js';
 import { apiFetch } from '../api/client.js';
@@ -420,6 +421,9 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
   ];
 
   const spaceRows = [
+    ...(currentUser?.activityAllowed
+      ? [{ id: 'activity', label: 'Partner Activity', desc: 'Live app status & Disguised mode indicator', icon: Eye, color: 'text-cyan-500 bg-cyan-500/10' }]
+      : []),
     { id: 'together', label: 'Together', desc: 'Memories, journal & shared moments', icon: Heart, color: 'text-rose-500 bg-rose-500/10' },
     { id: 'plans', label: 'Plans & Bucket List', desc: 'Trips, dates & future milestones', icon: Calendar, color: 'text-amber-500 bg-amber-500/10' },
     { id: 'collections', label: 'Collections', desc: 'Saved links, YouTube & favourite messages', icon: LayoutGrid, color: 'text-sky-500 bg-sky-500/10' },

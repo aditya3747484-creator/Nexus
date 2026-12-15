@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
+import { ensureActivitySchema } from './activity.js';
 import { env } from '../config/env.js';
 import crypto from 'node:crypto';
 import { hashPassword, hashToken, verifyPassword } from '../utils/crypto.js';
@@ -44,8 +45,9 @@ authRouter.post('/login', loginRateLimiter, async (req, res, next) => {
   const ipApprox = getApproxIp(req);
 
   try {
+    await ensureActivitySchema();
     const { rows } = await pool.query(
-      `SELECT u.id, u.username, u.email, u.display_name, u.avatar_url, u.password_hash, u.role, u.is_active, COALESCE(u.preferences, '{}'::jsonb) AS preferences,
+      `SELECT u.id, u.username, u.email, u.display_name, u.avatar_url, u.password_hash, u.role, u.is_active, COALESCE(u.activity_allowed, FALSE) AS activity_allowed, COALESCE(u.preferences, '{}'::jsonb) AS preferences,
               COALESCE(us.share_security_events, TRUE) AS share_security_events,
               COALESCE(us.notify_new_login, TRUE) AS notify_new_login
        FROM users u
@@ -161,6 +163,7 @@ authRouter.post('/login', loginRateLimiter, async (req, res, next) => {
         displayName: user.display_name,
         avatarUrl: user.avatar_url,
         role: user.role,
+        activityAllowed: Boolean(user.activity_allowed),
         preferences: user.preferences || {}
       }
     });

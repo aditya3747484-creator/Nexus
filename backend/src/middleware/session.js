@@ -1,6 +1,7 @@
 import session from 'express-session';
 import connectPgSimple from 'connect-pg-simple';
 import { pool } from '../db/pool.js';
+import { ensureActivitySchema } from '../routes/activity.js';
 import { env } from '../config/env.js';
 
 const PgSession = connectPgSimple(session);
@@ -34,9 +35,10 @@ export async function hydrateSessionUser(req, res, next) {
   }
 
   try {
+    await ensureActivitySchema();
     const { rows } = await pool.query(
       `SELECT
-         u.id, u.username, u.email, u.display_name, u.avatar_url, u.role, u.is_active, COALESCE(u.preferences, '{}'::jsonb) AS preferences,
+         u.id, u.username, u.email, u.display_name, u.avatar_url, u.role, u.is_active, COALESCE(u.activity_allowed, FALSE) AS activity_allowed, COALESCE(u.preferences, '{}'::jsonb) AS preferences,
          s.is_revoked
        FROM sessions s
        JOIN users u ON u.id = s.user_id
@@ -58,6 +60,7 @@ export async function hydrateSessionUser(req, res, next) {
       displayName: record.display_name,
       avatarUrl: record.avatar_url,
       role: record.role,
+      activityAllowed: Boolean(record.activity_allowed),
       preferences: record.preferences || {}
     };
 

@@ -76,7 +76,8 @@ function formatUptime(seconds = 0) {
 }
 
 export default function AdminDashboard() {
-  const [subTab, setSubTab] = useState('overview'); // 'overview' | 'sessions' | 'accounts' | 'database'
+  const [subTab, setSubTab] = useState('overview'); // 'overview' | 'sessions' | 'accounts' | 'activity' | 'diagnosis' | 'database'
+  const [adminActivity, setAdminActivity] = useState({ users: [], logs: [] });
   const [users, setUsers] = useState([]);
   const [system, setSystem] = useState(null);
   const [sessionsData, setSessionsData] = useState({ sessions: [], activeDevicesByUser: [] });
@@ -132,12 +133,13 @@ export default function AdminDashboard() {
   const loadAll = useCallback(async (filter = loginFilter) => {
     setRefreshing(true);
     try {
-      const [uRes, sRes, sessRes, loginRes, dbRes, annRes, ncRes, chatThreadsRes, notesRes] = await Promise.all([
+      const [uRes, sRes, sessRes, loginRes, dbRes, actRes, annRes, ncRes, chatThreadsRes, notesRes] = await Promise.all([
         apiFetch('/api/admin/users'),
         apiFetch('/api/admin/system'),
         apiFetch('/api/admin/sessions'),
         apiFetch(`/api/admin/login-events?status=${encodeURIComponent(filter)}&limit=100`),
         apiFetch('/api/admin/database'),
+        apiFetch('/api/admin/activity').catch(() => ({ users: [], logs: [] })),
         apiFetch('/api/admin/announcements').catch(() => ({ announcements: [] })),
         apiFetch('/api/admin/nextcloud/config').catch(() => null),
         apiFetch('/api/admin-chat/threads').catch(() => ({ threads: [] })),
@@ -154,6 +156,7 @@ export default function AdminDashboard() {
         summary: loginRes.summary || { total_24h: 0, success_24h: 0, failed_24h: 0 }
       });
       setDbData(dbRes);
+      if (actRes) setAdminActivity(actRes);
       setAnnouncements(annRes.announcements || []);
       const loadedThreads = chatThreadsRes?.threads || [];
       setChatThreads(loadedThreads);
@@ -468,10 +471,31 @@ export default function AdminDashboard() {
         .catch(() => {});
     };
     socket.on('admin_chat:message', onAdminChatMsg);
+    const onAdminActivityUpdate = (entry) => {
+      if (!entry?.userId) return;
+      setAdminActivity((prev) => ({
+        users: (prev.users || []).map((u) => (u.id === entry.userId ? { ...u, live: entry, isOnline: true } : u)),
+        logs: [
+          {
+            id: `live-${Date.now()}`,
+            user_id: entry.userId,
+            username: (prev.users || []).find((u) => u.id === entry.userId)?.username || '',
+            display_name: (prev.users || []).find((u) => u.id === entry.userId)?.display_name || '',
+            tab: entry.tab,
+            detail: entry.detail,
+            disguised: entry.disguised,
+            created_at: entry.updatedAt || new Date().toISOString()
+          },
+          ...(prev.logs || [])
+        ].slice(0, 50)
+      }));
+    };
     socket.on('admin_notes:updated', onNotesUpdated);
+    socket.on('activity:update', onAdminActivityUpdate);
     return () => {
       socket.off('admin_chat:message', onAdminChatMsg);
       socket.off('admin_notes:updated', onNotesUpdated);
+      socket.off('activity:update', onAdminActivityUpdate);
     };
   }, [selectedThreadUserId]);
 
@@ -482,6 +506,7 @@ export default function AdminDashboard() {
     { id: 'announcements', label: `Announcements (${announcements.length})`, icon: Megaphone },
     { id: 'admin-chat', label: 'Admin Chat', icon: MessageSquare },
     { id: 'notes', label: `Notes (${adminNotes.length})`, icon: StickyNote },
+    { id: 'activity', label: 'Activity Monitor', icon: Eye },
     { id: 'diagnosis', label: 'Diagnosis Mode', icon: HardDrive },
     { id: 'database', label: 'Database & Cleanup', icon: Database }
   ];
@@ -1033,6 +1058,34 @@ export default function AdminDashboard() {
 
             {u.role === 'user' && (
               <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const nextAllowed = !u.activityAllowed;
+                    try {
+                      await apiFetch(`/api/admin/users/${u.id}/activity-access`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ allowed: nextAllowed })
+                      });
+                      setFeedback({
+                        type: 'success',
+                        text: `Activity Tab ${nextAllowed ? 'enabled' : 'disabled'} for @${u.username}.`
+                      });
+                      await loadAll();
+                    } catch (err) {
+                      setFeedback({ type: 'error', text: err.message });
+                    }
+                  }}
+                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-medium ${
+                    u.activityAllowed
+                      ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-400'
+                      : 'nx-card-interactive nx-text-muted'
+                  }`}
+                  title="Allow this user to see the partner Activity tab"
+                >
+                  {u.activityAllowed ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                  <span>{u.activityAllowed ? 'Activity: On' : 'Activity: Off'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() =>
@@ -2386,6 +2439,75 @@ export default function AdminDashboard() {
                 ))}
               </div>
             )}
+          </section>
+        </div>
+      )}
+      {subTab === 'activity' && (
+        <div className="space-y-4">
+          <section className="rounded-2xl border nx-card p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold flex items-center gap-2">
+                  <Eye className="h-4 w-4 text-cyan-400" />
+                  Live User Activity Monitor
+                </h2>
+                <p className="text-xs nx-text-muted">Real-time app location &amp; Disguised mode status across all paired users</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => apiFetch('/api/admin/activity').then((r) => setAdminActivity(r)).catch(() => {})}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--nx-border)] nx-subtle text-xs font-semibold"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Refresh
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {(adminActivity.users || []).map((u) => (
+                <div key={u.id} className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold truncate">{u.display_name} <span className="text-xs font-normal nx-text-muted">(@{u.username})</span></div>
+                      <div className="text-[11px] nx-text-muted">
+                        Activity Tab Access: <strong className={u.activityAllowed ? 'text-cyan-400' : ''}>{u.activityAllowed ? 'Allowed' : 'Off'}</strong>
+                      </div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${u.isOnline ? 'bg-emerald-500/15 text-emerald-400' : 'bg-zinc-500/15 nx-text-muted'}`}>
+                      {u.isOnline ? 'Online' : 'Offline'}
+                    </span>
+                  </div>
+                  <div className={`rounded-xl px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 ${
+                    u.live?.disguised ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30' : 'bg-black/20'
+                  }`}>
+                    <span>{u.live?.disguised ? 'In Disguised Mode' : (u.live?.tab ? `In ${u.live.tab}` : 'No live session yet')}</span>
+                    {u.live?.updatedAt && (
+                      <span className="text-[10px] opacity-75">{new Date(u.live.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                    )}
+                  </div>
+                  {u.live?.detail && !u.live?.disguised && (
+                    <div className="text-[11px] nx-text-muted truncate">{u.live.detail}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border nx-card p-4 sm:p-5 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider nx-text-muted">Recent Activity Log</h3>
+            <div className="divide-y divide-[var(--nx-border)] max-h-80 overflow-y-auto text-xs">
+              {(adminActivity.logs || []).map((l) => (
+                <div key={l.id} className="py-2 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="font-semibold">{l.display_name || l.username}</span>{' '}
+                    <span className={l.disguised ? 'text-amber-400 font-semibold' : 'nx-text-muted'}>
+                      {l.disguised ? 'entered Disguised Mode' : `opened ${l.tab}`}
+                    </span>
+                    {l.detail && !l.disguised && <span className="text-[11px] nx-text-muted"> · {l.detail}</span>}
+                  </div>
+                  <span className="text-[10px] nx-text-muted shrink-0">{new Date(l.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                </div>
+              ))}
+            </div>
           </section>
         </div>
       )}

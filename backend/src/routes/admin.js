@@ -13,6 +13,7 @@ import { syncRelayUsersNow } from '../services/relaySync.js';
 import { isUserConnected } from '../realtime/presence.js';
 import { getApproxIp } from '../utils/ua.js';
 import { ensureNextcloudSchema } from './nextcloud.js';
+import { ensureActivitySchema, getLiveActivityForUser } from './activity.js';
 import { runServerDiagnostics, buildWeeklyReportMarkdown, generateAndSaveWeeklyReport, ensureDiagnosticsSchema } from '../services/diagnostics.js';
 
 export const adminRouter = Router();
@@ -22,10 +23,12 @@ adminRouter.use(requireAdmin);
 adminRouter.get('/users', async (_req, res, next) => {
   try {
     await ensureNextcloudSchema();
+    await ensureActivitySchema();
     const { rows } = await pool.query(
       `SELECT
          u.id, u.username, u.email, u.display_name, u.role, u.is_active, u.last_seen_at, u.created_at,
          u.nextcloud_allowed AS "nextcloudAllowed",
+         COALESCE(u.activity_allowed, FALSE) AS "activityAllowed",
          u.partner_id, p.username AS partner_username, p.display_name AS partner_display_name,
          COUNT(s.sid) FILTER (WHERE s.expire > NOW() AND s.is_revoked = FALSE)::int AS active_device_count,
          (
@@ -1381,6 +1384,55 @@ adminRouter.get('/metrics', async (req, res, next) => {
     }
     res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
     return res.status(200).send(lines.join('\n') + '\n');
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Per-user Activity Tab access toggle + Admin Live Activity Monitor
+adminRouter.patch('/users/:id/activity-access', async (req, res, next) => {
+  try {
+    await ensureActivitySchema();
+    const userId = String(req.params.id || '').trim();
+    const allowed = Boolean(req.body?.allowed);
+    const { rows } = await pool.query(
+      `UPDATE users SET activity_allowed = $1 WHERE id = $2 AND role = 'user'
+       RETURNING id, username, display_name, activity_allowed AS "activityAllowed"`,
+      [allowed, userId]
+    );
+    if (!rows[0]) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+    return res.status(200).json({ ok: true, user: rows[0] });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.get('/activity', async (_req, res, next) => {
+  try {
+    await ensureActivitySchema();
+    const [{ rows: users }, { rows: logs }] = await Promise.all([
+      pool.query(
+        `SELECT id, username, display_name, avatar_url, last_seen_at, COALESCE(activity_allowed, FALSE) AS "activityAllowed"
+         FROM users WHERE role = 'user' ORDER BY created_at ASC`
+      ),
+      pool.query(
+        `SELECT l.id, l.user_id, u.username, u.display_name, l.tab, l.detail, l.disguised, l.created_at
+         FROM user_activity_logs l
+         JOIN users u ON u.id = l.user_id
+         ORDER BY l.created_at DESC
+         LIMIT 50`
+      )
+    ]);
+
+    const liveUsers = users.map((u) => ({
+      ...u,
+      isOnline: isUserConnected(u.id),
+      live: getLiveActivityForUser(u.id)
+    }));
+
+    return res.status(200).json({ users: liveUsers, logs });
   } catch (err) {
     return next(err);
   }

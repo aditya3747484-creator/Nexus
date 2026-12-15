@@ -24,6 +24,7 @@ import {
   GripHorizontal,
   ArrowLeft,
   Sparkles,
+  Eye,
   Cloud,
   Phone
 } from 'lucide-react';
@@ -61,6 +62,7 @@ import JellyfinView from './components/JellyfinView.jsx';
 import NextcloudView from './components/NextcloudView.jsx';
 import AdminChatView from './components/AdminChatView.jsx';
 import NexAIView from './components/NexAIView.jsx';
+import ActivityView from './components/ActivityView.jsx';
 import NextubeView from './components/NextubeView.jsx';
 import DisguiseShell from './components/DisguiseShell.jsx';
 import NextubePlayer from './components/NextubePlayer.jsx';
@@ -1449,6 +1451,28 @@ export default function App() {
   };
 
   activeNextubeVideoRef.current = activeNextubeVideo;
+
+  useEffect(() => {
+    if (!user || user.role !== 'user') return undefined;
+    const disguisedNow = Boolean(stealthLocked);
+    const sendHeartbeat = () => {
+      let detail = '';
+      if (disguisedNow) {
+        detail = 'In Disguised Mode';
+      } else if (activeTab === 'music' && currentTrack?.title) {
+        detail = `${isPlaying ? 'Playing' : 'Paused'}: ${currentTrack.title}`;
+      } else if (activeTab === 'nextube' && activeNextubeVideo?.title) {
+        detail = `Watching: ${activeNextubeVideo.title}`;
+      }
+      apiFetch('/api/activity/heartbeat', {
+        method: 'POST',
+        body: JSON.stringify({ tab: activeTab, detail, disguised: disguisedNow })
+      }).catch(() => {});
+    };
+    sendHeartbeat();
+    const timer = setInterval(sendHeartbeat, 30000);
+    return () => clearInterval(timer);
+  }, [user?.id, user?.role, activeTab, stealthLocked, currentTrack?.title, isPlaying, activeNextubeVideo?.title]);
   const isStealth = user.role === 'user' && stealthLocked;
   const isFullScreenTab = user.role === 'user' && (activeTab === 'chat' || activeTab === 'music' || activeTab === 'nextube' || activeTab === 'admin-chat' || activeTab === 'nexai');
   const isTopBarLayout = appLayout === 'command' || appLayout === 'bento' || appLayout === 'cyberhud';
@@ -1472,6 +1496,7 @@ export default function App() {
           { id: 'together', label: 'Together', icon: Heart },
           { id: 'plans', label: 'Plans', icon: Calendar },
           { id: 'collections', label: 'Collections', icon: LayoutGrid },
+          ...(user.activityAllowed ? [{ id: 'activity', label: 'Activity', icon: Eye }] : []),
           { id: 'settings', label: 'Settings', icon: Settings }
         ]
       : [
@@ -1891,6 +1916,9 @@ export default function App() {
         )}
         {user.role === 'user' && activeTab === 'chat' && <ChatView currentUser={user} onBack={() => setActiveTab('home')} onOpenCalls={() => setActiveTab('calls')} />}
         {user.role === 'user' && activeTab === 'calls' && <NexCallHistoryView currentUser={user} />}
+        {user.role === 'user' && user.activityAllowed && activeTab === 'activity' && (
+          <ActivityView onBack={() => setActiveTab('home')} />
+        )}
         {user.role === 'user' && activeTab === 'music' && (
           <div className="flex-1 flex flex-col min-h-0 overflow-hidden nx-bg">
             <div className="shrink-0 border-b border-[var(--nx-border)] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-3 nx-surface">
@@ -2491,7 +2519,7 @@ export default function App() {
             type="button"
             onClick={() => setShowMobileMore(true)}
             className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[11px] font-medium ${
-              activeTab === 'nexai' || activeTab === 'calls' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'nextcloud' || activeTab === 'admin-chat' || activeTab === 'security' || activeTab === 'settings' || showMobileMore
+              activeTab === 'nexai' || activeTab === 'calls' || activeTab === 'activity' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'nextcloud' || activeTab === 'admin-chat' || activeTab === 'security' || activeTab === 'settings' || showMobileMore
                 ? 'nx-accent-text'
                 : 'nx-text-muted'
             }`}
@@ -2577,6 +2605,7 @@ export default function App() {
               {[
                 { id: 'nexai', label: 'NexAI', icon: Sparkles, color: 'text-cyan-400 bg-cyan-500/10' },
                 { id: 'calls', label: 'Call Logs', icon: Phone, color: 'text-emerald-500 bg-emerald-500/10' },
+                ...(user.activityAllowed ? [{ id: 'activity', label: 'Activity', icon: Eye, color: 'text-cyan-400 bg-cyan-500/10' }] : []),
                 { id: 'nextube', label: 'Nextube', icon: Tv, color: 'text-red-500 bg-red-500/10' },
                 { id: 'together', label: 'Together', icon: Heart, color: 'text-rose-500 bg-rose-500/10' },
                 { id: 'plans', label: 'Plans', icon: Calendar, color: 'text-amber-500 bg-amber-500/10' },
