@@ -292,11 +292,34 @@ jobs:
           gradle.write_text(gtext)
           PY
 
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('frontend/package-lock.json', 'frontend/capacitor.config.json') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Use Google Maven Central mirror (avoids 429 rate limits)
+        working-directory: frontend/android
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          bg = Path('build.gradle')
+          txt = bg.read_text()
+          mirror = 'maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }'
+          if mirror not in txt:
+              txt = txt.replace('mavenCentral()', f'{mirror}\n        mavenCentral()')
+              bg.write_text(txt)
+          PY
+
       - name: Build Debug APK
         working-directory: frontend/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon --max-workers=2
 
       - name: Upload Nexus-debug.apk
         uses: actions/upload-artifact@v4

@@ -32,15 +32,26 @@ function corsHeaders(request, env) {
 }
 
 
+function normalizeLivekitConfig(env) {
+  let url = String(env.LIVEKIT_URL || '').trim().replace(/\/+$/, '');
+  if (url.startsWith('https://')) url = 'wss://' + url.slice(8);
+  else if (url.startsWith('http://')) url = 'ws://' + url.slice(7);
+  const apiKey = String(env.LIVEKIT_API_KEY || '').trim();
+  const apiSecret = String(env.LIVEKIT_API_SECRET || '').trim();
+  return { url, apiKey, apiSecret };
+}
+
 async function signLivekitToken(apiKey, apiSecret, { identity, name, roomName, ttlSeconds = 7200 }) {
+  const cleanKey = String(apiKey || '').trim();
+  const cleanSecret = String(apiSecret || '').trim();
   const nowSec = Math.floor(Date.now() / 1000);
   const claims = {
-    iss: apiKey,
+    iss: cleanKey,
     sub: String(identity),
     name: String(name || identity),
     nbf: nowSec - 10,
     exp: nowSec + ttlSeconds,
-    jti: crypto.randomUUID(),
+    jti: String(identity),
     video: {
       roomJoin: true,
       room: String(roomName),
@@ -55,7 +66,7 @@ async function signLivekitToken(apiKey, apiSecret, { identity, name, roomName, t
   const signingInput = `${headerPart}.${payloadPart}`;
   const key = await crypto.subtle.importKey(
     'raw',
-    enc.encode(apiSecret),
+    enc.encode(cleanSecret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign']
@@ -930,6 +941,21 @@ export default {
 
 
       // 12. NexConnect / NexCall: Cloud-first E2EE LiveKit signaling & call history (independent of Fedora)
+      if (path === '/relay/calls/config-check' && request.method === 'GET') {
+        const auth = await verifyDeviceJwt(request, env);
+        if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
+        const lk = normalizeLivekitConfig(env);
+        let urlHost = '';
+        try { urlHost = new URL(lk.url.replace(/^ws/, 'http')).host; } catch {}
+        return jsonResponse({
+          hasUrl: Boolean(lk.url),
+          urlHost,
+          keyPrefix: lk.apiKey.slice(0, 6),
+          keyLen: lk.apiKey.length,
+          secretLen: lk.apiSecret.length
+        }, 200, request, env);
+      }
+
       if (path === '/relay/calls/initiate' && request.method === 'POST') {
         const auth = await verifyDeviceJwt(request, env);
         if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
@@ -970,7 +996,11 @@ export default {
           nowIso
         ).run();
 
-        const token = await signLivekitToken(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET, {
+        const lk = normalizeLivekitConfig(env);
+        if (!lk.apiKey.startsWith('API') && lk.apiSecret.startsWith('API')) {
+          return jsonResponse({ error: 'LIVEKIT_API_KEY and LIVEKIT_API_SECRET appear swapped in Cloudflare Worker secrets.' }, 500, request, env);
+        }
+        const token = await signLivekitToken(lk.apiKey, lk.apiSecret, {
           identity: String(auth.userId),
           name: callerName,
           roomName
@@ -1000,7 +1030,7 @@ export default {
           conversationId,
           roomName,
           callType,
-          livekitUrl: env.LIVEKIT_URL,
+          livekitUrl: lk.url,
           token,
           startedAt: nowIso
         }, 200, request, env);
@@ -1036,7 +1066,11 @@ export default {
         ).bind(String(auth.userId)).first();
         const myName = userRow?.display_name || userRow?.username || `User ${auth.userId}`;
 
-        const token = await signLivekitToken(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET, {
+        const lk = normalizeLivekitConfig(env);
+        if (!lk.apiKey.startsWith('API') && lk.apiSecret.startsWith('API')) {
+          return jsonResponse({ error: 'LIVEKIT_API_KEY and LIVEKIT_API_SECRET appear swapped in Cloudflare Worker secrets.' }, 500, request, env);
+        }
+        const token = await signLivekitToken(lk.apiKey, lk.apiSecret, {
           identity: String(auth.userId),
           name: myName,
           roomName: row.room_name
@@ -1053,7 +1087,7 @@ export default {
           callId,
           roomName: row.room_name,
           callType: row.call_type,
-          livekitUrl: env.LIVEKIT_URL,
+          livekitUrl: lk.url,
           token,
           answeredAt: nowIso
         }, 200, request, env);
