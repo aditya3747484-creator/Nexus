@@ -9,7 +9,8 @@ import {
   Clock,
   Cloud,
   CheckCircle2,
-  Shield
+  Shield,
+  Trash2
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { nexcallManager } from '../utils/nexcallManager.js';
@@ -47,6 +48,7 @@ export default function NexCallHistoryView({ currentUser }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState('all'); // 'all' | 'missed' | 'video' | 'audio'
+  const [confirmClear, setConfirmClear] = useState(false);
   const [partner, setPartner] = useState(() => {
     try {
       const raw = localStorage.getItem('nexus_cached_partner');
@@ -159,6 +161,40 @@ export default function NexCallHistoryView({ currentUser }) {
                   Video
                 </button>
               </>
+            )}
+            {calls.length > 0 && (
+              confirmClear ? (
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setConfirmClear(false);
+                      setCalls([]);
+                      await nexcallManager.clearCallHistory();
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
+                  >
+                    Confirm Clear
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(false)}
+                    className="px-2 py-1.5 rounded-xl border nx-card-interactive text-xs"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(true)}
+                  title="Clear all call logs"
+                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 text-xs font-semibold transition-colors"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Clear</span>
+                </button>
+              )
             )}
             <button
               type="button"
@@ -279,8 +315,9 @@ export default function NexCallHistoryView({ currentUser }) {
                           </div>
                         </div>
 
-                        {partner?.id && (
-                          <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
+                          {partner?.id && (
+                            <>
                             <button
                               type="button"
                               onClick={() => startQuickCall('audio')}
@@ -297,8 +334,20 @@ export default function NexCallHistoryView({ currentUser }) {
                             >
                               <Video className="h-4 w-4" />
                             </button>
-                          </div>
-                        )}
+                            </>
+                          )}
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setCalls((prev) => prev.filter((x) => x.callId !== c.callId));
+                                await nexcallManager.deleteCallLog(c.callId);
+                              }}
+                              title="Delete call log"
+                              className="p-2 rounded-xl hover:bg-rose-500/15 text-zinc-400 hover:text-rose-500 transition-colors"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                        </div>
                       </div>
                     );
                   })}

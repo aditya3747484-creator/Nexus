@@ -3674,18 +3674,28 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                           </div>
                         </div>
                       </div>
-                      {partner?.id && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {partner?.id && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowCallLogsModal(false);
+                              nexcallManager.startCall({ partner, callType: isVideo ? 'video' : 'audio', conversationId: 'direct' });
+                            }}
+                            className="p-2 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                          >
+                            {isVideo ? <Video className="h-4 w-4" /> : <Phone className="h-4 w-4" />}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => {
-                            setShowCallLogsModal(false);
-                            nexcallManager.startCall({ partner, callType: isVideo ? 'video' : 'audio', conversationId: 'direct' });
-                          }}
-                          className="p-2 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                          title="Delete call log"
+                          onClick={() => nexcallManager.deleteCallLog(c.callId)}
+                          className="p-2 rounded-xl text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
                         >
-                          {isVideo ? <Video className="h-4 w-4" /> : <Phone className="h-4 w-4" />}
+                          <Trash2 className="h-4 w-4" />
                         </button>
-                      )}
+                      </div>
                     </div>
                   );
                 })

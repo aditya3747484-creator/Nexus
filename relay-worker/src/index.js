@@ -1168,6 +1168,28 @@ export default {
         return jsonResponse({ calls: rows?.results || [] }, 200, request, env);
       }
 
+      if (path === '/relay/calls/history' && request.method === 'DELETE') {
+        const auth = await verifyDeviceJwt(request, env);
+        if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
+        await ensureCallLogsTable(env);
+        await env.DB.prepare(
+          'DELETE FROM call_logs WHERE caller_id = ? OR callee_id = ?'
+        ).bind(String(auth.userId), String(auth.userId)).run();
+        return jsonResponse({ ok: true }, 200, request, env);
+      }
+
+      if (path.startsWith('/relay/calls/history/') && request.method === 'DELETE') {
+        const auth = await verifyDeviceJwt(request, env);
+        if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, request, env);
+        await ensureCallLogsTable(env);
+        const callId = decodeURIComponent(path.slice('/relay/calls/history/'.length)).trim();
+        if (!callId) return jsonResponse({ error: 'callId is required' }, 400, request, env);
+        await env.DB.prepare(
+          'DELETE FROM call_logs WHERE call_id = ? AND (caller_id = ? OR callee_id = ?)'
+        ).bind(callId, String(auth.userId), String(auth.userId)).run();
+        return jsonResponse({ ok: true, callId }, 200, request, env);
+      }
+
       if (path === '/relay/calls/sync/pending' && request.method === 'GET') {
         if (!verifyFedoraAuth(request, env)) {
           return jsonResponse({ error: 'Unauthorized server' }, 401, request, env);

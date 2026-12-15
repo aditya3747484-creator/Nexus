@@ -587,6 +587,63 @@ class NexCallManager {
     return merged;
   }
 
+
+  async deleteCallLog(callId) {
+    if (!callId) return;
+    const idStr = String(callId);
+    try {
+      const cached = this.getCachedCallHistory().filter((x) => x.callId !== idStr);
+      localStorage.setItem(CACHED_HISTORY_KEY, JSON.stringify(cached));
+    } catch {}
+    try {
+      const unsynced = readUnsyncedLogs().filter((x) => x.callId !== idStr);
+      localStorage.setItem(UNSYNCED_LOGS_KEY, JSON.stringify(unsynced));
+    } catch {}
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('nexus:call-history-updated'));
+    }
+
+    const { relayUrl, token } = await getRelayBaseAndToken();
+    await Promise.all([
+      relayUrl && token
+        ? fetch(`${relayUrl}/relay/calls/history/${encodeURIComponent(idStr)}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(4500)
+          }).catch(() => null)
+        : Promise.resolve(null),
+      apiFetch(`/api/calls/${encodeURIComponent(idStr)}`, {
+        method: 'DELETE',
+        timeoutMs: 4000
+      }).catch(() => null)
+    ]);
+  }
+
+  async clearCallHistory() {
+    try {
+      localStorage.setItem(CACHED_HISTORY_KEY, '[]');
+      localStorage.setItem(UNSYNCED_LOGS_KEY, '[]');
+    } catch {}
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('nexus:call-history-updated'));
+    }
+
+    const { relayUrl, token } = await getRelayBaseAndToken();
+    await Promise.all([
+      relayUrl && token
+        ? fetch(`${relayUrl}/relay/calls/history`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(4500)
+          }).catch(() => null)
+        : Promise.resolve(null),
+      apiFetch('/api/calls', {
+        method: 'DELETE',
+        timeoutMs: 4000
+      }).catch(() => null)
+    ]);
+  }
+
   setMinimized(min) {
     this.setState({ isMinimized: Boolean(min) });
   }

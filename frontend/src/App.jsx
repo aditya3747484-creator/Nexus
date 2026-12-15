@@ -1518,7 +1518,7 @@ export default function App() {
             </div>
             <span className="font-bold text-sm tracking-tight">Nexus</span>
           </div>
-          <nav className="flex items-center gap-1 overflow-x-auto">
+          <nav className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto">
             {desktopNav.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -1659,8 +1659,8 @@ export default function App() {
       )}
 
       {/* Mobile Vertical Icon Rail (rail & righthand layouts on phone) */}
-      {!isStealth && !isFullScreenTab && appLayout !== 'rail' && appLayout !== 'righthand' && (appLayout === 'rail' || appLayout === 'righthand') && user.role === 'user' && (
-        <aside className={`relative z-10 md:hidden shrink-0 w-14 flex flex-col items-center justify-between py-2.5 nx-surface ${
+      {!isStealth && !isFullScreenTab && (appLayout === 'rail' || appLayout === 'righthand') && user.role === 'user' && (
+        <aside className={`relative z-10 md:hidden shrink-0 w-14 h-full min-h-0 overflow-y-auto flex flex-col items-center justify-between py-2.5 nx-surface ${
           appLayout === 'righthand' ? 'border-l' : 'border-r'
         }`}>
           <div className="flex flex-col items-center gap-2">
@@ -1670,7 +1670,6 @@ export default function App() {
             {[
               { id: 'home', label: 'Home', icon: Home },
               { id: 'chat', label: 'Chat', icon: MessageSquare },
-          { id: 'calls', label: 'Calls', icon: Phone },
               { id: 'music', label: 'NexTune', icon: Disc3 },
               { id: 'nextube', label: 'Nextube', icon: Tv }
             ].map((item) => {
@@ -1727,8 +1726,8 @@ export default function App() {
         </aside>
       )}
 
-      {/* Mobile Top Header (hidden in full-screen tabs, rail/righthand, and Disguise mode) */}
-      {!isStealth && !isFullScreenTab && (
+      {/* Mobile Top Header (hidden in full-screen tabs, rail/righthand, top-bar, and Disguise mode) */}
+      {!isStealth && !isFullScreenTab && appLayout !== 'rail' && appLayout !== 'righthand' && !isTopBarLayout && (
         <header className="relative z-10 md:hidden shrink-0 border-b nx-surface px-3 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <div className="h-8 w-8 shrink-0 rounded-lg nx-accent-bg flex items-center justify-center">
@@ -1766,7 +1765,7 @@ export default function App() {
 
       {/* Mobile Top Command Strip (command, bento, cyberhud layouts on phone) */}
       {!isStealth && !isFullScreenTab && isTopBarLayout && user.role === 'user' && (
-        <nav className="relative z-10 md:hidden shrink-0 border-b nx-surface px-2 py-1.5 flex items-center justify-around gap-1">
+        <nav className="relative z-10 md:hidden shrink-0 border-b nx-surface px-2 py-1.5 flex items-center justify-between gap-1 overflow-x-auto">
           {[
             { id: 'home', label: 'Home', icon: Home },
             { id: 'chat', label: 'Chat', icon: MessageSquare },
@@ -1793,11 +1792,31 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowMobileMore(true)}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold nx-text-muted"
+            className="flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-semibold nx-text-muted shrink-0"
           >
             <MoreHorizontal className="h-3.5 w-3.5" />
             <span>More</span>
           </button>
+          <div className="flex items-center gap-1 shrink-0 pl-1 border-l border-[var(--nx-border)]">
+            <button
+              type="button"
+              onClick={cycleQuickLayout}
+              title={`Layout: ${activeLayoutInfo.name}`}
+              aria-label="Switch layout"
+              className="p-1.5 rounded-xl border border-[var(--nx-border)] nx-text-muted"
+            >
+              <LayoutTemplate className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={cycleQuickTheme}
+              title={`Theme: ${activeThemeInfo.name}`}
+              aria-label="Switch theme"
+              className="p-1.5 rounded-xl border border-[var(--nx-border)] nx-text-muted"
+            >
+              <Palette className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </nav>
       )}
 
@@ -1814,7 +1833,7 @@ export default function App() {
           transform: swipeHint?.offset ? `translateX(${swipeHint.offset}px)` : undefined,
           transition: swipeHint ? 'none' : 'transform 180ms ease-out'
         }}
-        className="relative z-10 flex-1 flex flex-col min-h-0 overflow-hidden"
+        className={`relative z-10 flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden ${!isStealth && isDockLayout && !isFullScreenTab ? "pb-20" : ""}`}
       >
         {swipeHint && (
           <div
@@ -2294,6 +2313,34 @@ export default function App() {
               </button>
             );
           })}
+          <span className="h-5 w-px bg-[var(--nx-border)] mx-0.5 shrink-0" />
+          <button
+            type="button"
+            onClick={cycleQuickLayout}
+            title={`Layout: ${activeLayoutInfo.name} (click to switch)`}
+            aria-label="Switch layout"
+            className="p-2 rounded-full nx-text-muted hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+          >
+            <LayoutTemplate className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={cycleQuickTheme}
+            title={`Theme: ${activeThemeInfo.name} (click to switch)`}
+            aria-label="Switch theme"
+            className="p-2 rounded-full nx-text-muted hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+          >
+            <Palette className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Log out"
+            aria-label="Log out"
+            className="hidden sm:inline-flex p-2 rounded-full nx-text-muted hover:text-rose-500 hover:bg-rose-500/10 shrink-0"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
         </nav>
       )}
 
@@ -2377,6 +2424,34 @@ export default function App() {
               </button>
             );
           })}
+          <span className="h-5 w-px bg-[var(--nx-border)] mx-0.5 shrink-0" />
+          <button
+            type="button"
+            onClick={cycleQuickLayout}
+            title={`Layout: ${activeLayoutInfo.name} (click to switch)`}
+            aria-label="Switch layout"
+            className="p-2 rounded-full nx-text-muted hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+          >
+            <LayoutTemplate className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={cycleQuickTheme}
+            title={`Theme: ${activeThemeInfo.name} (click to switch)`}
+            aria-label="Switch theme"
+            className="p-2 rounded-full nx-text-muted hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+          >
+            <Palette className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Log out"
+            aria-label="Log out"
+            className="hidden sm:inline-flex p-2 rounded-full nx-text-muted hover:text-rose-500 hover:bg-rose-500/10 shrink-0"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
         </nav>
       ))}
 
