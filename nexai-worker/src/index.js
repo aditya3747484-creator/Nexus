@@ -9,17 +9,25 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 const MODEL_PRICING_PER_1M = {
-  'gemini-2.5-flash': { input: 0, output: 0 },
+  'gemini-3.5-flash-lite': { input: 0, output: 0 },
+  'gemini-3.5-flash': { input: 0, output: 0 },
+  'gemini-3.5-pro': { input: 0, output: 0 },
   'gemini-2.5-flash-lite': { input: 0, output: 0 },
+  'gemini-2.5-flash': { input: 0, output: 0 },
   'gemini-2.0-flash': { input: 0, output: 0 },
   'groq:llama-3.3-70b-versatile': { input: 0, output: 0 },
   'groq:llama-3.1-8b-instant': { input: 0, output: 0 },
-  'openrouter:google/gemini-2.5-flash': { input: 0, output: 0 },
+  'groq:mixtral-8x7b-32768': { input: 0, output: 0 },
+  'groq:qwen/qwen3-32b': { input: 0, output: 0 },
+  'openrouter:google/gemini-3.5-flash-lite': { input: 0, output: 0 },
   'openrouter:meta-llama/llama-3.3-70b-instruct:free': { input: 0, output: 0 },
   'openrouter:deepseek/deepseek-chat-v3-0324:free': { input: 0, output: 0 },
+  'openrouter:anthropic/claude-3.5-sonnet': { input: 3.0, output: 15.0 },
+  'openrouter:openai/gpt-4o-mini': { input: 0.15, output: 0.6 },
   'gpt-4.1-mini': { input: 0.4, output: 1.6 },
   'gpt-4.1': { input: 2.0, output: 8.0 },
   'gpt-4o-mini': { input: 0.15, output: 0.6 },
+  'o4-mini': { input: 1.1, output: 4.4 },
   'gpt-4.1-nano': { input: 0.1, output: 0.4 }
 };
 
@@ -129,8 +137,8 @@ async function supaFetch(env, path, options = {}) {
 
 function normalizeActiveModel(rawModel, env) {
   const m = String(rawModel || '').trim();
-  if (!m || m === 'gemini-3.5-flash-lite' || m === 'gemini-3.5-flash') {
-    return env.GEMINI_API_KEY ? 'gemini-2.5-flash' : (env.GROQ_API_KEY ? 'groq:llama-3.3-70b-versatile' : (env.OPENROUTER_API_KEY ? 'openrouter:google/gemini-2.5-flash' : 'gpt-4.1-mini'));
+  if (!m || m === 'gemini-2.5-flash') {
+    return env.GEMINI_API_KEY ? 'gemini-3.5-flash-lite' : (env.GROQ_API_KEY ? 'groq:llama-3.3-70b-versatile' : (env.OPENROUTER_API_KEY ? 'openrouter:google/gemini-3.5-flash-lite' : 'gpt-4.1-mini'));
   }
   return m;
 }
@@ -582,7 +590,7 @@ function toGeminiSchema(schema) {
   return copy;
 }
 
-const GEMINI_FALLBACK_CHAIN = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+const GEMINI_FALLBACK_CHAIN = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-pro', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
 
 async function callGeminiStream(env, { model, systemInstructions, contents, maxOutputTokens }, onDelta) {
   const apiKey = env.GEMINI_API_KEY;
@@ -622,7 +630,7 @@ async function callGeminiStream(env, { model, systemInstructions, contents, maxO
       }
       lastStatus = resp.status;
       lastErrText = await resp.text().catch(() => '');
-      const retryable = resp.status === 503 || resp.status === 429 || resp.status >= 500;
+      const retryable = resp.status === 404 || resp.status === 503 || resp.status === 429 || resp.status >= 500;
       if (!retryable) {
         throw new Error(`Gemini API error (${resp.status}): ${lastErrText.slice(0, 300)}`);
       }
@@ -806,25 +814,31 @@ export default {
             id: 'gemini',
             name: 'Google Gemini',
             configured: Boolean(env.GEMINI_API_KEY),
-            models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']
+            models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-pro', 'gemini-2.5-flash-lite']
           },
           {
             id: 'groq',
             name: 'Groq',
             configured: Boolean(env.GROQ_API_KEY),
-            models: ['groq:llama-3.3-70b-versatile', 'groq:llama-3.1-8b-instant']
+            models: ['groq:llama-3.3-70b-versatile', 'groq:llama-3.1-8b-instant', 'groq:mixtral-8x7b-32768', 'groq:qwen/qwen3-32b']
           },
           {
             id: 'openrouter',
             name: 'OpenRouter',
             configured: Boolean(env.OPENROUTER_API_KEY),
-            models: ['openrouter:google/gemini-2.5-flash', 'openrouter:meta-llama/llama-3.3-70b-instruct:free', 'openrouter:deepseek/deepseek-chat-v3-0324:free']
+            models: [
+              'openrouter:google/gemini-3.5-flash-lite',
+              'openrouter:meta-llama/llama-3.3-70b-instruct:free',
+              'openrouter:deepseek/deepseek-chat-v3-0324:free',
+              'openrouter:anthropic/claude-3.5-sonnet',
+              'openrouter:openai/gpt-4o-mini'
+            ]
           },
           {
             id: 'openai',
             name: 'OpenAI',
             configured: Boolean(env.OPENAI_API_KEY),
-            models: ['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4.1']
+            models: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'o4-mini']
           }
         ];
         return jsonResponse({ providers }, 200, origin);

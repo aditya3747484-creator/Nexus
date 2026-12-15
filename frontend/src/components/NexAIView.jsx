@@ -37,10 +37,10 @@ const TEXT_EXTENSIONS = new Set([
 ]);
 
 const DEFAULT_PROVIDERS = [
-  { id: 'gemini', name: 'Google Gemini', configured: true, models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'] },
-  { id: 'groq', name: 'Groq', configured: false, models: ['groq:llama-3.3-70b-versatile', 'groq:llama-3.1-8b-instant'] },
-  { id: 'openrouter', name: 'OpenRouter', configured: false, models: ['openrouter:google/gemini-2.5-flash', 'openrouter:meta-llama/llama-3.3-70b-instruct:free', 'openrouter:deepseek/deepseek-chat-v3-0324:free'] },
-  { id: 'openai', name: 'OpenAI', configured: false, models: ['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4.1'] }
+  { id: 'gemini', name: 'Google Gemini', configured: true, models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-pro', 'gemini-2.5-flash-lite'] },
+  { id: 'groq', name: 'Groq', configured: false, models: ['groq:llama-3.3-70b-versatile', 'groq:llama-3.1-8b-instant', 'groq:mixtral-8x7b-32768', 'groq:qwen/qwen3-32b'] },
+  { id: 'openrouter', name: 'OpenRouter', configured: false, models: ['openrouter:google/gemini-3.5-flash-lite', 'openrouter:meta-llama/llama-3.3-70b-instruct:free', 'openrouter:deepseek/deepseek-chat-v3-0324:free', 'openrouter:anthropic/claude-3.5-sonnet', 'openrouter:openai/gpt-4o-mini'] },
+  { id: 'openai', name: 'OpenAI', configured: false, models: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'o4-mini'] }
 ];
 
 const SUGGESTION_PROMPTS = [
@@ -917,6 +917,16 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                       </div>
                     </div>
                   ))}
+                </div>
+                <div className="pt-1">
+                  <label className="block text-[11px] text-slate-400 mb-1">Custom Model ID (optional — e.g. gemini-3.5-flash, groq:..., openrouter:...)</label>
+                  <input
+                    type="text"
+                    value={settings.model}
+                    onChange={(e) => setSettings((s) => ({ ...s, model: e.target.value }))}
+                    placeholder="gemini-3.5-flash-lite"
+                    className="w-full rounded-xl bg-[#080F1F] border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-400"
+                  />
                 </div>
               </div>
 
