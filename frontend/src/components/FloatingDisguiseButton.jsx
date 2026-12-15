@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { EyeOff } from 'lucide-react';
 
+function clampButtonPos(x, y) {
+  if (typeof window === 'undefined') return { x, y };
+  return {
+    x: Math.max(8, Math.min(window.innerWidth - 54, x)),
+    y: Math.max(68, Math.min(window.innerHeight - 62, y))
+  };
+}
+
 export default function FloatingDisguiseButton({ currentUser, onTrigger }) {
   const storagePosKey = `nexus_disguise_btn_pos_${currentUser?.id || 'default'}`;
 
@@ -8,30 +16,22 @@ export default function FloatingDisguiseButton({ currentUser, onTrigger }) {
     try {
       const saved = JSON.parse(localStorage.getItem(storagePosKey) || 'null');
       if (saved && typeof saved.x === 'number' && typeof saved.y === 'number') {
-        return saved;
+        return clampButtonPos(saved.x, saved.y);
       }
     } catch {
       // Ignore
     }
     if (typeof window !== 'undefined') {
-      return { x: 14, y: Math.max(80, window.innerHeight - 130) };
+      return clampButtonPos(14, Math.max(76, window.innerHeight - 150));
     }
-    return { x: 14, y: 520 };
+    return { x: 14, y: 500 };
   });
 
   const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0 });
   const suppressClickRef = useRef(false);
 
-  const clampPos = (x, y) => {
-    if (typeof window === 'undefined') return { x, y };
-    return {
-      x: Math.max(8, Math.min(window.innerWidth - 54, x)),
-      y: Math.max(12, Math.min(window.innerHeight - 54, y))
-    };
-  };
-
   useEffect(() => {
-    const onResize = () => setPos((p) => clampPos(p.x, p.y));
+    const onResize = () => setPos((p) => clampButtonPos(p.x, p.y));
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -57,7 +57,7 @@ export default function FloatingDisguiseButton({ currentUser, onTrigger }) {
       d.moved = true;
     }
     if (d.moved) {
-      setPos(clampPos(d.origX + dx, d.origY + dy));
+      setPos(clampButtonPos(d.origX + dx, d.origY + dy));
     }
   };
 

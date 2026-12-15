@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Search,
   Play,
@@ -29,12 +29,12 @@ import { searchOfflineYouTube } from '../utils/offlineProvider.js';
 import { getServerStatus } from '../utils/serverHealth.js';
 
 const DISCOVERY_MOODS = [
-  { label: 'Trending Hits', query: 'top trending songs 2026', grad: 'from-rose-500/30 to-amber-500/20' },
-  { label: 'Romantic Vibes', query: 'hindi romantic lofi songs', grad: 'from-pink-500/30 to-fuchsia-500/20' },
-  { label: 'Late Night Chill', query: 'late night chill lofi beats', grad: 'from-indigo-500/30 to-cyan-500/20' },
-  { label: 'Bollywood Mix', query: 'latest bollywood hit songs', grad: 'from-orange-500/30 to-rose-500/20' },
-  { label: 'Pop Anthems', query: 'english pop hits playlist', grad: 'from-emerald-500/30 to-teal-500/20' },
-  { label: 'Workout Energy', query: 'gym workout phonk hype music', grad: 'from-amber-500/30 to-red-500/20' }
+  { label: 'Trending Hits', query: 'top trending songs 2026', grad: 'from-rose-500/35 to-amber-500/20' },
+  { label: 'Romantic Vibes', query: 'hindi romantic lofi songs', grad: 'from-pink-500/35 to-fuchsia-500/20' },
+  { label: 'Late Night Chill', query: 'late night chill lofi beats', grad: 'from-indigo-500/35 to-cyan-500/20' },
+  { label: 'Bollywood Mix', query: 'latest bollywood hit songs', grad: 'from-orange-500/35 to-rose-500/20' },
+  { label: 'Pop Anthems', query: 'english pop hits playlist', grad: 'from-emerald-500/35 to-teal-500/20' },
+  { label: 'Workout Energy', query: 'gym workout phonk hype music', grad: 'from-amber-500/35 to-red-500/20' }
 ];
 
 function toPlayableTrack(item) {
@@ -89,6 +89,10 @@ export default function NexTuneView({
   const [playlistPickerTrack, setPlaylistPickerTrack] = useState(null);
   const [openMenuKey, setOpenMenuKey] = useState(null);
   const [reactPickerKey, setReactPickerKey] = useState(null);
+  const [notice, setNotice] = useState('');
+  const [localRecs, setLocalRecs] = useState([]);
+  const [syncBadge, setSyncBadge] = useState(null);
+  const searchInputRef = useRef(null);
 
   useEffect(() => {
     if (!openMenuKey && !reactPickerKey) return undefined;
@@ -96,9 +100,14 @@ export default function NexTuneView({
     window.addEventListener('click', closeMenu);
     return () => window.removeEventListener('click', closeMenu);
   }, [openMenuKey, reactPickerKey]);
-  const [notice, setNotice] = useState('');
-  const [localRecs, setLocalRecs] = useState([]);
-  const [syncBadge, setSyncBadge] = useState(null);
+
+  useEffect(() => {
+    if (section === 'search') {
+      const t = setTimeout(() => searchInputRef.current?.focus(), 40);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [section]);
 
   useEffect(() => {
     const refreshBadge = () => {
@@ -415,17 +424,26 @@ export default function NexTuneView({
       <div
         key={rowKey}
         onClick={() => handlePlayItem(item, list)}
-        className={`group relative flex items-center justify-between gap-2.5 sm:gap-3 px-2.5 sm:px-3.5 py-2.5 rounded-2xl transition-colors cursor-pointer ${
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handlePlayItem(item, list);
+          }
+        }}
+        className={`group relative flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl transition-colors cursor-pointer min-h-[64px] ${
           active
-            ? 'bg-emerald-500/15 border border-emerald-500/30'
-            : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+            ? 'bg-emerald-500/15 border border-emerald-500/35'
+            : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.07]'
         }`}
       >
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          <div className="h-11 w-11 sm:h-12 sm:w-12 rounded-xl shrink-0 overflow-hidden relative bg-zinc-800/50">
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          <div className="h-13 w-13 sm:h-14 sm:w-14 rounded-xl shrink-0 overflow-hidden relative bg-zinc-800/60 shadow-sm">
             <img
               src={item.thumbnailUrl || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`}
               alt=""
+              loading="lazy"
               className="h-full w-full object-cover"
             />
             <div
@@ -436,29 +454,38 @@ export default function NexTuneView({
               {active && isPlaying ? (
                 <Pause className="h-5 w-5 text-white" />
               ) : (
-                <Play className="h-5 w-5 text-white ml-0.5" />
+                <Play className="h-5 w-5 text-white ml-0.5 fill-current" />
               )}
             </div>
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className={`text-sm font-semibold truncate flex items-center gap-1.5 ${active ? 'text-emerald-400' : ''}`}>
+            <div className={`text-sm sm:text-[15px] font-semibold truncate flex items-center gap-1.5 ${active ? 'text-emerald-400' : ''}`}>
               <span className="truncate">{item.title}</span>
               {active && listenTogether && (
-                <Radio className="h-3 w-3 text-rose-400 shrink-0 animate-pulse" />
-              )}
-              {isLiked && (
-                <Heart className="h-3 w-3 text-rose-500 fill-current shrink-0" />
+                <Radio className="h-3.5 w-3.5 text-rose-400 shrink-0 animate-pulse" />
               )}
             </div>
-            <div className="text-xs nx-text-muted truncate mt-0.5">
+            <div className="text-xs sm:text-[13px] nx-text-muted truncate mt-0.5">
               {item.artist}
               {item.durationText ? ` • ${item.durationText}` : ''}
             </div>
           </div>
         </div>
 
-        <div className="relative flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+        <div className="relative flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            onClick={() => toggleLike(item)}
+            title={isLiked ? 'Remove from Liked' : 'Like song'}
+            aria-label={isLiked ? 'Remove from Liked' : 'Like song'}
+            className={`min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition-colors ${
+              isLiked ? 'text-rose-500 bg-rose-500/10' : 'nx-text-muted hover:text-rose-400 hover:bg-white/5'
+            }`}
+          >
+            <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -467,7 +494,7 @@ export default function NexTuneView({
             }}
             title="React with emoji burst"
             aria-label="React with emoji burst"
-            className={`p-2 rounded-xl transition-colors ${
+            className={`min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition-colors ${
               reactPickerKey === rowKey
                 ? 'nx-accent-bg'
                 : 'nx-text-muted hover:text-rose-400 hover:bg-black/5 dark:hover:bg-white/10'
@@ -477,7 +504,7 @@ export default function NexTuneView({
           </button>
 
           {reactPickerKey === rowKey && (
-            <div className="absolute right-8 top-10 z-40 flex items-center gap-1 rounded-full border border-[var(--nx-border)] nx-card shadow-2xl px-2 py-1.5 animate-modal-in">
+            <div className="absolute right-10 top-11 z-40 flex items-center gap-1 rounded-full border border-[var(--nx-border)] nx-card shadow-2xl px-2 py-1.5 animate-modal-in">
               {QUICK_REACT_EMOJIS.map((em) => (
                 <button
                   key={em}
@@ -502,7 +529,7 @@ export default function NexTuneView({
             }}
             title="Song options"
             aria-label="Song options"
-            className={`p-2 rounded-xl transition-colors ${
+            className={`min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition-colors ${
               menuOpen
                 ? 'nx-accent-bg'
                 : 'nx-text-muted hover:text-[var(--nx-text)] hover:bg-black/5 dark:hover:bg-white/10'
@@ -512,16 +539,16 @@ export default function NexTuneView({
           </button>
 
           {menuOpen && (
-            <div className="absolute right-0 top-10 z-40 w-48 rounded-2xl border border-[var(--nx-border)] nx-card shadow-2xl p-1.5 space-y-0.5 animate-modal-in">
+            <div className="absolute right-0 top-11 z-40 w-48 rounded-2xl border border-[var(--nx-border)] nx-card shadow-2xl p-1.5 space-y-0.5 animate-modal-in">
               <button
                 type="button"
                 onClick={() => {
                   setOpenMenuKey(null);
                   handlePlayItem(item, list);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 text-left"
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 text-left"
               >
-                {active && isPlaying ? <Pause className="h-3.5 w-3.5 text-emerald-400" /> : <Play className="h-3.5 w-3.5 text-emerald-400" />}
+                {active && isPlaying ? <Pause className="h-4 w-4 text-emerald-400" /> : <Play className="h-4 w-4 text-emerald-400" />}
                 <span>{active && isPlaying ? 'Pause' : 'Play now'}</span>
               </button>
 
@@ -534,9 +561,9 @@ export default function NexTuneView({
                     const queue = (list || [item]).map(toPlayableTrack);
                     onSyncPlayTrack(track, queue);
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 text-left"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 text-left"
                 >
-                  <Radio className={`h-3.5 w-3.5 ${active && listenTogether ? 'text-rose-500 animate-pulse' : 'text-sky-400'}`} />
+                  <Radio className={`h-4 w-4 ${active && listenTogether ? 'text-rose-500 animate-pulse' : 'text-sky-400'}`} />
                   <span>{active && listenTogether ? 'Synced with partner' : 'Sync with partner'}</span>
                 </button>
               )}
@@ -545,23 +572,11 @@ export default function NexTuneView({
                 type="button"
                 onClick={() => {
                   setOpenMenuKey(null);
-                  toggleLike(item);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 text-left"
-              >
-                <Heart className={`h-3.5 w-3.5 ${isLiked ? 'text-rose-500 fill-current' : 'nx-text-muted'}`} />
-                <span>{isLiked ? 'Remove from Liked' : 'Like song'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenuKey(null);
                   setPlaylistPickerTrack(item);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 text-left"
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 text-left"
               >
-                <Plus className="h-3.5 w-3.5 nx-text-muted" />
+                <Plus className="h-4 w-4 nx-text-muted" />
                 <span>Add to playlist</span>
               </button>
             </div>
@@ -571,7 +586,6 @@ export default function NexTuneView({
     );
   };
 
-  // Derive known artists from search + library if user opens Artists tab directly
   const derivedArtists = artistResults.length > 0
     ? artistResults
     : Array.from(
@@ -583,41 +597,38 @@ export default function NexTuneView({
       ).slice(0, 12);
 
   const activePlaylist = playlists.find((p) => p.id === activePlaylistId) || null;
+  const quickPicks = localRecs.length > 0 ? localRecs : history;
 
   return (
-    <div className="flex-1 overflow-y-auto p-3 sm:p-6 lg:p-8 pb-28">
-      <div className="max-w-5xl mx-auto space-y-5">
-        {/* NexTune Hero + Prominent Search Bar + Navigation */}
-        <div className="rounded-3xl border border-[var(--nx-border)] bg-gradient-to-br from-rose-600/20 via-[var(--nx-surface)] to-indigo-600/20 p-3.5 sm:p-6 space-y-3.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-rose-500 to-amber-500 text-white shadow-lg flex items-center justify-center shrink-0">
-                <Radio className="h-6 w-6" />
+    <div className="flex-1 overflow-y-auto pb-28">
+      {/* 1. YT MUSIC-STYLE COMPACT STICKY HEADER */}
+      {section !== 'search' ? (
+        <div className="sticky top-0 z-30 nx-bg/95 backdrop-blur-md border-b border-[var(--nx-border)]">
+          <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="h-8 w-8 rounded-full bg-gradient-to-br from-rose-500 to-red-600 text-white shadow flex items-center justify-center shrink-0">
+                <Disc className="h-4 w-4" />
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-[10px] font-bold uppercase tracking-widest text-rose-400">
-                  Your Personal Music Stream
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">NexTune</h1>
-                  {syncBadge && (
-                    <button
-                      type="button"
-                      onClick={() => runSyncCycle().catch(() => {})}
-                      title="Tap to sync with Fedora"
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
-                        syncBadge.pendingCount > 0 || syncBadge.localUpdated
-                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                      }`}
-                    >
-                      {syncBadge.pendingCount > 0
-                        ? `Local • ${syncBadge.pendingCount} queued`
-                        : `Synced v${syncBadge.authoritativeVersion || 0}`}
-                    </button>
-                  )}
-                </div>
-              </div>
+              <span className="text-lg sm:text-xl font-extrabold tracking-tight truncate">NexTune</span>
+              {syncBadge && (
+                <button
+                  type="button"
+                  onClick={() => runSyncCycle().catch(() => {})}
+                  title="Tap to sync with Fedora"
+                  className={`hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
+                    syncBadge.pendingCount > 0 || syncBadge.localUpdated
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                  }`}
+                >
+                  {syncBadge.pendingCount > 0
+                    ? `${syncBadge.pendingCount} queued`
+                    : `v${syncBadge.authoritativeVersion || 0}`}
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
               {onToggleListenTogether && (
                 <button
                   type="button"
@@ -630,81 +641,102 @@ export default function NexTuneView({
                   }`}
                 >
                   <Radio className={`h-3.5 w-3.5 ${listenTogether ? 'animate-pulse' : ''}`} />
-                  <span>{listenTogether ? 'Sync ON' : 'Sync OFF'}</span>
+                  <span>{listenTogether ? 'Sync ON' : 'Sync'}</span>
                 </button>
               )}
-            </div>
-
-            <div data-no-tab-swipe="true" className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
-              {[
-                { id: 'home', label: 'Home', icon: Home },
-                { id: 'search', label: 'Search', icon: Search },
-                { id: 'artists', label: 'Artists', icon: Mic2 },
-                { id: 'albums', label: 'Albums', icon: Disc },
-                { id: 'playlists', label: `Playlists (${playlists.length})`, icon: ListMusic },
-                { id: 'liked', label: `Liked (${liked.length})`, icon: Heart },
-                { id: 'history', label: 'Recent', icon: Clock }
-              ].map((t) => {
-                const Icon = t.icon;
-                const active = section === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      setSection(t.id);
-                      setActivePlaylistId(null);
-                      setSelectedArtist(null);
-                      setSelectedAlbum(null);
-                    }}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-all ${
-                      active
-                        ? 'nx-accent-bg shadow-sm'
-                        : 'nx-subtle border border-[var(--nx-border)] nx-text-muted hover:text-[var(--nx-text)]'
-                    }`}
-                  >
-                    <Icon className="h-3 w-3" />
-                    <span>{t.label}</span>
-                  </button>
-                );
-              })}
+              <button
+                type="button"
+                onClick={() => setSection('search')}
+                aria-label="Search NexTune"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[var(--nx-border)] nx-subtle hover:border-[var(--nx-accent)] text-xs font-semibold transition-colors"
+              >
+                <Search className="h-4 w-4" />
+                <span className="hidden sm:inline">Search</span>
+              </button>
             </div>
           </div>
 
-          {/* Search Bar */}
-          <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search className="h-4 w-4 nx-text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search songs, artists, albums, or playlists..."
-                className="w-full rounded-2xl border border-[var(--nx-border)] bg-black/20 dark:bg-black/35 pl-10 pr-9 py-2.5 text-sm outline-none focus:border-[var(--nx-accent)]"
-              />
-              {query && (
+          {/* Accessible Horizontal Nav Chips */}
+          <div data-no-tab-swipe="true" className="max-w-6xl mx-auto px-3 sm:px-6 pb-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {[
+              { id: 'home', label: 'Home', icon: Home },
+              { id: 'artists', label: 'Artists', icon: Mic2 },
+              { id: 'albums', label: 'Albums', icon: Disc },
+              { id: 'playlists', label: `Playlists (${playlists.length})`, icon: ListMusic },
+              { id: 'liked', label: `Liked (${liked.length})`, icon: Heart },
+              { id: 'history', label: 'Recent', icon: Clock }
+            ].map((t) => {
+              const Icon = t.icon;
+              const active = section === t.id;
+              return (
                 <button
+                  key={t.id}
                   type="button"
-                  onClick={() => setQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 nx-text-muted hover:text-[var(--nx-text)]"
+                  onClick={() => {
+                    setSection(t.id);
+                    setActivePlaylistId(null);
+                    setSelectedArtist(null);
+                    setSelectedAlbum(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
+                    active
+                      ? 'bg-[var(--nx-text)] text-[var(--nx-bg)] shadow-sm'
+                      : 'nx-subtle border border-[var(--nx-border)] nx-text-muted hover:text-[var(--nx-text)]'
+                  }`}
                 >
-                  <X className="h-4 w-4" />
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{t.label}</span>
                 </button>
-              )}
-            </div>
-            <button
-              type="submit"
-              disabled={searching || !query.trim()}
-              className="px-4 py-2.5 rounded-2xl nx-accent-bg text-xs sm:text-sm font-bold shadow-md disabled:opacity-50 inline-flex items-center gap-1.5 shrink-0"
-            >
-              {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-              <span>Search</span>
-            </button>
-          </form>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        /* FOCUSED SEARCH-ONLY TOP BAR */
+        <div className="sticky top-0 z-30 nx-bg/95 backdrop-blur-md border-b border-[var(--nx-border)]">
+          <div className="max-w-5xl mx-auto px-3 sm:px-6 py-2.5 space-y-2.5">
+            <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSection('home')}
+                aria-label="Back to NexTune Home"
+                className="p-2 rounded-full nx-subtle hover:bg-white/10 shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+              <div className="relative flex-1">
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search songs, artists, albums..."
+                  className="w-full rounded-full border border-[var(--nx-border)] bg-black/20 dark:bg-black/40 pl-4 pr-9 py-2.5 text-sm outline-none focus:border-[var(--nx-accent)]"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('');
+                      searchInputRef.current?.focus();
+                    }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 nx-text-muted hover:text-[var(--nx-text)]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="submit"
+                disabled={searching || !query.trim()}
+                aria-label="Search"
+                className="p-2.5 rounded-full nx-accent-bg text-white shadow-md disabled:opacity-50 shrink-0"
+              >
+                {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+              </button>
+            </form>
 
-          {/* Search Type Filter Pills */}
-          {section === 'search' && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
               {[
                 { id: 'all', label: 'All' },
                 { id: 'songs', label: 'Songs' },
@@ -718,9 +750,9 @@ export default function NexTuneView({
                     setSearchFilter(f.id);
                     if (query.trim()) runSearch(query, f.id);
                   }}
-                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all ${
+                  className={`px-3.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                     searchFilter === f.id
-                      ? 'bg-white text-black dark:bg-white dark:text-black'
+                      ? 'bg-[var(--nx-text)] text-[var(--nx-bg)]'
                       : 'nx-subtle border border-[var(--nx-border)] nx-text-muted'
                   }`}
                 >
@@ -728,27 +760,27 @@ export default function NexTuneView({
                 </button>
               ))}
             </div>
-          )}
+          </div>
         </div>
+      )}
 
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 space-y-6">
         {notice && (
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-medium text-emerald-400">
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-400">
             {notice}
           </div>
         )}
 
-        {/* HOME SECTION */}
+        {/* HOME SECTION (YT Music style) */}
         {section === 'home' && (
-          <div className="space-y-5">
-            {/* Quick Mood / Mix Cards */}
-            <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4 text-rose-400" />
-                  <span>Explore Mixes &amp; Moods</span>
-                </h2>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <div className="space-y-7">
+            {/* Horizontal Moods & Vibes Strip */}
+            <div className="space-y-2.5">
+              <h2 className="text-base sm:text-lg font-extrabold tracking-tight flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-rose-400" />
+                <span>Moods &amp; Mixes</span>
+              </h2>
+              <div className="flex sm:grid sm:grid-cols-3 lg:grid-cols-6 gap-2.5 overflow-x-auto pb-1 no-scrollbar">
                 {DISCOVERY_MOODS.map((m) => (
                   <button
                     key={m.label}
@@ -757,74 +789,107 @@ export default function NexTuneView({
                       setQuery(m.query);
                       runSearch(m.query, 'all');
                     }}
-                    className={`p-3.5 rounded-2xl border border-[var(--nx-border)] bg-gradient-to-br ${m.grad} text-left hover:scale-[1.01] transition-transform`}
+                    className={`min-w-[148px] sm:min-w-0 p-3.5 rounded-2xl border border-[var(--nx-border)] bg-gradient-to-br ${m.grad} text-left hover:scale-[1.02] transition-transform shrink-0`}
                   >
                     <div className="text-xs sm:text-sm font-bold">{m.label}</div>
-                    <div className="text-[11px] nx-text-muted mt-0.5">Tap to discover</div>
+                    <div className="text-[11px] nx-text-muted mt-0.5">Tap to play</div>
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Recommended For You (Dual Recommendation Engine) */}
-            {localRecs.length > 0 && (
-              <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
+            {/* Quick Picks */}
+            {quickPicks.length > 0 && (
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold flex items-center gap-1.5">
-                    <Sparkles className="h-4 w-4 text-emerald-400" />
-                    <span>Recommended For You</span>
-                  </h2>
+                  <h2 className="text-base sm:text-lg font-extrabold tracking-tight">Quick Picks</h2>
+                  <button
+                    type="button"
+                    onClick={() => handlePlayItem(quickPicks[0], quickPicks)}
+                    className="px-3.5 py-1.5 rounded-full border border-[var(--nx-border)] nx-subtle text-xs font-bold hover:border-[var(--nx-accent)] inline-flex items-center gap-1.5"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>Play all</span>
+                  </button>
                 </div>
                 <div className="space-y-1">
-                  {localRecs.slice(0, 5).map((item) => renderSongRow(item, localRecs))}
+                  {quickPicks.slice(0, 8).map((item) => renderSongRow(item, quickPicks))}
                 </div>
               </div>
             )}
 
-            {/* Jump Back In (Recently Played) */}
+            {/* Listen Again (Horizontal Cards) */}
             {history.length > 0 && (
-              <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold">Jump Back In</h2>
+                  <h2 className="text-base sm:text-lg font-extrabold tracking-tight">Listen Again</h2>
                   <button
                     type="button"
                     onClick={() => setSection('history')}
-                    className="text-xs nx-accent-text hover:underline"
+                    className="text-xs font-semibold nx-accent-text hover:underline"
                   >
                     See all
                   </button>
                 </div>
-                <div className="space-y-1">
-                  {history.slice(0, 5).map((item) => renderSongRow(item, history))}
+                <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">
+                  {history.slice(0, 10).map((item) => {
+                    const active = currentTrack?.id === `nextune:${item.videoId}`;
+                    return (
+                      <button
+                        key={`la-${item.videoId}`}
+                        type="button"
+                        onClick={() => handlePlayItem(item, history)}
+                        className="w-32 sm:w-36 shrink-0 text-left group space-y-2"
+                      >
+                        <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-zinc-800/60 border border-[var(--nx-border)]">
+                          <img
+                            src={item.thumbnailUrl || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`}
+                            alt=""
+                            loading="lazy"
+                            className="h-full w-full object-cover group-hover:scale-105 transition-transform"
+                          />
+                          <div className={`absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+                            <span className="h-10 w-10 rounded-full bg-white text-black flex items-center justify-center shadow-lg">
+                              {active && isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current ml-0.5" />}
+                            </span>
+                          </div>
+                        </div>
+                        <div>
+                          <div className={`text-xs font-bold line-clamp-2 leading-snug ${active ? 'text-emerald-400' : ''}`}>{item.title}</div>
+                          <div className="text-[11px] nx-text-muted truncate mt-0.5">{item.artist}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            {/* Quick Library Summary */}
+            {/* Quick Library Shortcuts */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => setSection('liked')}
-                className="p-4 rounded-3xl border nx-card-interactive text-left flex items-center justify-between gap-3"
+                className="p-4 rounded-2xl border border-[var(--nx-border)] nx-card-interactive text-left flex items-center justify-between gap-3"
               >
                 <div>
                   <div className="text-sm font-bold">Liked Songs</div>
                   <div className="text-xs nx-text-muted mt-0.5">{liked.length} saved tracks</div>
                 </div>
-                <div className="h-10 w-10 rounded-2xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
+                <div className="h-11 w-11 rounded-2xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
                   <Heart className="h-5 w-5 fill-current" />
                 </div>
               </button>
               <button
                 type="button"
                 onClick={() => setSection('playlists')}
-                className="p-4 rounded-3xl border nx-card-interactive text-left flex items-center justify-between gap-3"
+                className="p-4 rounded-2xl border border-[var(--nx-border)] nx-card-interactive text-left flex items-center justify-between gap-3"
               >
                 <div>
-                  <div className="text-sm font-bold">NexTune Playlists</div>
+                  <div className="text-sm font-bold">Your Playlists</div>
                   <div className="text-xs nx-text-muted mt-0.5">{playlists.length} playlists</div>
                 </div>
-                <div className="h-10 w-10 rounded-2xl nx-accent-pill flex items-center justify-center">
+                <div className="h-11 w-11 rounded-2xl nx-accent-pill flex items-center justify-center">
                   <ListMusic className="h-5 w-5" />
                 </div>
               </button>
@@ -834,21 +899,21 @@ export default function NexTuneView({
 
         {/* SEARCH SECTION */}
         {section === 'search' && (
-          <div className="space-y-4">
+          <div className="space-y-5">
             {searching && (
-              <div className="rounded-3xl border nx-card py-12 flex items-center justify-center gap-2 text-xs nx-text-muted">
+              <div className="py-16 flex items-center justify-center gap-2 text-xs nx-text-muted">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span>Searching YouTube Music...</span>
               </div>
             )}
             {!searching && searchError && (
-              <div className="rounded-3xl border nx-card py-8 text-center text-xs text-amber-400">
+              <div className="rounded-2xl border border-[var(--nx-border)] nx-card py-10 text-center text-xs text-amber-400">
                 {searchError}
               </div>
             )}
             {!searching && !searchError && results.length === 0 && artistResults.length === 0 && albumResults.length === 0 && (
-              <div className="rounded-3xl border nx-card py-12 text-center space-y-2">
-                <Music2 className="h-9 w-9 mx-auto nx-text-muted opacity-60" />
+              <div className="py-16 text-center space-y-2">
+                <Music2 className="h-10 w-10 mx-auto nx-text-muted opacity-60" />
                 <p className="text-xs nx-text-muted">
                   Search any song, artist, or album above to start streaming.
                 </p>
@@ -856,17 +921,17 @@ export default function NexTuneView({
             )}
 
             {!searching && artistResults.length > 0 && (searchFilter === 'all' || searchFilter === 'artists') && (
-              <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
-                <h2 className="text-sm font-bold">Artists</h2>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="space-y-2.5">
+                <h2 className="text-base font-extrabold">Artists</h2>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {artistResults.slice(0, 8).map((ar) => (
                     <button
                       key={ar.channelId}
                       type="button"
                       onClick={() => openArtistDetail(ar)}
-                      className="p-3 rounded-2xl border border-[var(--nx-border)] nx-card-interactive text-center space-y-2"
+                      className="p-3.5 rounded-2xl border border-[var(--nx-border)] nx-card-interactive text-center space-y-2"
                     >
-                      <div className="h-14 w-14 rounded-full mx-auto overflow-hidden bg-zinc-800/60 flex items-center justify-center">
+                      <div className="h-16 w-16 rounded-full mx-auto overflow-hidden bg-zinc-800/60 flex items-center justify-center">
                         {ar.avatarUrl ? (
                           <img src={ar.avatarUrl} alt="" className="h-full w-full object-cover" />
                         ) : (
@@ -874,7 +939,7 @@ export default function NexTuneView({
                         )}
                       </div>
                       <div className="text-xs font-bold truncate">{ar.name}</div>
-                      <div className="text-[10px] nx-text-muted truncate">{ar.subtitle}</div>
+                      <div className="text-[11px] nx-text-muted truncate">{ar.subtitle}</div>
                     </button>
                   ))}
                 </div>
@@ -882,9 +947,9 @@ export default function NexTuneView({
             )}
 
             {!searching && albumResults.length > 0 && (searchFilter === 'all' || searchFilter === 'albums') && (
-              <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
-                <h2 className="text-sm font-bold">Albums &amp; Playlists</h2>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="space-y-2.5">
+                <h2 className="text-base font-extrabold">Albums &amp; Playlists</h2>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {albumResults.slice(0, 8).map((al) => (
                     <button
                       key={al.listId}
@@ -900,7 +965,7 @@ export default function NexTuneView({
                         )}
                       </div>
                       <div className="text-xs font-bold truncate">{al.title}</div>
-                      <div className="text-[10px] nx-text-muted truncate">
+                      <div className="text-[11px] nx-text-muted truncate">
                         {al.artist} • {al.trackCountText}
                       </div>
                     </button>
@@ -910,8 +975,8 @@ export default function NexTuneView({
             )}
 
             {!searching && results.length > 0 && (searchFilter === 'all' || searchFilter === 'songs') && (
-              <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
-                <h2 className="text-sm font-bold">Songs ({results.length})</h2>
+              <div className="space-y-2">
+                <h2 className="text-base font-extrabold">Songs ({results.length})</h2>
                 <div className="space-y-1">{results.map((item) => renderSongRow(item, results))}</div>
               </div>
             )}
@@ -920,13 +985,13 @@ export default function NexTuneView({
 
         {/* ARTISTS SECTION */}
         {section === 'artists' && (
-          <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-4">
+          <div className="space-y-4">
             {selectedArtist ? (
               <>
                 <button
                   type="button"
                   onClick={() => setSelectedArtist(null)}
-                  className="inline-flex items-center gap-1 text-xs nx-accent-text hover:underline"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold nx-accent-text hover:underline"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>All Artists</span>
@@ -957,9 +1022,9 @@ export default function NexTuneView({
               </>
             ) : (
               <>
-                <h2 className="text-sm font-bold">Artists</h2>
+                <h2 className="text-base font-extrabold">Artists</h2>
                 {derivedArtists.length === 0 ? (
-                  <div className="py-8 text-center text-xs nx-text-muted">
+                  <div className="py-10 text-center text-xs nx-text-muted">
                     Search for an artist or play songs to see artists here.
                   </div>
                 ) : (
@@ -979,7 +1044,7 @@ export default function NexTuneView({
                           )}
                         </div>
                         <div className="text-xs font-bold truncate">{ar.name}</div>
-                        <div className="text-[10px] nx-text-muted truncate">{ar.subtitle}</div>
+                        <div className="text-[11px] nx-text-muted truncate">{ar.subtitle}</div>
                       </button>
                     ))}
                   </div>
@@ -991,13 +1056,13 @@ export default function NexTuneView({
 
         {/* ALBUMS SECTION */}
         {section === 'albums' && (
-          <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-4">
+          <div className="space-y-4">
             {selectedAlbum ? (
               <>
                 <button
                   type="button"
                   onClick={() => setSelectedAlbum(null)}
-                  className="inline-flex items-center gap-1 text-xs nx-accent-text hover:underline"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold nx-accent-text hover:underline"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>All Albums</span>
@@ -1041,18 +1106,18 @@ export default function NexTuneView({
             ) : (
               <>
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold">Albums &amp; Curated Playlists</h2>
+                  <h2 className="text-base font-extrabold">Albums &amp; Curated Playlists</h2>
                   <button
                     type="button"
                     onClick={() => runSearch(query.trim() || 'top music albums 2026', 'albums')}
-                    className="text-xs nx-accent-text hover:underline"
+                    className="text-xs font-semibold nx-accent-text hover:underline"
                   >
                     Discover Albums
                   </button>
                 </div>
                 {albumResults.length === 0 ? (
-                  <div className="py-8 text-center space-y-2">
-                    <Disc className="h-9 w-9 mx-auto nx-text-muted opacity-60" />
+                  <div className="py-10 text-center space-y-2">
+                    <Disc className="h-10 w-10 mx-auto nx-text-muted opacity-60" />
                     <p className="text-xs nx-text-muted">
                       Search for an album or tap Discover Albums above to browse full tracklists.
                     </p>
@@ -1074,7 +1139,7 @@ export default function NexTuneView({
                           )}
                         </div>
                         <div className="text-xs font-bold truncate">{al.title}</div>
-                        <div className="text-[10px] nx-text-muted truncate">
+                        <div className="text-[11px] nx-text-muted truncate">
                           {al.artist} • {al.trackCountText}
                         </div>
                       </button>
@@ -1088,12 +1153,24 @@ export default function NexTuneView({
 
         {/* LIKED SONGS */}
         {section === 'liked' && (
-          <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
-            <h2 className="text-sm font-bold">NexTune Liked Songs ({liked.length})</h2>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-extrabold">Liked Songs ({liked.length})</h2>
+              {liked.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handlePlayItem(liked[0], liked)}
+                  className="px-3.5 py-1.5 rounded-full nx-accent-bg text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <span>Play all</span>
+                </button>
+              )}
+            </div>
             {loadingLibrary ? (
               <div className="py-8 text-center text-xs nx-text-muted">Loading...</div>
             ) : liked.length === 0 ? (
-              <div className="py-8 text-center text-xs nx-text-muted">
+              <div className="py-10 text-center text-xs nx-text-muted">
                 Tap the heart on any NexTune song to save it here.
               </div>
             ) : (
@@ -1104,7 +1181,7 @@ export default function NexTuneView({
 
         {/* PLAYLISTS */}
         {section === 'playlists' && (
-          <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-4">
+          <div className="space-y-4">
             {activePlaylist ? (
               <>
                 <div className="flex items-center justify-between gap-2">
@@ -1112,11 +1189,11 @@ export default function NexTuneView({
                     <button
                       type="button"
                       onClick={() => setActivePlaylistId(null)}
-                      className="text-xs nx-accent-text hover:underline mb-1"
+                      className="text-xs font-semibold nx-accent-text hover:underline mb-1"
                     >
                       ← All NexTune Playlists
                     </button>
-                    <h2 className="text-base font-bold">{activePlaylist.name}</h2>
+                    <h2 className="text-lg font-extrabold">{activePlaylist.name}</h2>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -1168,12 +1245,12 @@ export default function NexTuneView({
                     value={newPlaylistName}
                     onChange={(e) => setNewPlaylistName(e.target.value)}
                     placeholder="New NexTune playlist name..."
-                    className="flex-1 rounded-xl border border-[var(--nx-border)] nx-subtle px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                    className="flex-1 rounded-xl border border-[var(--nx-border)] nx-subtle px-3.5 py-2.5 text-xs outline-none focus:border-[var(--nx-accent)]"
                   />
                   <button
                     type="submit"
                     disabled={creatingPl || !newPlaylistName.trim()}
-                    className="px-3.5 py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
+                    className="px-4 py-2.5 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
                   >
                     Create
                   </button>
@@ -1208,10 +1285,10 @@ export default function NexTuneView({
 
         {/* RECENTLY PLAYED */}
         {section === 'history' && (
-          <div className="rounded-3xl border nx-card p-4 sm:p-5 space-y-3">
-            <h2 className="text-sm font-bold">Recently Played in NexTune</h2>
+          <div className="space-y-3">
+            <h2 className="text-base font-extrabold">Recently Played in NexTune</h2>
             {history.length === 0 ? (
-              <div className="py-8 text-center text-xs nx-text-muted">
+              <div className="py-10 text-center text-xs nx-text-muted">
                 Songs you play in NexTune will appear here.
               </div>
             ) : (

@@ -445,7 +445,7 @@ export default function FloatingNotesWidget({
     const maxY = Math.max(8, window.innerHeight - h - 8);
     return {
       x: Math.min(Math.max(8, x), maxX),
-      y: Math.min(Math.max(8, y), maxY)
+      y: Math.min(Math.max(64, y), maxY)
     };
   };
 
@@ -608,7 +608,7 @@ export default function FloatingNotesWidget({
         title="Heart Hub: Notes & Music (drag to move anywhere)"
         aria-label="Open Heart Hub (Notes & Music)"
         className={`fixed z-50 touch-none select-none cursor-grab active:cursor-grabbing inline-flex items-center gap-1.5 px-3 py-2 rounded-full nx-accent-bg text-xs font-semibold shadow-lg backdrop-blur-md transition-transform hover:scale-105 ${
-          pos ? '' : 'top-14 right-3 md:top-4 md:right-5'
+          pos ? '' : 'bottom-24 right-3 md:bottom-6 md:right-5'
         }`}
       >
         <Heart className={`h-3.5 w-3.5 fill-current ${isPlaying ? 'animate-pulse' : ''}`} />
@@ -635,7 +635,7 @@ export default function FloatingNotesWidget({
             setPartnerNoteToast('');
             setHasNewPartnerNote(false);
           }}
-          className="fixed top-24 right-3 md:top-16 md:right-5 z-50 max-w-[260px] text-left rounded-2xl border border-amber-400/40 nx-surface px-3.5 py-2.5 shadow-2xl animate-modal-in flex items-start gap-2"
+          className="fixed bottom-36 right-3 md:bottom-20 md:right-5 z-50 max-w-[260px] text-left rounded-2xl border border-amber-400/40 nx-surface px-3.5 py-2.5 shadow-2xl animate-modal-in flex items-start gap-2"
         >
           <StickyNote className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
           <div className="min-w-0">
