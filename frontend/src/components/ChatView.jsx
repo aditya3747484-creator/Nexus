@@ -1861,7 +1861,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
 
   return (
     <div
-      className={`relative flex-1 flex flex-col w-full overflow-hidden bg-white dark:bg-zinc-950 ${
+      className={`relative flex-1 h-full min-h-0 flex flex-col w-full overflow-hidden bg-white dark:bg-zinc-950 ${
         embedded ? 'h-full' : ''
       }`}
     >
@@ -2336,7 +2336,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
             setShowThemes(false);
             setShowHeaderMenu(false);
           }}
-          className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-5 py-4"
+          className="relative z-10 flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4"
         >
         {hasMore && (
           <div className="flex justify-center pb-3">

@@ -282,9 +282,7 @@ export default function App() {
     const target = e.target;
     if (target?.closest?.('input, textarea, select, [role="slider"], [data-no-tab-swipe], pre, table, .overflow-x-auto')) return;
     const t = e.touches[0];
-    // Only trigger tab-switch swipe from screen edges (<= 24px) so page scrolling & cards never fight with swipe
-    const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
-    if (t.clientX > 24 && t.clientX < vw - 24) return;
+
     modeSwipeRef.current = {
       active: true,
       startX: t.clientX,
@@ -303,7 +301,7 @@ export default function App() {
     const dy = t.clientY - st.startY;
 
     if (!st.axis) {
-      if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy) * 2.0) {
+      if (Math.abs(dx) > 20 && Math.abs(dx) > Math.abs(dy) * 1.6) {
         if (st.fromReply && dx > 0) {
           st.active = false;
           return;
@@ -344,7 +342,7 @@ export default function App() {
     }
     const elapsed = Math.max(1, Date.now() - st.startTime);
     const velocity = Math.abs(swipeHint.dx) / elapsed;
-    const shouldSwitch = Math.abs(swipeHint.dx) >= 85 || (Math.abs(swipeHint.dx) >= 50 && velocity >= 0.45);
+    const shouldSwitch = Math.abs(swipeHint.dx) >= 65 || (Math.abs(swipeHint.dx) >= 40 && velocity >= 0.35);
     if (shouldSwitch) {
       const idx = SWIPE_MODES.indexOf(activeTab);
       let nextIdx = swipeHint.dir === 'left' ? idx + 1 : idx - 1;
@@ -1514,7 +1512,7 @@ export default function App() {
         </div>
       )}
       {/* Desktop Top Command Bar (command, bento, cyberhud) */}
-      {!isStealth && isTopBarLayout && (
+      {!isStealth && !isFullScreenTab && isTopBarLayout && (
         <header className="relative z-10 hidden md:flex shrink-0 items-center justify-between gap-3 border-b nx-surface px-4 py-2.5">
           <div className="flex items-center gap-2.5 shrink-0">
             <div className="h-8 w-8 rounded-xl nx-accent-bg flex items-center justify-center shadow-sm">
@@ -1571,7 +1569,7 @@ export default function App() {
       )}
 
       {/* Persistent Desktop Sidebar (classic, rail, righthand, split) */}
-      {!isStealth && !isTopBarLayout && !isDockLayout && (
+      {!isStealth && !isFullScreenTab && !isTopBarLayout && !isDockLayout && (
       <aside className={`relative z-10 hidden md:flex shrink-0 flex-col justify-between h-full min-h-0 overflow-y-auto nx-surface ${
         appLayout === 'righthand' ? 'border-l' : 'border-r'
       } ${isRailLayout ? 'md:w-[74px] p-2.5 items-center' : 'md:w-60 p-3.5'}`}>

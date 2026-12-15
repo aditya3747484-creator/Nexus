@@ -675,14 +675,14 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                 <div data-no-tab-swipe="true" className="grid grid-cols-2 sm:flex items-center gap-3 sm:gap-6 pb-1">
                   {/* My Story */}
                   <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 sm:shrink-0">
-                    <div className="relative">
+                    <div className="relative h-14 w-14 sm:h-16 sm:w-16 shrink-0">
                       <button
                         type="button"
                         onClick={() => {
                           if (myStories.length > 0) setViewerTarget('mine');
                           else setShowStatusCreator(true);
                         }}
-                        className={`h-16 w-16 rounded-full p-[2.5px] transition-transform hover:scale-105 ${
+                        className={`h-full w-full rounded-full p-[2.5px] transition-transform hover:scale-105 ${
                           myStories.length > 0 ? 'bg-gradient-to-tr from-indigo-500 via-violet-500 to-fuchsia-500' : 'bg-zinc-300 dark:bg-zinc-700'
                         }`}
                       >
@@ -720,7 +720,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                         type="button"
                         disabled={partnerStories.length === 0}
                         onClick={() => setViewerTarget('partner')}
-                        className={`h-16 w-16 rounded-full p-[2.5px] transition-transform hover:scale-105 disabled:opacity-60 ${
+                        className={`h-14 w-14 sm:h-16 sm:w-16 shrink-0 rounded-full p-[2.5px] transition-transform hover:scale-105 disabled:opacity-60 ${
                           partnerStories.some((s) => !s.viewedByPartnerAt)
                             ? 'bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 ring-2 ring-rose-500/25'
                             : partnerStories.length > 0 ? 'bg-zinc-400 dark:bg-zinc-600' : 'bg-zinc-300 dark:bg-zinc-700'
