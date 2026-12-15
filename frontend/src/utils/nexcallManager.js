@@ -1,13 +1,12 @@
 import { Room, RoomEvent, Track, ExternalE2EEKeyProvider } from 'livekit-client';
-import { getRelaySession, loadServerConfig } from './serverConfig.js';
+import { loadCachedRelaySession, DEFAULT_RELAY_URL } from './relayClient.js';
 
 const UNSYNCED_LOGS_KEY = 'nexcall:unsynced_call_logs';
 const TEMP_SESSION_KEY = 'nexcall:temp_session_state';
 
-function getRelayBaseAndToken() {
-  const session = getRelaySession();
-  const cfg = loadServerConfig();
-  const relayUrl = String(session?.relayUrl || cfg?.relayUrl || '').replace(/\/+$/, '');
+async function getRelayBaseAndToken() {
+  const session = await loadCachedRelaySession().catch(() => null);
+  const relayUrl = String(session?.relayUrl || DEFAULT_RELAY_URL || '').replace(/\/+$/, '');
   const token = session?.token || '';
   return { relayUrl, token };
 }
@@ -228,7 +227,7 @@ class NexCallManager {
 
   async startCall({ partner, callType = 'audio', conversationId = 'direct' }) {
     if (!partner?.id) return;
-    const { relayUrl, token: relayJwt } = getRelayBaseAndToken();
+    const { relayUrl, token: relayJwt } = await getRelayBaseAndToken();
     if (!relayUrl || !relayJwt) {
       this.setState({ error: 'Cloud relay session unavailable. Sign in once while online to enable offline-ready NexCall.' });
       return;
@@ -279,7 +278,7 @@ class NexCallManager {
 
   async acceptCall() {
     if (!this.state.callId) return;
-    const { relayUrl, token: relayJwt } = getRelayBaseAndToken();
+    const { relayUrl, token: relayJwt } = await getRelayBaseAndToken();
     if (!relayUrl || !relayJwt) return;
 
     this.setState({ status: 'connecting', error: '' });
@@ -312,7 +311,7 @@ class NexCallManager {
 
   async declineCall() {
     const callId = this.state.callId;
-    const { relayUrl, token: relayJwt } = getRelayBaseAndToken();
+    const { relayUrl, token: relayJwt } = await getRelayBaseAndToken();
     if (callId && relayUrl && relayJwt) {
       fetch(`${relayUrl}/relay/calls/decline`, {
         method: 'POST',
@@ -328,7 +327,7 @@ class NexCallManager {
 
   async endCall(reason = 'hangup') {
     const callId = this.state.callId;
-    const { relayUrl, token: relayJwt } = getRelayBaseAndToken();
+    const { relayUrl, token: relayJwt } = await getRelayBaseAndToken();
     if (callId) {
       saveUnsyncedLog({
         callId,
