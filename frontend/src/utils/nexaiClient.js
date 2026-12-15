@@ -36,18 +36,40 @@ export async function nexaiFetch(path, options = {}) {
   return data;
 }
 
-export async function streamNexaiChat({ conversationId, message, attachments = [], disguised = false, onMeta, onDelta, onToolStatus, onClientAction, onDone, onError }) {
+export async function streamNexaiChat({
+  conversationId,
+  message,
+  attachments = [],
+  disguised = false,
+  model = '',
+  personalization = null,
+  signal,
+  onMeta,
+  onDelta,
+  onToolStatus,
+  onClientAction,
+  onDone,
+  onError
+}) {
   const token = await getNexaiToken();
   if (!token) {
     throw new Error('No cloud session token found. Sign in once while online to initialize cloud access.');
   }
   const resp = await fetch(`${getNexaiBaseUrl()}/nexai/chat`, {
     method: 'POST',
+    signal,
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`
     },
-    body: JSON.stringify({ conversationId: conversationId || null, message, attachments, disguised: Boolean(disguised) })
+    body: JSON.stringify({
+      conversationId: conversationId || null,
+      message,
+      attachments,
+      disguised: Boolean(disguised),
+      ...(model ? { model } : {}),
+      ...(personalization ? { personalization } : {})
+    })
   });
 
   if (!resp.ok || !resp.body) {

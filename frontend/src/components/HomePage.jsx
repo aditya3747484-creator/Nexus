@@ -442,8 +442,8 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto nx-bg">
-      <div className={`mx-auto p-4 sm:p-6 lg:p-8 space-y-6 ${
+    <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden nx-bg">
+      <div className={`mx-auto p-3.5 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 ${
         layout === 'macos' || layout === 'minimal' || layout === 'pocket' ? 'pb-24 ' : ''
       }${
         layout === 'minimal'
@@ -453,7 +453,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
             : 'max-w-6xl'
       }`}>
         {/* 1. Editorial Header Strip */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[var(--nx-border)]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 pb-3 sm:pb-2 border-b border-[var(--nx-border)]">
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span
@@ -474,17 +474,17 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
               </span>
               <span className="text-[11px] nx-text-muted font-medium">Nexus v{APP_VERSION}</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight truncate">
+            <h1 className="text-xl sm:text-3xl font-bold tracking-tight leading-snug break-words">
               Welcome back, {currentUser.displayName || currentUser.username} ♡
             </h1>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
-            <div className="inline-flex items-center gap-1 p-1 rounded-2xl border border-[var(--nx-border)] nx-card">
+          <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+            <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-center gap-1 p-1 rounded-2xl border border-[var(--nx-border)] nx-card">
               <button
                 type="button"
                 onClick={() => setHubTab('overview')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
                   hubTab === 'overview' ? 'nx-accent-bg shadow-xs' : 'nx-text-muted hover:text-[var(--nx-text)]'
                 }`}
               >
@@ -494,7 +494,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
               <button
                 type="button"
                 onClick={markAnnouncementsRead}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
                   hubTab === 'announcements' ? 'nx-accent-bg shadow-xs' : 'nx-text-muted hover:text-[var(--nx-text)]'
                 }`}
               >
@@ -578,9 +578,9 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
         ) : (
           <>
             {/* 2. Partner Spotlight & 24-Hour Stories Row */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
               {/* Partner Connect Hero */}
-              <div className="lg:col-span-7 relative overflow-hidden rounded-3xl nx-banner border p-5 sm:p-6 flex flex-col justify-between gap-5 shadow-md">
+              <div className="lg:col-span-7 relative overflow-hidden rounded-2xl sm:rounded-3xl nx-banner border p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 shadow-md">
                 <div className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full bg-[var(--nx-accent)] opacity-15 blur-3xl" />
                 <div className="relative z-10 flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5 min-w-0">
@@ -610,21 +610,29 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                   </div>
                 </div>
 
-                <div className="relative z-10 flex flex-wrap items-center gap-2">
+                <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => onNavigate('chat')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl nx-accent-bg text-xs font-bold shadow-sm hover:opacity-95 transition-opacity"
+                    className="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-2xl nx-accent-bg text-xs font-bold shadow-sm hover:opacity-95 transition-opacity"
                   >
                     <MessageSquare className="h-4 w-4" />
                     Open Chat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('calls')}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-2xl border border-white/15 hover:bg-white/10 text-xs font-medium transition-colors sm:order-4"
+                  >
+                    <Phone className="h-3.5 w-3.5 opacity-75 sm:hidden" />
+                    Call Logs
                   </button>
                   {partner?.id && (
                     <>
                       <button
                         type="button"
                         onClick={() => nexcallManager.startCall({ partner, callType: 'audio', conversationId: 'direct' })}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/25 text-xs font-semibold transition-colors"
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/25 text-xs font-semibold transition-colors sm:order-2"
                       >
                         <Phone className="h-3.5 w-3.5" />
                         Voice Call
@@ -632,25 +640,18 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                       <button
                         type="button"
                         onClick={() => nexcallManager.startCall({ partner, callType: 'video', conversationId: 'direct' })}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/25 text-xs font-semibold transition-colors"
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/25 text-xs font-semibold transition-colors sm:order-3"
                       >
                         <Video className="h-3.5 w-3.5" />
                         Video Call
                       </button>
                     </>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('calls')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-2xl border border-white/15 hover:bg-white/10 text-xs font-medium transition-colors"
-                  >
-                    Call Logs
-                  </button>
                 </div>
               </div>
 
               {/* 24-Hour Stories Strip */}
-              <div className="lg:col-span-5 rounded-3xl border nx-card p-5 flex flex-col justify-between gap-4">
+              <div className="lg:col-span-5 rounded-2xl sm:rounded-3xl border nx-card p-4 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Radio className="h-4 w-4 nx-accent-text" />
@@ -671,9 +672,9 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                   </button>
                 </div>
 
-                <div className="flex items-center gap-6 overflow-x-auto pb-1">
+                <div data-no-tab-swipe="true" className="grid grid-cols-2 sm:flex items-center gap-3 sm:gap-6 pb-1">
                   {/* My Story */}
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 sm:shrink-0">
                     <div className="relative">
                       <button
                         type="button"
@@ -714,7 +715,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
 
                   {/* Partner Story */}
                   {partner && (
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 sm:shrink-0">
                       <button
                         type="button"
                         disabled={partnerStories.length === 0}
@@ -751,36 +752,66 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
               </div>
             </div>
 
-            {/* 3. Media, AI & Play Horizontal Shelf */}
-            <div className="space-y-2.5">
+            {/* 3. Media, AI & Play Bento Showcase (Full Visibility, Zero Swipe Conflict) */}
+            <div className="space-y-3">
               <div className="flex items-center justify-between px-1">
                 <h2 className="text-xs font-semibold uppercase tracking-wider nx-text-muted">
                   Media, AI &amp; Play
                 </h2>
               </div>
-              <div className="flex sm:grid sm:grid-cols-5 gap-3 overflow-x-auto pb-1">
-                {mediaShelf.map((item) => {
+
+              {/* Featured NexAI Card (Stacked full-width on Phone, horizontal on PC) */}
+              <button
+                type="button"
+                onClick={() => onNavigate('nexai')}
+                className="group w-full text-left rounded-2xl sm:rounded-3xl border nx-card-interactive p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 hover:shadow-md transition-all"
+              >
+                <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                  <div className="h-11 w-11 sm:h-12 sm:w-12 rounded-2xl bg-gradient-to-tr from-cyan-500 via-sky-500 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-md group-hover:scale-105 transition-transform">
+                    <Sparkles className="h-5 w-5 sm:h-6 sm:w-6" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm sm:text-base font-bold leading-tight">NexAI · Cloud Assistant</span>
+                      <span className="px-2 py-0.5 rounded-full nx-accent-pill text-[10px] font-bold">
+                        Gemini &amp; Tools
+                      </span>
+                    </div>
+                    <p className="text-xs nx-text-muted leading-relaxed">
+                      Ask anything, play music &amp; videos, check server status, or start calls
+                    </p>
+                  </div>
+                </div>
+                <span className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl nx-accent-bg text-xs sm:text-[11px] font-semibold shrink-0">
+                  Open NexAI
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </span>
+              </button>
+
+              {/* 2x2 Mobile / 4-Col Desktop Media & Play Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+                {mediaShelf.filter((m) => m.id !== 'nexai').map((item) => {
                   const Icon = item.icon;
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => onNavigate(item.id)}
-                      className="group shrink-0 w-36 sm:w-auto text-left rounded-2xl border nx-card-interactive p-3.5 flex items-center gap-3 hover:shadow-md transition-all"
+                      className="group text-left rounded-2xl border nx-card-interactive p-3.5 flex flex-col justify-between gap-2.5 hover:shadow-md transition-all"
                     >
-                      <div className={`h-10 w-10 rounded-xl bg-gradient-to-tr ${item.grad} text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform`}>
-                        <Icon className="h-5 w-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold truncate">{item.label}</span>
-                          {item.badge && (
-                            <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/15 text-emerald-500 text-[9px] font-bold">
-                              {item.badge}
-                            </span>
-                          )}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className={`h-10 w-10 rounded-xl bg-gradient-to-tr ${item.grad} text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform`}>
+                          <Icon className="h-5 w-5" />
                         </div>
-                        <div className="text-[11px] nx-text-muted truncate">{item.desc}</div>
+                        {item.badge && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-bold shrink-0">
+                            {item.badge}
+                          </span>
+                        )}
+                      </div>
+                      <div className="space-y-0.5">
+                        <div className="text-xs sm:text-sm font-bold leading-tight">{item.label}</div>
+                        <div className="text-[11px] nx-text-muted leading-snug">{item.desc}</div>
                       </div>
                     </button>
                   );
@@ -789,13 +820,13 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
             </div>
 
             {/* 4. Two-Column Editorial Workspace: Grouped Space List + Live Vibe & Milestones */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
               {/* Left: Clean Grouped Directory (Replaces Tile Grid) */}
               <div className={`${layout === 'split' ? 'lg:col-span-7 lg:order-2' : 'lg:col-span-7'} space-y-2.5`}>
                 <h2 className="px-1 text-xs font-semibold uppercase tracking-wider nx-text-muted">
                   Your Space &amp; Tools
                 </h2>
-                <div className="rounded-3xl border nx-card divide-y divide-[var(--nx-border)] overflow-hidden shadow-xs">
+                <div className="rounded-2xl sm:rounded-3xl border nx-card divide-y divide-[var(--nx-border)] overflow-hidden shadow-xs">
                   {spaceRows.map((row) => {
                     const Icon = row.icon;
                     return (
@@ -824,7 +855,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
               {/* Right: Mood Setter + Unified Milestones & Notes */}
               <div className={`${layout === 'split' ? 'lg:col-span-5 lg:order-1' : 'lg:col-span-5'} space-y-5`}>
                 {/* Mood & Vibe */}
-                <div className="rounded-3xl border nx-card p-5 space-y-3.5">
+                <div className="rounded-2xl sm:rounded-3xl border nx-card p-4 sm:p-5 space-y-3.5">
                   <div className="flex items-center justify-between">
                     <span className="inline-flex items-center gap-2 text-sm font-bold">
                       <Smile className="h-4 w-4 text-fuchsia-500" />
@@ -877,7 +908,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                 </div>
 
                 {/* Unified Upcoming Milestone & Floating Note Panel */}
-                <div className="rounded-3xl border nx-card divide-y divide-[var(--nx-border)] overflow-hidden">
+                <div className="rounded-2xl sm:rounded-3xl border nx-card divide-y divide-[var(--nx-border)] overflow-hidden">
                   <div className="p-4 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold">

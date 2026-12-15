@@ -9,8 +9,14 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 const MODEL_PRICING_PER_1M = {
-  'gemini-3.5-flash-lite': { input: 0, output: 0 },
-  'gemini-3.5-flash': { input: 0, output: 0 },
+  'gemini-2.5-flash': { input: 0, output: 0 },
+  'gemini-2.5-flash-lite': { input: 0, output: 0 },
+  'gemini-2.0-flash': { input: 0, output: 0 },
+  'groq:llama-3.3-70b-versatile': { input: 0, output: 0 },
+  'groq:llama-3.1-8b-instant': { input: 0, output: 0 },
+  'openrouter:google/gemini-2.5-flash': { input: 0, output: 0 },
+  'openrouter:meta-llama/llama-3.3-70b-instruct:free': { input: 0, output: 0 },
+  'openrouter:deepseek/deepseek-chat-v3-0324:free': { input: 0, output: 0 },
   'gpt-4.1-mini': { input: 0.4, output: 1.6 },
   'gpt-4.1': { input: 2.0, output: 8.0 },
   'gpt-4o-mini': { input: 0.15, output: 0.6 },
@@ -120,6 +126,15 @@ async function supaFetch(env, path, options = {}) {
   return text ? JSON.parse(text) : null;
 }
 
+
+function normalizeActiveModel(rawModel, env) {
+  const m = String(rawModel || '').trim();
+  if (!m || m === 'gemini-3.5-flash-lite' || m === 'gemini-3.5-flash') {
+    return env.GEMINI_API_KEY ? 'gemini-2.5-flash' : (env.GROQ_API_KEY ? 'groq:llama-3.3-70b-versatile' : (env.OPENROUTER_API_KEY ? 'openrouter:google/gemini-2.5-flash' : 'gpt-4.1-mini'));
+  }
+  return m;
+}
+
 function estimateCostUsd(model, inputTokens, outputTokens) {
   const rate = MODEL_PRICING_PER_1M[model] || MODEL_PRICING_PER_1M['gpt-4.1-mini'];
   return Number(((inputTokens * rate.input + outputTokens * rate.output) / 1_000_000).toFixed(6));
@@ -134,7 +149,7 @@ async function getUserSettings(env, userId) {
   return {
     user_id: userId,
     enabled: true,
-    model: env.GEMINI_API_KEY ? 'gemini-3.5-flash-lite' : (env.DEFAULT_OPENAI_MODEL || 'gemini-3.5-flash-lite'),
+    model: normalizeActiveModel('', env),
     max_output_tokens: 1200,
     daily_token_limit: 100000,
     monthly_token_limit: 2000000,
@@ -247,6 +262,36 @@ const NEXAI_TOOLS = [
     parameters: {
       type: 'object',
       properties: {},
+      additionalProperties: false
+    }
+  }  ,
+  {
+    type: 'function',
+    name: 'navigate_app',
+    description: 'Open or switch to a specific section/tab inside Nexus (e.g., chat, calls, music, nextube, jellyfin, games, together, plans, collections, nextcloud, settings, home).',
+    parameters: {
+      type: 'object',
+      properties: {
+        tab: {
+          type: 'string',
+          enum: ['home', 'chat', 'calls', 'music', 'nextube', 'jellyfin', 'games', 'together', 'plans', 'collections', 'nextcloud', 'settings'],
+          description: 'Target tab ID in Nexus'
+        }
+      },
+      required: ['tab'],
+      additionalProperties: false
+    }
+  },
+  {
+    type: 'function',
+    name: 'start_call',
+    description: 'Start an encrypted NexCall voice or video call with the user partner.',
+    parameters: {
+      type: 'object',
+      properties: {
+        callType: { type: 'string', enum: ['audio', 'video'], description: 'Voice (audio) or Video call' }
+      },
+      required: ['callType'],
       additionalProperties: false
     }
   }
@@ -412,6 +457,24 @@ async function executeNexaiTool(name, args, ctx) {
     return { saved: true, fact, category };
   }
 
+  if (name === 'navigate_app') {
+    const allowedTabs = new Set(['home', 'chat', 'calls', 'music', 'nextube', 'jellyfin', 'games', 'together', 'plans', 'collections', 'nextcloud', 'settings']);
+    const tab = String(args?.tab || '').trim();
+    if (!allowedTabs.has(tab)) return { error: 'Unsupported tab.' };
+    if (disguised && !['home', 'music', 'nextube'].includes(tab)) {
+      return { error: 'Navigation restricted in current mode.' };
+    }
+    emit('client_action', { type: 'navigate', tab });
+    return { navigated: true, tab };
+  }
+
+  if (name === 'start_call') {
+    if (disguised) return { error: 'Calling is unavailable in current mode.' };
+    const callType = args?.callType === 'video' ? 'video' : 'audio';
+    emit('client_action', { type: 'start_call', callType });
+    return { started: true, callType };
+  }
+
   if (name === 'get_service_status') {
     if (disguised) {
       return { cloudAiOnline: true, note: 'Media and AI cloud services are online.' };
@@ -519,6 +582,8 @@ function toGeminiSchema(schema) {
   return copy;
 }
 
+const GEMINI_FALLBACK_CHAIN = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+
 async function callGeminiStream(env, { model, systemInstructions, contents, maxOutputTokens }, onDelta) {
   const apiKey = env.GEMINI_API_KEY;
   if (!apiKey) throw new Error('GEMINI_API_KEY is not configured in Worker secrets.');
@@ -529,21 +594,53 @@ async function callGeminiStream(env, { model, systemInstructions, contents, maxO
     parameters: toGeminiSchema(t.parameters)
   }));
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstructions }] },
-      contents,
-      tools: [{ functionDeclarations }],
-      generationConfig: { maxOutputTokens: Number(maxOutputTokens) || 1200 }
-    })
+  const payload = JSON.stringify({
+    systemInstruction: { parts: [{ text: systemInstructions }] },
+    contents,
+    tools: [{ functionDeclarations }],
+    generationConfig: { maxOutputTokens: Number(maxOutputTokens) || 1200 }
   });
 
-  if (!resp.ok) {
-    const errText = await resp.text().catch(() => '');
-    throw new Error(`Gemini API error (${resp.status}): ${errText.slice(0, 300)}`);
+  const candidates = [model, ...GEMINI_FALLBACK_CHAIN.filter((m) => m !== model)];
+  let resp = null;
+  let usedModel = model;
+  let lastErrText = '';
+  let lastStatus = 500;
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    const tryModel = candidates[i];
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(tryModel)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: payload
+      });
+      if (resp.ok) {
+        usedModel = tryModel;
+        break;
+      }
+      lastStatus = resp.status;
+      lastErrText = await resp.text().catch(() => '');
+      const retryable = resp.status === 503 || resp.status === 429 || resp.status >= 500;
+      if (!retryable) {
+        throw new Error(`Gemini API error (${resp.status}): ${lastErrText.slice(0, 300)}`);
+      }
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 450));
+      }
+    }
+    if (resp && resp.ok) break;
+  }
+
+  if (!resp || !resp.ok) {
+    if (lastStatus === 503) {
+      throw new Error('Google Gemini servers are temporarily overloaded (503). All Gemini fallback models were busy—please try again in a few seconds or switch to Groq/OpenRouter in Model & Style.');
+    }
+    if (lastStatus === 429) {
+      throw new Error('Gemini rate limit reached (429). Please wait a moment or switch provider in Model & Style.');
+    }
+    throw new Error(`Gemini API error (${lastStatus}): ${lastErrText.slice(0, 300)}`);
   }
 
   const reader = resp.body.getReader();
@@ -592,7 +689,52 @@ async function callGeminiStream(env, { model, systemInstructions, contents, maxO
   }
   if (buffer.trim()) processChunk(buffer);
 
-  return { modelParts, functionCalls, inputTokens, outputTokens };
+  return { modelParts, functionCalls, inputTokens, outputTokens, usedModel };
+}
+
+
+async function callOpenAICompatStream({ endpoint, apiKey, model, messages, maxOutputTokens, extraHeaders = {} }, onDelta) {
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      ...extraHeaders
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      max_tokens: Number(maxOutputTokens) || 1600,
+      stream: true
+    })
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    throw new Error(`Provider error (${resp.status}): ${errText.slice(0, 260)}`);
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+    const lines = buffer.split('\n');
+    buffer = lines.pop() || '';
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const dataStr = trimmed.slice(5).trim();
+      if (!dataStr || dataStr === '[DONE]') continue;
+      try {
+        const parsed = JSON.parse(dataStr);
+        const delta = parsed?.choices?.[0]?.delta?.content || '';
+        if (delta) onDelta(delta);
+      } catch {}
+    }
+  }
 }
 
 export default {
@@ -636,6 +778,56 @@ export default {
           body: JSON.stringify({ user_id: user.userId, title })
         });
         return jsonResponse({ conversation: rows?.[0] || null }, 201, origin);
+      }
+
+      // PATCH /nexai/conversations/:id (Rename)
+      const patchConvMatch = path.match(/^\/nexai\/conversations\/([0-9a-fA-F-]{36})$/);
+      if (patchConvMatch && request.method === 'PATCH') {
+        const convId = patchConvMatch[1];
+        const body = await request.json().catch(() => ({}));
+        const title = String(body?.title || '').trim().slice(0, 80);
+        if (!title) return jsonResponse({ error: 'Title is required.' }, 400, origin);
+        const rows = await supaFetch(
+          env,
+          `nexai_conversations?id=eq.${encodeURIComponent(convId)}&user_id=eq.${encodeURIComponent(user.userId)}`,
+          {
+            method: 'PATCH',
+            headers: { Prefer: 'return=representation' },
+            body: JSON.stringify({ title, updated_at: new Date().toISOString() })
+          }
+        );
+        return jsonResponse({ conversation: rows?.[0] || { id: convId, title } }, 200, origin);
+      }
+
+      // GET /nexai/providers
+      if (path === '/nexai/providers' && request.method === 'GET') {
+        const providers = [
+          {
+            id: 'gemini',
+            name: 'Google Gemini',
+            configured: Boolean(env.GEMINI_API_KEY),
+            models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']
+          },
+          {
+            id: 'groq',
+            name: 'Groq',
+            configured: Boolean(env.GROQ_API_KEY),
+            models: ['groq:llama-3.3-70b-versatile', 'groq:llama-3.1-8b-instant']
+          },
+          {
+            id: 'openrouter',
+            name: 'OpenRouter',
+            configured: Boolean(env.OPENROUTER_API_KEY),
+            models: ['openrouter:google/gemini-2.5-flash', 'openrouter:meta-llama/llama-3.3-70b-instruct:free', 'openrouter:deepseek/deepseek-chat-v3-0324:free']
+          },
+          {
+            id: 'openai',
+            name: 'OpenAI',
+            configured: Boolean(env.OPENAI_API_KEY),
+            models: ['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4.1']
+          }
+        ];
+        return jsonResponse({ providers }, 200, origin);
       }
 
       // DELETE /nexai/conversations/:id
@@ -695,7 +887,7 @@ export default {
         const body = await request.json().catch(() => ({}));
         const requestedModel = String(body?.model || '').trim();
         const allowedOpenAI = new Set(['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'gpt-4.1-nano']);
-        const model = (requestedModel.startsWith('gemini-') || allowedOpenAI.has(requestedModel)) ? requestedModel : 'gemini-3.5-flash-lite';
+        const model = (requestedModel.startsWith('gemini-') || requestedModel.startsWith('groq:') || requestedModel.startsWith('openrouter:') || allowedOpenAI.has(requestedModel)) ? normalizeActiveModel(requestedModel, env) : normalizeActiveModel('', env);
         const payload = {
           user_id: user.userId,
           enabled: body?.enabled !== undefined ? Boolean(body.enabled) : true,
@@ -789,6 +981,13 @@ export default {
           : '';
 
         const disguised = Boolean(body?.disguised);
+        const pers = body?.personalization && typeof body.personalization === 'object' ? body.personalization : {};
+        const assistantName = String(pers.assistantName || 'NexAI').trim().slice(0, 32) || 'NexAI';
+        const responseStyle = ['balanced', 'friendly', 'professional', 'concise'].includes(pers.responseStyle) ? pers.responseStyle : 'balanced';
+        const prefLang = String(pers.language || 'English').trim().slice(0, 32) || 'English';
+        const respLength = ['concise', 'balanced', 'detailed'].includes(pers.responseLength) ? pers.responseLength : 'balanced';
+        const customInst = String(pers.customInstructions || '').trim().slice(0, 600);
+        const persDirectives = `\nAssistant Name: ${assistantName}. Style: ${responseStyle}. Language: ${prefLang}. Length: ${respLength}. Format cleanly with Markdown (headings, bullet lists, comparison tables, syntax-tagged code blocks, and clickable links) whenever helpful.${customInst ? ` Custom user instructions: ${customInst}` : ''}`;
         const systemInstructions = disguised
           ? `You are NexAI, a smart AI assistant built into the NexTune & Nextube media app. ` +
             `You can search music (NexTune), search videos (Nextube), play songs or videos in the app (interactive cards appear automatically when you call search_music or search_videos), analyze uploaded images/PDFs/files, and answer any question. ` +
@@ -799,7 +998,7 @@ export default {
             `1) Home Server: Fedora Workstation 45 running rootless Podman behind Caddy (127.0.0.1:8088) and Tailscale Funnel (fedora.tailb01a30.ts.net:8443) with PostgreSQL 16 (nexus-postgres), Node 20/Express/Socket.IO (nexus-backend), React 18/Vite (nexus-frontend), Nextcloud (base folder /Aditya), Jellyfin, and Homepage. ` +
             `2) Cloud & Relay Layer: Cloudflare Pages (nexus-aditya.pages.dev), Cloudflare Relay Worker + D1 + PairRelayRoom Durable Object WebSocket (nexus-relay.aditya-nexus-2026.workers.dev) with 5-day D1 sync retention so recent messages stay available when Fedora is off, plus NexAI Worker + Supabase. ` +
             `3) App Features: Private E2EE-capable Chat (with Relay failover, Instant Snapshot, Scheduled Messages, Soundboard, Emoji Bursts), Floating Heart Hub (Notes, Soundboard, Status), NexTune & Manual Music Player (with Listen Together), Nextube (with Watch Together & PiP), Jellyfin, Nextcloud Drive, Memories Slideshow, Plans, Collections, Games, Important Dates, Admin Chat, and Disguise/Stealth Mode. ` +
-            `When the user asks for songs or videos, call search_music or search_videos so playable cards appear directly in chat, and call request_music_playback or request_video_playback when asked to play one.${memoriesText}`;
+            `When the user asks for songs or videos, call search_music or search_videos so playable cards appear directly in chat, and call request_music_playback or request_video_playback when asked to play one.${memoriesText}${persDirectives}`;
 
         const inputItems = (historyRows || [])
           .reverse()
@@ -815,9 +1014,8 @@ export default {
 
         ctx.waitUntil((async () => {
           try {
-            emit('meta', { conversationId, model: settings.model });
-
-            const activeModel = settings.model || (env.GEMINI_API_KEY ? 'gemini-3.5-flash-lite' : 'gpt-4.1-mini');
+            const activeModel = normalizeActiveModel(body?.model || settings.model, env);
+            emit('meta', { conversationId, model: activeModel });
             let fullText = '';
             let totalIn = 0;
             let totalOut = 0;
@@ -851,6 +1049,9 @@ export default {
                     emit('delta', { text: delta });
                   }
                 );
+                if (res.usedModel && res.usedModel !== activeModel) {
+                  emit('meta', { conversationId, model: res.usedModel });
+                }
                 totalIn += res.inputTokens;
                 totalOut += res.outputTokens;
                 if (!res.functionCalls.length) break;
@@ -875,6 +1076,41 @@ export default {
                 }
                 geminiContents.push({ role: 'user', parts: fnResponseParts });
               }
+            } else if (activeModel.startsWith('groq:') || activeModel.startsWith('openrouter:')) {
+              const isGroq = activeModel.startsWith('groq:');
+              const realModel = activeModel.replace(/^(groq|openrouter):/, '');
+              const apiKey = isGroq ? env.GROQ_API_KEY : env.OPENROUTER_API_KEY;
+              if (!apiKey) {
+                throw new Error(`${isGroq ? 'GROQ_API_KEY' : 'OPENROUTER_API_KEY'} is not configured in Worker secrets.`);
+              }
+              const endpoint = isGroq
+                ? 'https://api.groq.com/openai/v1/chat/completions'
+                : 'https://openrouter.ai/api/v1/chat/completions';
+              const compatMsgs = [
+                { role: 'system', content: systemInstructions },
+                ...inputItems.slice(0, -1).map((m) => ({ role: m.role, content: m.content })),
+                {
+                  role: 'user',
+                  content: [
+                    prompt,
+                    ...attachments.filter((a) => a.textContent).map((a) => `\n[File: ${a.name}]\n${a.textContent}`)
+                  ].join('')
+                }
+              ];
+              await callOpenAICompatStream(
+                {
+                  endpoint,
+                  apiKey,
+                  model: realModel,
+                  messages: compatMsgs,
+                  maxOutputTokens: settings.max_output_tokens,
+                  extraHeaders: isGroq ? {} : { 'HTTP-Referer': 'https://nexus-aditya.pages.dev', 'X-Title': 'Nexus AI' }
+                },
+                (delta) => {
+                  fullText += delta;
+                  emit('delta', { text: delta });
+                }
+              );
             } else {
               const openaiLatestContent = [{ type: 'input_text', text: prompt }];
               for (const att of attachments) {

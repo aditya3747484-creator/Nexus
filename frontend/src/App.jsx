@@ -24,6 +24,7 @@ import {
   GripHorizontal,
   ArrowLeft,
   Sparkles,
+  Cloud,
   Phone
 } from 'lucide-react';
 import { apiFetch, setCsrfToken } from './api/client.js';
@@ -279,8 +280,11 @@ export default function App() {
     if (user?.role !== 'user' || !SWIPE_MODES.includes(activeTab) || showMobileMore || showWelcomeTour) return;
     if (e.touches.length !== 1) return;
     const target = e.target;
-    if (target?.closest?.('input, textarea, select, [role="slider"], [data-no-tab-swipe]')) return;
+    if (target?.closest?.('input, textarea, select, [role="slider"], [data-no-tab-swipe], pre, table, .overflow-x-auto')) return;
     const t = e.touches[0];
+    // Only trigger tab-switch swipe from screen edges (<= 24px) so page scrolling & cards never fight with swipe
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+    if (t.clientX > 24 && t.clientX < vw - 24) return;
     modeSwipeRef.current = {
       active: true,
       startX: t.clientX,
@@ -299,7 +303,7 @@ export default function App() {
     const dy = t.clientY - st.startY;
 
     if (!st.axis) {
-      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+      if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy) * 2.0) {
         if (st.fromReply && dx > 0) {
           st.active = false;
           return;
@@ -340,7 +344,7 @@ export default function App() {
     }
     const elapsed = Math.max(1, Date.now() - st.startTime);
     const velocity = Math.abs(swipeHint.dx) / elapsed;
-    const shouldSwitch = Math.abs(swipeHint.dx) >= 65 || (Math.abs(swipeHint.dx) >= 36 && velocity >= 0.35);
+    const shouldSwitch = Math.abs(swipeHint.dx) >= 85 || (Math.abs(swipeHint.dx) >= 50 && velocity >= 0.45);
     if (shouldSwitch) {
       const idx = SWIPE_MODES.indexOf(activeTab);
       let nextIdx = swipeHint.dir === 'left' ? idx + 1 : idx - 1;
@@ -501,7 +505,7 @@ export default function App() {
   useEffect(() => {
     const stealth = Boolean(user?.role === 'user' && stealthLocked);
     isStealthRef.current = stealth;
-    document.documentElement.setAttribute('data-effect', stealth || activeTab === 'chat' ? 'none' : appEffect);
+    document.documentElement.setAttribute('data-effect', stealth ? 'none' : appEffect);
   }, [user?.role, stealthLocked, appEffect, activeTab]);
 
   useEffect(() => {
@@ -1504,7 +1508,7 @@ export default function App() {
           />
         </div>
       )}
-      {!isStealth && !isFullScreenTab && appEffect !== 'none' && (
+      {!isStealth && appEffect !== 'none' && (
         <div className="fixed inset-0 z-20 pointer-events-none overflow-hidden" aria-hidden="true">
           <ChatEffects effect={appEffect} />
         </div>
@@ -1780,38 +1784,41 @@ export default function App() {
 
       {/* Mobile Top Command Strip (command, bento, cyberhud layouts on phone) */}
       {!isStealth && !isFullScreenTab && isTopBarLayout && user.role === 'user' && (
-        <nav className="relative z-10 md:hidden shrink-0 border-b nx-surface px-2 py-1.5 flex items-center justify-between gap-1 overflow-x-auto">
-          {[
-            { id: 'home', label: 'Home', icon: Home },
-            { id: 'chat', label: 'Chat', icon: MessageSquare },
-          { id: 'calls', label: 'Calls', icon: Phone },
-            { id: 'music', label: 'NexTune', icon: Disc3 },
-            { id: 'nextube', label: 'Nextube', icon: Tv }
-          ].map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition-all ${
-                  active ? 'nx-accent-bg shadow-xs' : 'nx-text-muted'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => setShowMobileMore(true)}
-            className="flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-semibold nx-text-muted shrink-0"
-          >
-            <MoreHorizontal className="h-3.5 w-3.5" />
-            <span>More</span>
-          </button>
+        <nav className="relative z-10 md:hidden shrink-0 border-b nx-surface px-2 py-1.5 flex items-center justify-between gap-1">
+          <div className="flex items-center gap-0.5 min-w-0">
+            {[
+              { id: 'home', label: 'Home', icon: Home },
+              { id: 'chat', label: 'Chat', icon: MessageSquare },
+              { id: 'nexai', label: 'NexAI', icon: Sparkles },
+              { id: 'music', label: 'Music', icon: Disc3 }
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-semibold transition-all shrink-0 ${
+                    active ? 'nx-accent-bg shadow-xs' : 'nx-text-muted'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setShowMobileMore(true)}
+              className={`flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-semibold shrink-0 ${
+                showMobileMore ? 'nx-accent-bg shadow-xs' : 'nx-text-muted'
+              }`}
+            >
+              <MoreHorizontal className="h-3.5 w-3.5" />
+              <span>More</span>
+            </button>
+          </div>
           <div className="flex items-center gap-1 shrink-0 pl-1 border-l border-[var(--nx-border)]">
             <button
               type="button"
@@ -1979,6 +1986,18 @@ export default function App() {
           <NexAIView
             currentUser={user}
             onBack={() => setActiveTab('home')}
+            onNavigate={(tab) => {
+              if (!isStealthRef.current && tab) setActiveTab(tab);
+            }}
+            onStartCall={async (callType = 'video') => {
+              if (isStealthRef.current) return;
+              try {
+                const res = await apiFetch('/api/messages/partner');
+                if (res?.partner) {
+                  nexcallManager.startCall({ partner: res.partner, callType, conversationId: 'direct' });
+                }
+              } catch {}
+            }}
             onPlayMusic={(track) => {
               if (isStealthRef.current || !track) return;
               handlePlayTrack(track, [track], { fromRemote: false, startAt: 0, autoPlay: true });
@@ -2309,60 +2328,123 @@ export default function App() {
 
       {/* Floating Glass Dock (macos, minimal, pocket) */}
       {!isStealth && isDockLayout && !isFullScreenTab && (
-        <nav className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[95vw] overflow-x-auto rounded-full border border-[var(--nx-border)] nx-surface/90 backdrop-blur-xl shadow-2xl px-2.5 py-1.5 flex items-center gap-1">
-          {desktopNav.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
+        <>
+          {/* Desktop Floating Glass Dock */}
+          <nav className="hidden md:flex fixed bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[95vw] overflow-x-auto rounded-full border border-[var(--nx-border)] nx-surface/90 backdrop-blur-xl shadow-2xl px-2.5 py-1.5 items-center gap-1">
+            {desktopNav.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  title={item.label}
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
+                    active ? 'nx-accent-bg shadow-sm scale-105' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+            <span className="h-5 w-px bg-[var(--nx-border)] mx-0.5 shrink-0" />
+            <button
+              type="button"
+              onClick={cycleQuickLayout}
+              title={`Layout: ${activeLayoutInfo.name} (click to switch)`}
+              aria-label="Switch layout"
+              className="p-2 rounded-full nx-text-muted hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+            >
+              <LayoutTemplate className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={cycleQuickTheme}
+              title={`Theme: ${activeThemeInfo.name} (click to switch)`}
+              aria-label="Switch theme"
+              className="p-2 rounded-full nx-text-muted hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+            >
+              <Palette className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Log out"
+              aria-label="Log out"
+              className="inline-flex p-2 rounded-full nx-text-muted hover:text-rose-500 hover:bg-rose-500/10 shrink-0"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </nav>
+
+          {/* Mobile Compact Floating Glass Dock */}
+          <nav className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-30 max-w-[94vw] rounded-full border border-[var(--nx-border)] nx-surface/95 backdrop-blur-xl shadow-2xl px-2 py-1.5 flex items-center gap-1">
+            {(user.role === 'user'
+              ? [
+                  { id: 'home', label: 'Home', icon: Home },
+                  { id: 'chat', label: 'Chat', icon: MessageSquare },
+                  { id: 'nexai', label: 'NexAI', icon: Sparkles },
+                  { id: 'music', label: 'NexTune', icon: Disc3 }
+                ]
+              : desktopNav
+            ).map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  title={item.label}
+                  className={`p-2.5 rounded-full transition-all shrink-0 ${
+                    active ? 'nx-accent-bg shadow-sm scale-105' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                </button>
+              );
+            })}
+            {user.role === 'user' && (
               <button
-                key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
-                title={item.label}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
-                  active ? 'nx-accent-bg shadow-sm scale-105' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/10'
+                onClick={() => setShowMobileMore(true)}
+                title="More"
+                className={`p-2.5 rounded-full transition-all shrink-0 ${
+                  showMobileMore ? 'nx-accent-bg shadow-sm scale-105' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="hidden sm:inline">{item.label}</span>
+                <MoreHorizontal className="h-4 w-4" />
               </button>
-            );
-          })}
-          <span className="h-5 w-px bg-[var(--nx-border)] mx-0.5 shrink-0" />
-          <button
-            type="button"
-            onClick={cycleQuickLayout}
-            title={`Layout: ${activeLayoutInfo.name} (click to switch)`}
-            aria-label="Switch layout"
-            className="p-2 rounded-full nx-text-muted hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
-          >
-            <LayoutTemplate className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={cycleQuickTheme}
-            title={`Theme: ${activeThemeInfo.name} (click to switch)`}
-            aria-label="Switch theme"
-            className="p-2 rounded-full nx-text-muted hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
-          >
-            <Palette className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Log out"
-            aria-label="Log out"
-            className="hidden sm:inline-flex p-2 rounded-full nx-text-muted hover:text-rose-500 hover:bg-rose-500/10 shrink-0"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
-        </nav>
+            )}
+            <span className="h-5 w-px bg-[var(--nx-border)] mx-0.5 shrink-0" />
+            <button
+              type="button"
+              onClick={cycleQuickLayout}
+              title={`Layout: ${activeLayoutInfo.name}`}
+              aria-label="Switch layout"
+              className="p-2 rounded-full nx-text-muted hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+            >
+              <LayoutTemplate className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={cycleQuickTheme}
+              title={`Theme: ${activeThemeInfo.name}`}
+              aria-label="Switch theme"
+              className="p-2 rounded-full nx-text-muted hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+            >
+              <Palette className="h-4 w-4" />
+            </button>
+          </nav>
+        </>
       )}
 
       {/* Mobile Bottom Navigation (hidden in full-screen Chat/NexTune/Nextube and Disguise mode) */}
       {!isStealth && !isDockLayout && !isTopBarLayout && appLayout !== 'rail' && appLayout !== 'righthand' && (user.role === 'user' ? (
         !isFullScreenTab && (
-        <nav className="relative z-10 md:hidden shrink-0 border-t nx-surface px-1 py-1.5 flex items-center justify-around">
+        <nav className="relative z-10 md:hidden shrink-0 border-t nx-surface px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around">
           <button
             type="button"
             onClick={() => setActiveTab('home')}
@@ -2411,7 +2493,7 @@ export default function App() {
             type="button"
             onClick={() => setShowMobileMore(true)}
             className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[11px] font-medium ${
-              activeTab === 'calls' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'security' || activeTab === 'settings' || showMobileMore
+              activeTab === 'nexai' || activeTab === 'calls' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'nextcloud' || activeTab === 'admin-chat' || activeTab === 'security' || activeTab === 'settings' || showMobileMore
                 ? 'nx-accent-text'
                 : 'nx-text-muted'
             }`}
@@ -2478,134 +2560,97 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-t-3xl nx-card border-t p-5 space-y-3 animate-modal-in"
+            className="w-full max-h-[82dvh] overflow-y-auto rounded-t-3xl nx-card border-t px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 animate-modal-in"
           >
+            <div className="w-10 h-1 rounded-full bg-zinc-400/40 mx-auto" />
             <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold">More Options</span>
+              <span className="text-sm font-bold">Explore Nexus</span>
               <button
                 type="button"
                 onClick={() => setShowMobileMore(false)}
                 className="p-1.5 rounded-lg nx-text-muted hover:bg-black/5 dark:hover:bg-white/5"
+                aria-label="Close"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('calls');
-                setShowMobileMore(false);
-              }}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl nx-subtle text-sm font-medium"
-            >
-              <Phone className="h-5 w-5 text-emerald-500" />
-              Calls (NexCall Logs)
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: 'nexai', label: 'NexAI', icon: Sparkles, color: 'text-cyan-400 bg-cyan-500/10' },
+                { id: 'calls', label: 'Call Logs', icon: Phone, color: 'text-emerald-500 bg-emerald-500/10' },
+                { id: 'nextube', label: 'Nextube', icon: Tv, color: 'text-red-500 bg-red-500/10' },
+                { id: 'together', label: 'Together', icon: Heart, color: 'text-rose-500 bg-rose-500/10' },
+                { id: 'plans', label: 'Plans', icon: Calendar, color: 'text-amber-500 bg-amber-500/10' },
+                { id: 'jellyfin', label: 'Jellyfin', icon: Film, color: 'text-indigo-400 bg-indigo-500/10' },
+                { id: 'games', label: 'Games', icon: Gamepad2, color: 'text-pink-500 bg-pink-500/10' },
+                { id: 'collections', label: 'Collections', icon: LayoutGrid, color: 'text-sky-500 bg-sky-500/10' },
+                { id: 'nextcloud', label: 'Nextcloud', icon: Cloud, color: 'text-cyan-500 bg-cyan-500/10' },
+                { id: 'admin-chat', label: 'Admin Chat', icon: Shield, color: 'text-violet-400 bg-violet-500/10' },
+                { id: 'security', label: 'Security', icon: ShieldCheck, color: 'text-emerald-500 bg-emerald-500/10' },
+                { id: 'settings', label: 'Settings', icon: Settings, color: 'nx-accent-text nx-accent-soft' }
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setShowMobileMore(false);
+                    }}
+                    className={`flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-xs font-semibold border transition-colors ${
+                      active
+                        ? 'nx-accent-bg border-transparent shadow-xs'
+                        : 'nx-subtle border-[var(--nx-border)]'
+                    }`}
+                  >
+                    <span className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${active ? 'bg-white/15 text-white' : item.color}`}>
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('together');
-                setShowMobileMore(false);
-              }}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl nx-subtle text-sm font-medium"
-            >
-              <Heart className="h-5 w-5 text-rose-500" />
-              Together
-            </button>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  cycleQuickLayout();
+                  setShowMobileMore(false);
+                }}
+                className="flex items-center justify-between px-3 py-2.5 rounded-2xl nx-subtle border border-[var(--nx-border)] text-xs font-medium"
+              >
+                <span className="flex items-center gap-2">
+                  <LayoutTemplate className="h-4 w-4 nx-accent-text" />
+                  Layout
+                </span>
+                <span className="text-[11px] nx-text-muted truncate max-w-[70px]">{activeLayoutInfo.name}</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('plans');
-                setShowMobileMore(false);
-              }}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl nx-subtle text-sm font-medium"
-            >
-              <Calendar className="h-5 w-5 text-amber-500" />
-              Plans
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('jellyfin');
-                setShowMobileMore(false);
-              }}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl nx-subtle text-sm font-medium"
-            >
-              <Film className="h-5 w-5 text-indigo-400" />
-              Jellyfin (Movies &amp; Shows)
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('games');
-                setShowMobileMore(false);
-              }}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl nx-subtle text-sm font-medium"
-            >
-              <Gamepad2 className="h-5 w-5 text-pink-500" />
-              Couple Games
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('collections');
-                setShowMobileMore(false);
-              }}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl nx-subtle text-sm font-medium"
-            >
-              <LayoutGrid className="h-5 w-5 text-sky-500" />
-              Collections
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('security');
-                setShowMobileMore(false);
-              }}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl nx-subtle text-sm font-medium"
-            >
-              <ShieldCheck className="h-5 w-5 text-emerald-500" />
-              Privacy &amp; Security
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('settings');
-                setShowMobileMore(false);
-              }}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl nx-subtle text-sm font-medium"
-            >
-              <Settings className="h-5 w-5 nx-accent-text" />
-              Settings
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                cycleQuickTheme();
-                setShowMobileMore(false);
-              }}
-              className="w-full flex items-center justify-between px-4 py-3 rounded-2xl nx-subtle text-sm font-medium"
-            >
-              <span className="flex items-center gap-3">
-                <Palette className="h-4 w-4 nx-accent-text" />
-                Switch Theme
-              </span>
-              <span className="text-xs nx-text-muted">{activeThemeInfo.shortName}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  cycleQuickTheme();
+                  setShowMobileMore(false);
+                }}
+                className="flex items-center justify-between px-3 py-2.5 rounded-2xl nx-subtle border border-[var(--nx-border)] text-xs font-medium"
+              >
+                <span className="flex items-center gap-2">
+                  <Palette className="h-4 w-4 nx-accent-text" />
+                  Theme
+                </span>
+                <span className="text-[11px] nx-text-muted truncate max-w-[70px]">{activeThemeInfo.shortName}</span>
+              </button>
+            </div>
 
             <button
               type="button"
               onClick={handleLogout}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-rose-500/10 text-rose-500 text-sm font-medium"
+              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-rose-500/10 text-rose-500 text-xs font-semibold"
             >
               <LogOut className="h-4 w-4" />
               Log out (@{user.username})
