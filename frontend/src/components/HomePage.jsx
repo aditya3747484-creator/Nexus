@@ -343,6 +343,13 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
       badge: partner?.isOnline && !partner?.presenceHidden ? 'Online' : null
     },
     {
+      id: 'nexai',
+      label: 'NexAI',
+      desc: 'OpenAI × Nexus',
+      icon: Sparkles,
+      badge: 'Cloud'
+    },
+    {
       id: 'jellyfin',
       label: 'Jellyfin',
       desc: newJellyfinItem ? `New: ${newJellyfinItem}` : 'Movies, shows & media',

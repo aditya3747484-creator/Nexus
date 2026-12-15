@@ -57,6 +57,7 @@ import GamesView from './components/GamesView.jsx';
 import JellyfinView from './components/JellyfinView.jsx';
 import NextcloudView from './components/NextcloudView.jsx';
 import AdminChatView from './components/AdminChatView.jsx';
+import NexAIView from './components/NexAIView.jsx';
 import NextubeView from './components/NextubeView.jsx';
 import DisguiseShell from './components/DisguiseShell.jsx';
 import NextubePlayer from './components/NextubePlayer.jsx';
@@ -1442,7 +1443,7 @@ export default function App() {
 
   activeNextubeVideoRef.current = activeNextubeVideo;
   const isStealth = user.role === 'user' && stealthLocked;
-  const isFullScreenTab = user.role === 'user' && (activeTab === 'chat' || activeTab === 'music' || activeTab === 'nextube' || activeTab === 'admin-chat');
+  const isFullScreenTab = user.role === 'user' && (activeTab === 'chat' || activeTab === 'music' || activeTab === 'nextube' || activeTab === 'admin-chat' || activeTab === 'nexai');
   const isTopBarLayout = appLayout === 'command' || appLayout === 'bento' || appLayout === 'cyberhud';
   const isDockLayout = appLayout === 'macos' || appLayout === 'minimal' || appLayout === 'pocket';
   const isRailLayout = appLayout === 'rail';
@@ -1455,6 +1456,7 @@ export default function App() {
       ? [
           { id: 'home', label: 'Home', icon: Home },
           { id: 'chat', label: 'Chat', icon: MessageSquare },
+          { id: 'nexai', label: 'NexAI', icon: Sparkles },
           { id: 'music', label: 'NexTune', icon: Disc3 },
           { id: 'nextube', label: 'Nextube', icon: Tv },
           { id: 'jellyfin', label: 'Jellyfin', icon: Film },
@@ -1929,6 +1931,21 @@ export default function App() {
         {user.role === 'user' && activeTab === 'jellyfin' && <JellyfinView currentUser={user} />}
         {user.role === 'user' && activeTab === 'nextcloud' && <NextcloudView onBack={() => setActiveTab('home')} />}
         {user.role === 'user' && activeTab === 'admin-chat' && <AdminChatView currentUser={user} onBack={() => setActiveTab('home')} />}
+        {user.role === 'user' && activeTab === 'nexai' && (
+          <NexAIView
+            currentUser={user}
+            onBack={() => setActiveTab('home')}
+            onPlayMusic={(track) => {
+              if (isStealthRef.current || !track) return;
+              handlePlayTrack(track, [track], { fromRemote: false, startAt: 0, autoPlay: true });
+            }}
+            onPlayVideo={(video) => {
+              if (isStealthRef.current || !video) return;
+              setActiveNextubeVideo(video);
+              setActiveTab('nextube');
+            }}
+          />
+        )}
         {user.role === 'user' && activeTab === 'games' && <GamesView currentUser={user} />}
         {user.role === 'user' && activeTab === 'plans' && <PlansView />}
         {user.role === 'user' && activeTab === 'collections' && <CollectionsView currentUser={user} />}

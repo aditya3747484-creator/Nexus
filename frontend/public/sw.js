@@ -1,5 +1,5 @@
 // Offline-ready Service Worker: caches app shell & hashed assets, falls back on network errors OR 502/503/504
-const CACHE_NAME = 'nexus-shell-v108';
+const CACHE_NAME = 'nexus-shell-v109';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
