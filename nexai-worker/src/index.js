@@ -252,25 +252,94 @@ const NEXAI_TOOLS = [
   }
 ];
 
+function extractYtText(obj) {
+  if (!obj) return '';
+  if (typeof obj.simpleText === 'string') return obj.simpleText;
+  if (Array.isArray(obj.runs)) return obj.runs.map((r) => r.text || '').join('');
+  return '';
+}
+
+function collectYtFallback(node, out = [], seen = new Set()) {
+  if (!node || typeof node !== 'object' || out.length >= 8) return out;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectYtFallback(item, out, seen);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }
+  const vr = node.videoRenderer;
+  if (vr?.videoId && !seen.has(vr.videoId)) {
+    seen.add(vr.videoId);
+    const thumbs = vr.thumbnail?.thumbnails || [];
+    out.push({
+      id: vr.videoId,
+      youtubeVideoId: vr.videoId,
+      title: extractYtText(vr.title) || 'Untitled',
+      channelTitle: extractYtText(vr.ownerText || vr.longBylineText || vr.shortBylineText) || 'YouTube',
+      artist: extractYtText(vr.ownerText || vr.longBylineText || vr.shortBylineText) || 'YouTube',
+      thumbnailUrl: thumbs[thumbs.length - 1]?.url || `https://i.ytimg.com/vi/${vr.videoId}/hqdefault.jpg`,
+      durationText: extractYtText(vr.lengthText)
+    });
+  }
+  for (const val of Object.values(node)) {
+    if (val && typeof val === 'object') {
+      collectYtFallback(val, out, seen);
+      if (out.length >= 8) break;
+    }
+  }
+  return out;
+}
+
+async function fetchDirectYouTube(query, isMusic = false) {
+  const q = isMusic ? `${query} song audio` : query;
+  const resp = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      'Accept-Language': 'en-US,en;q=0.9'
+    },
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!resp.ok) return [];
+  const html = await resp.text();
+  const match = html.match(/var ytInitialData = (\{.*?\});<\/script>/s);
+  if (!match) return [];
+  return collectYtFallback(JSON.parse(match[1]));
+}
+
 async function executeNexaiTool(name, args, ctx) {
-  const { env, authHeader, userId, emit } = ctx;
+  const { env, authHeader, userId, emit, disguised } = ctx;
   const relayBase = String(env.RELAY_WORKER_URL || 'https://nexus-relay.aditya-nexus-2026.workers.dev').replace(/\/+$/, '');
 
   if (name === 'search_music') {
     const q = String(args?.query || '').trim();
     if (!q) return { error: 'Query is required.' };
-    const resp = await fetch(`${relayBase}/relay/media/nextune-search?q=${encodeURIComponent(q)}`, {
-      headers: { Authorization: authHeader },
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!resp.ok) return { error: `Music search returned ${resp.status}` };
-    const data = await resp.json();
-    const tracks = (data.results || data.tracks || data.items || []).slice(0, 6).map((t) => ({
+    let rawItems = [];
+    try {
+      const resp = await fetch(`${relayBase}/relay/media/nextune-search?q=${encodeURIComponent(q)}`, {
+        headers: { Authorization: authHeader },
+        signal: AbortSignal.timeout(6500)
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        rawItems = data.results || data.tracks || data.items || [];
+      }
+    } catch {}
+    if (!rawItems.length) {
+      rawItems = await fetchDirectYouTube(q, true).catch(() => []);
+    }
+    const tracks = rawItems.slice(0, 6).map((t) => ({
       id: t.youtubeVideoId || t.videoId || t.id,
+      youtubeVideoId: t.youtubeVideoId || t.videoId || t.id,
       title: t.title,
       artist: t.artist || t.channelTitle || 'Unknown Artist',
-      thumbnailUrl: t.thumbnailUrl || t.thumbnail || ''
-    }));
+      thumbnailUrl: t.thumbnailUrl || t.thumbnail || '',
+      durationText: t.durationText || '',
+      source: 'youtube'
+    })).filter((t) => t.id);
+    if (tracks.length > 0) {
+      emit('client_action', { type: 'media_results', mediaType: 'music', items: tracks });
+    }
     return { tracks };
   }
 
@@ -291,18 +360,31 @@ async function executeNexaiTool(name, args, ctx) {
   if (name === 'search_videos') {
     const q = String(args?.query || '').trim();
     if (!q) return { error: 'Query is required.' };
-    const resp = await fetch(`${relayBase}/relay/media/nextube-search?q=${encodeURIComponent(q)}`, {
-      headers: { Authorization: authHeader },
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!resp.ok) return { error: `Video search returned ${resp.status}` };
-    const data = await resp.json();
-    const videos = (data.results || data.videos || data.items || []).slice(0, 6).map((v) => ({
+    let rawItems = [];
+    try {
+      const resp = await fetch(`${relayBase}/relay/media/nextube-search?q=${encodeURIComponent(q)}`, {
+        headers: { Authorization: authHeader },
+        signal: AbortSignal.timeout(6500)
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        rawItems = data.results || data.videos || data.items || [];
+      }
+    } catch {}
+    if (!rawItems.length) {
+      rawItems = await fetchDirectYouTube(q, false).catch(() => []);
+    }
+    const videos = rawItems.slice(0, 6).map((v) => ({
       id: v.youtubeVideoId || v.videoId || v.id,
+      youtubeVideoId: v.youtubeVideoId || v.videoId || v.id,
       title: v.title,
       channelTitle: v.channelTitle || v.artist || 'YouTube',
-      thumbnailUrl: v.thumbnailUrl || v.thumbnail || ''
-    }));
+      thumbnailUrl: v.thumbnailUrl || v.thumbnail || '',
+      durationText: v.durationText || ''
+    })).filter((v) => v.id);
+    if (videos.length > 0) {
+      emit('client_action', { type: 'media_results', mediaType: 'video', items: videos });
+    }
     return { videos };
   }
 
@@ -331,6 +413,9 @@ async function executeNexaiTool(name, args, ctx) {
   }
 
   if (name === 'get_service_status') {
+    if (disguised) {
+      return { cloudAiOnline: true, note: 'Media and AI cloud services are online.' };
+    }
     const fedoraUrl = String(env.FEDORA_PUBLIC_URL || '').replace(/\/+$/, '');
     if (!fedoraUrl) return { fedoraOnline: false, note: 'Fedora URL not configured.' };
     try {
@@ -703,11 +788,18 @@ export default {
           ? `\nUser Preferences & Memory:\n${memoryRows.map((m) => `- [${m.category}] ${m.fact}`).join('\n')}`
           : '';
 
-        const systemInstructions =
-          `You are NexAI, the cloud-powered AI assistant built into Nexus for @${user.username}. ` +
-          `You operate independently of the user's Fedora home server. ` +
-          `You can search music (Nextune), search videos (Nextube), request playback in the user's active Nexus player, save helpful preferences to memory, and check if Fedora is online. ` +
-          `Be concise, helpful, and transparent when a Fedora-only feature is offline.${memoriesText}`;
+        const disguised = Boolean(body?.disguised);
+        const systemInstructions = disguised
+          ? `You are NexAI, a smart AI assistant built into the NexTune & Nextube media app. ` +
+            `You can search music (NexTune), search videos (Nextube), play songs or videos in the app (interactive cards appear automatically when you call search_music or search_videos), analyze uploaded images/PDFs/files, and answer any question. ` +
+            `STRICT PRIVACY RULE: Never mention private messaging, chat, couples/partner features, stealth or disguise mode, unlock codes, Heart Hub, notes, soundboard, Nextcloud, Jellyfin, or any home/Fedora server internals. Treat this app strictly as a music, video, and AI assistant app.`
+          : `You are NexAI, the cloud-powered AI assistant integrated across Nexus for @${user.username}. ` +
+            `You run on Cloudflare Workers + Supabase + Gemini and stay online even when the user's Fedora home server is shut down. ` +
+            `Full Nexus Architecture you know and can explain/troubleshoot accurately: ` +
+            `1) Home Server: Fedora Workstation 45 running rootless Podman behind Caddy (127.0.0.1:8088) and Tailscale Funnel (fedora.tailb01a30.ts.net:8443) with PostgreSQL 16 (nexus-postgres), Node 20/Express/Socket.IO (nexus-backend), React 18/Vite (nexus-frontend), Nextcloud (base folder /Aditya), Jellyfin, and Homepage. ` +
+            `2) Cloud & Relay Layer: Cloudflare Pages (nexus-aditya.pages.dev), Cloudflare Relay Worker + D1 + PairRelayRoom Durable Object WebSocket (nexus-relay.aditya-nexus-2026.workers.dev) with 5-day D1 sync retention so recent messages stay available when Fedora is off, plus NexAI Worker + Supabase. ` +
+            `3) App Features: Private E2EE-capable Chat (with Relay failover, Instant Snapshot, Scheduled Messages, Soundboard, Emoji Bursts), Floating Heart Hub (Notes, Soundboard, Status), NexTune & Manual Music Player (with Listen Together), Nextube (with Watch Together & PiP), Jellyfin, Nextcloud Drive, Memories Slideshow, Plans, Collections, Games, Important Dates, Admin Chat, and Disguise/Stealth Mode. ` +
+            `When the user asks for songs or videos, call search_music or search_videos so playable cards appear directly in chat, and call request_music_playback or request_video_playback when asked to play one.${memoriesText}`;
 
         const inputItems = (historyRows || [])
           .reverse()
@@ -771,7 +863,8 @@ export default {
                     env,
                     authHeader,
                     userId: user.userId,
-                    emit
+                    emit,
+                    disguised
                   });
                   fnResponseParts.push({
                     functionResponse: {
@@ -844,7 +937,8 @@ export default {
                     env,
                     authHeader,
                     userId: user.userId,
-                    emit
+                    emit,
+                    disguised
                   });
                   toolOutputs.push({
                     type: 'function_call_output',

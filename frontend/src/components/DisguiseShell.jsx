@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
-import { Music, PlaySquare, X } from 'lucide-react';
+import { Music, PlaySquare, Sparkles, X } from 'lucide-react';
 import NexTuneView from './NexTuneView.jsx';
 import NextubeView from './NextubeView.jsx';
+import NexAIView from './NexAIView.jsx';
 
 export default function DisguiseShell({
+  currentUser,
   currentTrack,
   isPlaying,
   onPlayTrack,
@@ -52,10 +54,10 @@ export default function DisguiseShell({
       <div className="shrink-0 border-b border-[var(--nx-border)] px-3 sm:px-4 py-2 flex items-center justify-between gap-3 nx-surface">
         <div className="flex items-center gap-2 min-w-0">
           <div className="h-7 w-7 rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
-            {tab === 'nextune' ? <Music className="h-3.5 w-3.5" /> : <PlaySquare className="h-3.5 w-3.5" />}
+            {tab === 'nextune' ? <Music className="h-3.5 w-3.5" /> : tab === 'nextube' ? <PlaySquare className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
           </div>
           <span className="text-xs font-bold tracking-tight truncate">
-            {tab === 'nextune' ? 'NexTune' : 'Nextube'}
+            {tab === 'nextune' ? 'NexTune' : tab === 'nextube' ? 'Nextube' : 'NexAI'}
           </span>
         </div>
 
@@ -84,6 +86,18 @@ export default function DisguiseShell({
             <PlaySquare className="h-3.5 w-3.5" />
             <span>Nextube</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setTab('nexai')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold transition-all ${
+              tab === 'nexai'
+                ? 'nx-accent-bg shadow-sm'
+                : 'nx-text-muted hover:text-[var(--nx-text)]'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>NexAI</span>
+          </button>
         </div>
       </div>
 
@@ -99,7 +113,7 @@ export default function DisguiseShell({
             onToggleListenTogether={null}
             onSyncPlayTrack={null}
           />
-        ) : (
+        ) : tab === 'nextube' ? (
           <NextubeView
             externalVideo={activeNextubeVideo}
             onExternalVideoChange={onExternalVideoChange}
@@ -112,6 +126,21 @@ export default function DisguiseShell({
             onRestorePip={onRestorePip}
             onShareToChat={null}
           />
+        ) : (
+          <NexAIView
+            currentUser={currentUser}
+            disguised
+            onPlayMusic={(track) => {
+              if (!track) return;
+              onPlayTrack?.(track, [track], { fromRemote: false, startAt: 0, autoPlay: true });
+              setTab('nextune');
+            }}
+            onPlayVideo={(video) => {
+              if (!video) return;
+              onExternalVideoChange?.(video);
+              setTab('nextube');
+            }}
+          />
         )}
       </div>
 
@@ -121,7 +150,7 @@ export default function DisguiseShell({
         className="shrink-0 py-2 text-center select-none cursor-default border-t border-[var(--nx-border)]/40 nx-surface"
       >
         <span className="text-[11px] nx-text-muted opacity-45">
-          {tab === 'nextune' ? 'NexTune • Audio Library' : 'Nextube • Media Stream'}
+          {tab === 'nextune' ? 'NexTune • Audio Library' : tab === 'nextube' ? 'Nextube • Media Stream' : 'NexAI • Media Assistant'}
         </span>
       </div>
 

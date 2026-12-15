@@ -114,6 +114,13 @@ export default function FloatingNotesWidget({
   const [chatDraft, setChatDraft] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [hasNewPartnerNote, setHasNewPartnerNote] = useState(false);
+  const [partnerNoteToast, setPartnerNoteToast] = useState('');
+  const partnerNoteTimerRef = useRef(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const hubTabRef = useRef(hubTab);
+  hubTabRef.current = hubTab;
   const chatScrollRef = useRef(null);
   const [soundClips, setSoundClips] = useState([]);
   const [loadingSounds, setLoadingSounds] = useState(false);
@@ -141,7 +148,15 @@ export default function FloatingNotesWidget({
       setPartner(pRes.partner || null);
       setMyLiveNote(lRes.mine?.floatingNote || '');
       setNoteInput(lRes.mine?.floatingNote || '');
-      setPartnerLiveNote(lRes.partner?.floatingNote || '');
+      const pNote = lRes.partner?.floatingNote || '';
+      const pUpdated = lRes.partner?.updatedAt || '';
+      setPartnerLiveNote(pNote);
+      try {
+        const lastSeen = localStorage.getItem(`nexus_seen_partner_note_${currentUser.id}`) || '';
+        if (pNote && pUpdated && pUpdated !== lastSeen) {
+          setHasNewPartnerNote(true);
+        }
+      } catch {}
     });
 
     const socket = getSocket();
@@ -149,7 +164,14 @@ export default function FloatingNotesWidget({
       if (userId === currentUser.id) {
         setMyLiveNote(status?.floatingNote || '');
       } else {
-        setPartnerLiveNote(status?.floatingNote || '');
+        const nextNote = status?.floatingNote || '';
+        setPartnerLiveNote(nextNote);
+        if (nextNote && (!openRef.current || hubTabRef.current !== 'notes')) {
+          setHasNewPartnerNote(true);
+          setPartnerNoteToast(nextNote);
+          if (partnerNoteTimerRef.current) clearTimeout(partnerNoteTimerRef.current);
+          partnerNoteTimerRef.current = setTimeout(() => setPartnerNoteToast(''), 6000);
+        }
       }
     };
     const onNewMsg = (msg) => {
@@ -218,6 +240,16 @@ export default function FloatingNotesWidget({
         .catch(() => {});
     }
   }, [open, hubTab, activeMusicPlayer]);
+
+  useEffect(() => {
+    if (open && hubTab === 'notes') {
+      setHasNewPartnerNote(false);
+      setPartnerNoteToast('');
+      try {
+        localStorage.setItem(`nexus_seen_partner_note_${currentUser.id}`, new Date().toISOString());
+      } catch {}
+    }
+  }, [open, hubTab, currentUser.id]);
 
   useEffect(() => {
     if (!open || hubTab !== 'chat') return;
@@ -585,10 +617,35 @@ export default function FloatingNotesWidget({
           <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center animate-bounce">
             {unreadChatCount > 9 ? '9+' : unreadChatCount}
           </span>
+        ) : hasNewPartnerNote ? (
+          <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[9px] font-extrabold uppercase tracking-wide animate-bounce">
+            Note
+          </span>
         ) : (partnerLiveNote || myLiveNote) ? (
           <span className="h-2 w-2 rounded-full bg-emerald-300 animate-pulse" />
         ) : null}
       </button>
+
+      {partnerNoteToast && !open && (
+        <button
+          type="button"
+          onClick={() => {
+            setHubTab('notes');
+            setOpen(true);
+            setPartnerNoteToast('');
+            setHasNewPartnerNote(false);
+          }}
+          className="fixed top-24 right-3 md:top-16 md:right-5 z-50 max-w-[260px] text-left rounded-2xl border border-amber-400/40 nx-surface px-3.5 py-2.5 shadow-2xl animate-modal-in flex items-start gap-2"
+        >
+          <StickyNote className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
+              New Note from {partner?.displayName || 'Partner'}
+            </div>
+            <div className="text-xs font-medium truncate">{partnerNoteToast}</div>
+          </div>
+        </button>
+      )}
 
       {open && (
         <div
@@ -616,6 +673,7 @@ export default function FloatingNotesWidget({
                 >
                   <StickyNote className="h-3.5 w-3.5" />
                   Notes
+                  {hasNewPartnerNote && <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />}
                 </button>
                 <button
                   type="button"

@@ -35,9 +35,12 @@ import {
   Star,
   Copy,
   ArrowLeft,
-  Disc3
+  Disc3,
+  Volume2,
+  RefreshCw
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
+import { resolveApiUrl } from '../utils/serverConfig.js';
 import EmojiPicker from './EmojiPicker.jsx';
 import ChatEffects from './ChatEffects.jsx';
 import SnapshotModal from './SnapshotModal.jsx';
@@ -370,6 +373,13 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   });
   const wallpaperInputRef = useRef(null);
   const [showSnapshot, setShowSnapshot] = useState(false);
+  const [showPinMenu, setShowPinMenu] = useState(false);
+  const [showSoundboard, setShowSoundboard] = useState(false);
+  const [soundClips, setSoundClips] = useState([]);
+  const [loadingSounds, setLoadingSounds] = useState(false);
+  const [playingSoundId, setPlayingSoundId] = useState(null);
+  const [soundError, setSoundError] = useState('');
+  const chatSoundAudioRef = useRef(null);
   const [showSchedule, setShowSchedule] = useState(false);
   const [scheduledMessages, setScheduledMessages] = useState([]);
   const [showLockSettings, setShowLockSettings] = useState(false);
@@ -1572,6 +1582,49 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
       });
     } catch (err) {
       setError(err.message);
+    }
+  };
+
+  const loadChatSoundClips = useCallback(() => {
+    setLoadingSounds(true);
+    setSoundError('');
+    apiFetch('/api/soundboard')
+      .then((res) => setSoundClips(res.clips || []))
+      .catch((err) => setSoundError(err?.message || 'Could not load soundboard.'))
+      .finally(() => setLoadingSounds(false));
+  }, []);
+
+  useEffect(() => {
+    if (showSoundboard) loadChatSoundClips();
+  }, [showSoundboard, loadChatSoundClips]);
+
+  const handlePlayChatSound = async (clip) => {
+    if (!clip?.id) return;
+    setPlayingSoundId(clip.id);
+    setSoundError('');
+    setTimeout(() => setPlayingSoundId((cur) => (cur === clip.id ? null : cur)), 1400);
+    triggerEmojiBurst(clip.emoji || '🔊', { broadcast: false, source: 'soundboard' });
+    try {
+      getSocket()?.emit('soundboard:play', {
+        clipId: clip.id,
+        name: clip.name,
+        emoji: clip.emoji || '🔊'
+      });
+    } catch {}
+    try {
+      if (chatSoundAudioRef.current) {
+        chatSoundAudioRef.current.pause();
+      }
+      const resp = await fetch(resolveApiUrl(`/api/soundboard/${clip.id}/audio`), { credentials: 'include' });
+      if (!resp.ok) throw new Error('Audio unavailable');
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const audio = new Audio(objUrl);
+      chatSoundAudioRef.current = audio;
+      audio.onended = () => URL.revokeObjectURL(objUrl);
+      await audio.play();
+    } catch (err) {
+      setSoundError(err?.message || 'Could not play sound.');
     }
   };
 
@@ -3050,27 +3103,31 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
         </div>
       )}
 
-      {/* Input Bar / Voice Recorder */}
+      {/* WhatsApp-style Floating Input Bar / Voice Recorder */}
       {recording ? (
-        <div className="px-3 py-2.5 border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => stopVoiceRecording(false)}
-            className="p-2.5 rounded-full text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-            title="Cancel voice note"
-          >
-            <Trash2 className="h-5 w-5" />
-          </button>
+        <div className="px-2.5 sm:px-4 pb-2.5 pt-1 bg-transparent flex items-center justify-between gap-2">
+          <div className="flex-1 flex items-center justify-between gap-3 rounded-full bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md shadow-lg border border-black/5 dark:border-white/10 px-3 py-2">
+            <button
+              type="button"
+              onClick={() => stopVoiceRecording(false)}
+              className="p-1.5 rounded-full text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+              title="Cancel voice note"
+            >
+              <Trash2 className="h-5 w-5" />
+            </button>
 
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <span className="h-2.5 w-2.5 rounded-full bg-rose-500 animate-pulse" />
-            <span>Recording {formatDuration(recordSeconds)}</span>
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-500 animate-pulse" />
+              <span>Recording {formatDuration(recordSeconds)}</span>
+            </div>
+
+            <div className="w-6" />
           </div>
 
           <button
             type="button"
             onClick={() => stopVoiceRecording(true)}
-            className={`p-2.5 rounded-full shadow-sm hover:opacity-90 ${theme.sendBtn}`}
+            className={`p-3 rounded-full shadow-lg hover:opacity-90 ${theme.sendBtn}`}
             title="Send voice note"
           >
             <Send className="h-5 w-5" />
@@ -3079,7 +3136,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
       ) : (
         <form
           onSubmit={handleSubmit}
-          className="relative px-2 sm:px-3 py-2 sm:py-2.5 border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-end gap-1.5 sm:gap-2 w-full max-w-full"
+          className="relative px-2.5 sm:px-4 pb-2.5 pt-1.5 bg-transparent flex items-end gap-2 w-full max-w-full"
         >
           {(showEmojis || reactionPickerMsgId) && (
             <div className="absolute bottom-16 left-3 z-30">
@@ -3125,14 +3182,17 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
             className="hidden"
           />
 
-          <div className="flex-1 min-w-0 flex items-end gap-0.5 sm:gap-1 rounded-3xl border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50 dark:bg-zinc-950 px-1.5 sm:px-2 py-1 focus-within:border-indigo-500/60 transition-colors">
+          <div className="relative flex-1 min-w-0 flex items-end gap-0.5 sm:gap-1 rounded-[28px] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md shadow-lg border border-black/5 dark:border-white/10 px-2 sm:px-2.5 py-1 transition-shadow focus-within:shadow-xl">
             <button
               type="button"
-              onClick={() => setShowEmojis((prev) => !prev)}
+              onClick={() => {
+                setShowPinMenu(false);
+                setShowEmojis((prev) => !prev);
+              }}
               aria-label="Emoji picker"
-              className="shrink-0 p-1.5 sm:p-2 rounded-full text-zinc-500 hover:text-indigo-500 transition-colors"
+              className="shrink-0 p-2 rounded-full text-zinc-500 hover:text-indigo-500 transition-colors"
             >
-              <Smile className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+              <Smile className="h-5 w-5" />
             </button>
 
             <textarea
@@ -3144,46 +3204,90 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
               onBlur={stopTypingSignal}
               onKeyDown={handleKeyDown}
               placeholder="Message..."
-              className="flex-1 min-w-0 w-full max-h-32 resize-none bg-transparent py-1.5 sm:py-2 text-sm outline-none"
+              className="flex-1 min-w-0 w-full max-h-32 resize-none bg-transparent py-2 text-sm leading-5 outline-none"
             />
 
             {!editingMsg && (
               <>
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowEmojis(false);
+                      setShowPinMenu((v) => !v);
+                    }}
+                    aria-label="Attachments, Schedule & Soundboard"
+                    title="Attach, Schedule or Soundboard"
+                    className={`p-2 rounded-full transition-colors ${
+                      showPinMenu
+                        ? 'text-indigo-500 bg-indigo-500/10'
+                        : 'text-zinc-500 hover:text-indigo-500'
+                    }`}
+                  >
+                    <Paperclip className="h-5 w-5" />
+                  </button>
+
+                  {showPinMenu && (
+                    <div className="absolute bottom-12 right-0 z-40 w-52 rounded-2xl border border-[var(--nx-border)] nx-surface shadow-2xl p-2 space-y-1 animate-modal-in">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPinMenu(false);
+                          fileInputRef.current?.click();
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/10 dark:hover:bg-white/10 text-left"
+                      >
+                        <ImagePlus className="h-4 w-4 text-emerald-500 shrink-0" />
+                        <span>Photos</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPinMenu(false);
+                          docInputRef.current?.click();
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/10 dark:hover:bg-white/10 text-left"
+                      >
+                        <FileText className="h-4 w-4 text-sky-500 shrink-0" />
+                        <span>Documents</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPinMenu(false);
+                          setShowSchedule(true);
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/10 dark:hover:bg-white/10 text-left"
+                      >
+                        <CalendarClock className="h-4 w-4 text-amber-500 shrink-0" />
+                        <span>Schedule Message</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPinMenu(false);
+                          setShowSoundboard(true);
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/10 dark:hover:bg-white/10 text-left"
+                      >
+                        <Volume2 className="h-4 w-4 text-violet-500 shrink-0" />
+                        <span>Soundboard</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setShowSnapshot(true)}
+                  onClick={() => {
+                    setShowPinMenu(false);
+                    setShowSnapshot(true);
+                  }}
                   aria-label="Take instant snapshot"
-                  title="Take instant snapshot"
-                  className="shrink-0 p-1.5 sm:p-2 rounded-full text-zinc-500 hover:text-indigo-500 transition-colors"
+                  title="Instant Snapshot"
+                  className="shrink-0 p-2 rounded-full text-zinc-500 hover:text-indigo-500 transition-colors"
                 >
-                  <Camera className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  aria-label="Attach photos"
-                  title="Send photos"
-                  className="shrink-0 p-1.5 sm:p-2 rounded-full text-zinc-500 hover:text-indigo-500 transition-colors"
-                >
-                  <ImagePlus className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => docInputRef.current?.click()}
-                  aria-label="Attach documents"
-                  title="Send document"
-                  className="shrink-0 p-1.5 sm:p-2 rounded-full text-zinc-500 hover:text-indigo-500 transition-colors"
-                >
-                  <Paperclip className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowSchedule(true)}
-                  aria-label="Schedule message"
-                  title="Schedule message"
-                  className="shrink-0 p-1.5 sm:p-2 rounded-full text-zinc-500 hover:text-indigo-500 transition-colors"
-                >
-                  <CalendarClock className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+                  <Camera className="h-5 w-5" />
                 </button>
               </>
             )}
@@ -3223,6 +3327,80 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           onOpenPhoto={(url) => setLightboxUrl(url)}
           onClose={() => setShowMediaDocs(false)}
         />
+      )}
+
+      {showSoundboard && (
+        <div
+          onClick={() => setShowSoundboard(false)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-[var(--nx-border)] nx-surface p-4 sm:p-5 shadow-2xl space-y-4 animate-modal-in max-h-[75vh] flex flex-col"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="h-8 w-8 rounded-xl nx-accent-bg flex items-center justify-center">
+                  <Volume2 className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold">Soundboard</h3>
+                  <p className="text-[11px] nx-text-muted">Synced with Heart Hub Sounds</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={loadChatSoundClips}
+                  className="p-2 rounded-xl border nx-card-interactive"
+                  title="Refresh sounds"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loadingSounds ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSoundboard(false)}
+                  className="p-2 rounded-xl border nx-card-interactive"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {soundError && <div className="text-xs text-rose-400">{soundError}</div>}
+
+            <div className="flex-1 overflow-y-auto">
+              {loadingSounds ? (
+                <div className="py-10 text-center text-xs nx-text-muted">Loading soundboard...</div>
+              ) : soundClips.length === 0 ? (
+                <div className="rounded-2xl border border-[var(--nx-border)] p-6 text-center space-y-1.5">
+                  <p className="text-xs font-semibold">No sound clips yet</p>
+                  <p className="text-[11px] nx-text-muted">
+                    Add clips in the Floating Heart Hub → Sounds tab and they appear right here.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {soundClips.map((clip) => (
+                    <button
+                      key={clip.id}
+                      type="button"
+                      onClick={() => handlePlayChatSound(clip)}
+                      className={`flex flex-col items-center justify-center gap-1.5 rounded-2xl border p-3.5 text-center transition-all active:scale-95 ${
+                        playingSoundId === clip.id
+                          ? 'nx-accent-bg border-transparent shadow-md scale-[1.02]'
+                          : 'nx-card-interactive'
+                      }`}
+                    >
+                      <span className="text-2xl leading-none">{clip.emoji || '🔊'}</span>
+                      <span className="text-xs font-semibold truncate w-full">{clip.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {showSnapshot && (

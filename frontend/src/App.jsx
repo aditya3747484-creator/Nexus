@@ -1820,6 +1820,7 @@ export default function App() {
         )}
         {isStealth ? (
           <DisguiseShell
+            currentUser={user}
             currentTrack={currentTrack}
             isPlaying={isPlaying}
             onPlayTrack={handlePlayTrack}

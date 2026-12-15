@@ -18,7 +18,8 @@ import {
   FileText,
   Music,
   Tv,
-  Server
+  Server,
+  Play
 } from 'lucide-react';
 import { nexaiFetch, streamNexaiChat, getNexaiBaseUrl } from '../utils/nexaiClient.js';
 
@@ -116,12 +117,13 @@ async function readAttachmentFile(file) {
   };
 }
 
-export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVideo }) {
+export default function NexAIView({ currentUser, disguised = false, onBack, onPlayMusic, onPlayVideo }) {
   const [conversations, setConversations] = useState([]);
   const [activeConvId, setActiveConvId] = useState('');
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState([]);
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [toolStatus, setToolStatus] = useState('');
   const [error, setError] = useState('');
@@ -242,6 +244,7 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
       await streamNexaiChat({
         conversationId: activeConvId || null,
         message: prompt,
+        disguised,
         attachments: outgoingAtts.map((a) => ({
           name: a.name,
           mimeType: a.mimeType,
@@ -268,6 +271,14 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
             onPlayMusic?.(action.track);
           } else if (action?.type === 'play_video' && action.video) {
             onPlayVideo?.(action.video);
+          } else if (action?.type === 'media_results' && Array.isArray(action.items)) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAiId
+                  ? { ...m, mediaResults: { mediaType: action.mediaType, items: action.items } }
+                  : m
+              )
+            );
           }
         },
         onDone: () => {
@@ -638,7 +649,7 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
                       </div>
                       <h2 className="text-xl font-extrabold tracking-tight">NexAI</h2>
                       <p className="text-xs sm:text-sm nx-text-muted max-w-md mx-auto leading-relaxed">
-                        Your cloud assistant inside Nexus. Ask anything, upload images or documents, search Nextune &amp; Nextube, or check your server—even when Fedora is offline.
+                        {disguised ? 'Your AI assistant inside NexTune & Nextube. Ask anything, upload images or files, or search songs and videos to play.' : 'Your cloud assistant inside Nexus. Ask anything, upload images or documents, search Nextune & Nextube, or check your server—even when Fedora is offline.'}
                       </p>
                     </div>
 
@@ -647,7 +658,9 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
                         { icon: Music, label: 'Recommend chill lo-fi tracks and play one on Nextune' },
                         { icon: Tv, label: 'Find a great space documentary on Nextube' },
                         { icon: ImagePlus, label: 'Analyze an image, screenshot, or PDF I attach' },
-                        { icon: Server, label: 'Check if my Fedora home server is online' }
+                        disguised
+                          ? { icon: FileText, label: 'Summarize or explain a document I attach' }
+                          : { icon: Server, label: 'Check if my Fedora home server is online' }
                       ].map((item) => {
                         const Icon = item.icon;
                         return (
@@ -731,6 +744,49 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
                           <div className="leading-relaxed min-w-0 max-w-full break-words [overflow-wrap:anywhere]">
                             {m.content ? formatMessageText(m.content) : <span className="opacity-60 animate-pulse">Thinking...</span>}
                           </div>
+
+                          {m.mediaResults?.items?.length > 0 && (
+                            <div className="mt-3 space-y-2 border-t border-[var(--nx-border)] pt-2.5">
+                              <div className="text-[10px] font-bold uppercase tracking-wider nx-text-muted">
+                                {m.mediaResults.mediaType === 'music' ? 'NexTune Results' : 'Nextube Results'}
+                              </div>
+                              <div className="grid grid-cols-1 gap-2">
+                                {m.mediaResults.items.map((item) => (
+                                  <div
+                                    key={item.id}
+                                    className="flex items-center gap-2.5 rounded-xl border border-[var(--nx-border)] bg-black/25 p-2 min-w-0"
+                                  >
+                                    {item.thumbnailUrl && (
+                                      <img
+                                        src={item.thumbnailUrl}
+                                        alt={item.title}
+                                        className="h-12 w-16 rounded-lg object-cover shrink-0 bg-black/40"
+                                      />
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-xs font-semibold truncate">{item.title}</div>
+                                      <div className="text-[11px] nx-text-muted truncate">
+                                        {item.artist || item.channelTitle || ''}
+                                        {item.durationText ? ` • ${item.durationText}` : ''}
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        m.mediaResults.mediaType === 'music'
+                                          ? onPlayMusic?.(item)
+                                          : onPlayVideo?.(item)
+                                      }
+                                      className="h-8 px-2.5 rounded-lg nx-accent-bg inline-flex items-center gap-1 text-[11px] font-bold shrink-0"
+                                    >
+                                      <Play className="h-3 w-3 fill-current" />
+                                      <span>Play</span>
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -800,42 +856,65 @@ export default function NexAIView({ currentUser, onBack, onPlayMusic, onPlayVide
                   }}
                 />
 
-                <form onSubmit={handleSend} className="flex items-end gap-2">
-                  <button
-                    type="button"
-                    disabled={streaming || attachments.length >= 4}
-                    onClick={() => imageInputRef.current?.click()}
-                    className="h-10 w-10 rounded-2xl border nx-card-interactive flex items-center justify-center shrink-0 disabled:opacity-40"
-                    title="Attach Image"
-                  >
-                    <ImagePlus className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={streaming || attachments.length >= 4}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="h-10 w-10 rounded-2xl border nx-card-interactive flex items-center justify-center shrink-0 disabled:opacity-40"
-                    title="Attach File or PDF"
-                  >
-                    <Paperclip className="h-4 w-4" />
-                  </button>
+                <form onSubmit={handleSend} className="relative flex items-center gap-2">
+                  <div className="relative shrink-0">
+                    <button
+                      type="button"
+                      disabled={streaming || attachments.length >= 4}
+                      onClick={() => setShowAttachMenu((v) => !v)}
+                      className="h-10 w-10 rounded-full border nx-card-interactive flex items-center justify-center disabled:opacity-40"
+                      title="Attach image or file"
+                    >
+                      <Paperclip className="h-4 w-4" />
+                    </button>
+                    {showAttachMenu && (
+                      <div className="absolute bottom-12 left-0 z-30 w-44 rounded-2xl border border-[var(--nx-border)] nx-surface shadow-2xl p-1.5 space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAttachMenu(false);
+                            imageInputRef.current?.click();
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-black/20 text-left"
+                        >
+                          <ImagePlus className="h-4 w-4 nx-accent-text" />
+                          <span>Photo / Image</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAttachMenu(false);
+                            fileInputRef.current?.click();
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-black/20 text-left"
+                        >
+                          <FileText className="h-4 w-4 nx-accent-text" />
+                          <span>PDF / File</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <textarea
                     rows={1}
                     value={input}
-                    onChange={(e) => setInput(e.target.value)}
+                    onChange={(e) => {
+                      setInput(e.target.value);
+                      e.target.style.height = 'auto';
+                      e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
                         handleSend(e);
                       }
                     }}
-                    placeholder="Ask NexAI anything, or attach an image / file..."
-                    className="flex-1 resize-none rounded-2xl border border-[var(--nx-border)] bg-black/20 px-4 py-2.5 text-xs sm:text-sm outline-none focus:border-[var(--nx-accent)] max-h-32"
+                    placeholder="Ask NexAI anything..."
+                    className="flex-1 min-w-0 resize-none rounded-2xl border border-[var(--nx-border)] bg-black/25 px-3.5 py-2.5 text-sm leading-5 outline-none focus:border-[var(--nx-accent)] min-h-[42px] max-h-32 overflow-y-auto"
                   />
                   <button
                     type="submit"
                     disabled={streaming || (!input.trim() && attachments.length === 0)}
-                    className="h-10 px-4 rounded-2xl nx-accent-bg inline-flex items-center gap-1.5 text-xs font-bold disabled:opacity-50 shrink-0"
+                    className="h-10 w-10 sm:w-auto sm:px-4 rounded-full sm:rounded-2xl nx-accent-bg inline-flex items-center justify-center gap-1.5 text-xs font-bold disabled:opacity-50 shrink-0"
                   >
                     <Send className="h-4 w-4" />
                     <span className="hidden sm:inline">{streaming ? 'Streaming' : 'Send'}</span>

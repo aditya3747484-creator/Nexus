@@ -36,7 +36,7 @@ export async function nexaiFetch(path, options = {}) {
   return data;
 }
 
-export async function streamNexaiChat({ conversationId, message, attachments = [], onMeta, onDelta, onToolStatus, onClientAction, onDone, onError }) {
+export async function streamNexaiChat({ conversationId, message, attachments = [], disguised = false, onMeta, onDelta, onToolStatus, onClientAction, onDone, onError }) {
   const token = await getNexaiToken();
   if (!token) {
     throw new Error('No cloud session token found. Sign in once while online to initialize cloud access.');
@@ -47,7 +47,7 @@ export async function streamNexaiChat({ conversationId, message, attachments = [
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`
     },
-    body: JSON.stringify({ conversationId: conversationId || null, message, attachments })
+    body: JSON.stringify({ conversationId: conversationId || null, message, attachments, disguised: Boolean(disguised) })
   });
 
   if (!resp.ok || !resp.body) {
