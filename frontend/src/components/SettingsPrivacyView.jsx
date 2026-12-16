@@ -1,3 +1,4 @@
+import { getServerStatus } from '../utils/serverHealth.js';
 import { useEffect, useState } from 'react';
 import {
   UserCog,
@@ -875,7 +876,7 @@ export default function SettingsPrivacyView({
                       </div>
                       <div>
                         <h2 className="text-base font-bold">
-                          {fedoraOnline === null ? 'Checking Fedora Server...' : fedoraOnline ? 'Fedora Server Online' : 'Offline — Local Intelligence Active'}
+                          {fedoraOnline === null ? 'Checking Fedora Server...' : fedoraOnline ? (getServerStatus().isSecondary ? 'Fedora Secondary Online' : 'Fedora Server Online') : 'Offline — Local Intelligence Active'}
                         </h2>
                         <p className="text-xs nx-text-muted">
                           Nexus v{APP_VERSION} • {isNativeApp() ? 'Android APK' : 'Web Client'} • Model v{syncSummary?.authoritativeVersion || 0}

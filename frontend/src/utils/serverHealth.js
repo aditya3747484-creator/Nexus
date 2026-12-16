@@ -1,5 +1,11 @@
-import { resolveApiUrl } from './serverConfig.js';
-import { getSocket } from './socket.js';
+import {
+  getSecondaryConfig,
+  isUsingSecondary,
+  resolvePrimaryApiUrl,
+  saveSecondaryConfig,
+  setActiveServerTarget
+} from './serverConfig.js';
+import { getSocket, resetSocketForServerSwitch } from './socket.js';
 
 const DEFAULT_RELAY_URL = 'https://nexus-relay.aditya-nexus-2026.workers.dev';
 
@@ -20,9 +26,33 @@ async function probeRelayHealth() {
   }
 }
 
+async function probeHealthEndpoint(url, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    if (!res.ok) return { ok: false, data: null };
+    const data = await res.json().catch(() => null);
+    if (data?.status === 'ok') {
+      return { ok: true, data };
+    }
+    return { ok: false, data };
+  } catch {
+    return { ok: false, data: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let currentState = {
   online: typeof navigator !== 'undefined' ? navigator.onLine : true,
   mode: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'online',
+  isSecondary: isUsingSecondary(),
   checkedAt: 0
 };
 
@@ -30,6 +60,7 @@ const listeners = new Set();
 let inFlightProbe = null;
 let monitorStarted = false;
 let consecutiveFailures = 0;
+let lastPrimaryPolicyCheckAt = 0;
 
 function notify() {
   for (const fn of listeners) {
@@ -41,11 +72,15 @@ function notify() {
   }
 }
 
-function setState(nextOnline, nextMode) {
-  const changed = currentState.online !== nextOnline || currentState.mode !== nextMode;
+function setState(nextOnline, nextMode, nextIsSecondary = isUsingSecondary()) {
+  const changed =
+    currentState.online !== nextOnline ||
+    currentState.mode !== nextMode ||
+    currentState.isSecondary !== nextIsSecondary;
   currentState = {
     online: nextOnline,
     mode: nextMode,
+    isSecondary: nextIsSecondary,
     checkedAt: Date.now()
   };
   if (changed) notify();
@@ -67,51 +102,73 @@ export function subscribeServerStatus(listener) {
 
 export function markServerOnline() {
   consecutiveFailures = 0;
-  setState(true, 'online');
+  setState(true, 'online', isUsingSecondary());
 }
 
 export function markServerOfflineNow() {
   consecutiveFailures = 2;
-  setState(false, 'relay');
+  setState(false, 'relay', false);
 }
 
 export async function checkServerHealthNow({ timeoutMs = 3500, forceImmediateOffline = false } = {}) {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     consecutiveFailures = 2;
-    setState(false, 'offline');
+    setState(false, 'offline', false);
     return currentState;
   }
 
   if (inFlightProbe) return inFlightProbe;
 
   inFlightProbe = (async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(resolveApiUrl('/api/health'), {
-        method: 'GET',
-        credentials: 'include',
-        cache: 'no-store',
-        signal: controller.signal
-      });
-      if (res.ok) {
-        const data = await res.json().catch(() => null);
-        if (data?.status === 'ok') {
-          consecutiveFailures = 0;
-          setState(true, 'online');
-          return currentState;
+    const primaryHealthUrl = resolvePrimaryApiUrl('/api/health');
+    let secCfg = getSecondaryConfig();
+
+    // Periodically check Fedora primary even in forced 'secondary' mode so Admin routingMode changes propagate
+    const shouldCheckPrimaryPolicy =
+      secCfg.routingMode !== 'secondary' || Date.now() - lastPrimaryPolicyCheckAt > 30000;
+
+    if (shouldCheckPrimaryPolicy) {
+      lastPrimaryPolicyCheckAt = Date.now();
+      const primary = await probeHealthEndpoint(primaryHealthUrl, timeoutMs);
+      if (primary.ok) {
+        if (primary.data?.secondaryRouting?.secondaryUrl) {
+          secCfg = saveSecondaryConfig(primary.data.secondaryRouting);
         }
+        const wantSecondary =
+          secCfg.routingMode === 'secondary' && Boolean(secCfg.secondaryUrl);
+        if (wantSecondary) {
+          const sec = await probeHealthEndpoint(`${secCfg.secondaryUrl}/api/health`, 8000);
+          if (sec.ok) {
+            const switched = setActiveServerTarget('secondary');
+            if (switched) resetSocketForServerSwitch();
+            consecutiveFailures = 0;
+            setState(true, 'online', true);
+            return currentState;
+          }
+        }
+        const switched = setActiveServerTarget('primary');
+        if (switched) resetSocketForServerSwitch();
+        consecutiveFailures = 0;
+        setState(true, 'online', Boolean(primary.data?.isSecondaryInstance));
+        return currentState;
       }
-    } catch {
-      // Probe failed or timed out
-    } finally {
-      clearTimeout(timer);
+    }
+
+    // Try Secondary Server when Fedora is offline (auto mode) or forced secondary mode
+    if (secCfg.routingMode !== 'primary' && secCfg.secondaryUrl) {
+      const sec = await probeHealthEndpoint(`${secCfg.secondaryUrl}/api/health`, 8000);
+      if (sec.ok) {
+        const switched = setActiveServerTarget('secondary');
+        if (switched) resetSocketForServerSwitch();
+        consecutiveFailures = 0;
+        setState(true, 'online', true);
+        return currentState;
+      }
     }
 
     consecutiveFailures += 1;
 
     // Hysteresis: if we were online, require 2 consecutive failures before dropping to relay/offline
-    // so a single slow Tailscale/mobile packet never causes Online <-> Relay ping-pong.
     if (currentState.online && !forceImmediateOffline && consecutiveFailures < 2) {
       setTimeout(() => {
         if (currentState.online && document.visibilityState === 'visible') {
@@ -121,8 +178,9 @@ export async function checkServerHealthNow({ timeoutMs = 3500, forceImmediateOff
       return currentState;
     }
 
+    setActiveServerTarget('primary');
     const relay = await probeRelayHealth();
-    setState(false, relay?.ok || relay?.relay === 'online' ? 'relay' : 'offline');
+    setState(false, relay?.ok || relay?.relay === 'online' ? 'relay' : 'offline', false);
     return currentState;
   })().finally(() => {
     inFlightProbe = null;
@@ -153,7 +211,7 @@ export function startServerHealthMonitor() {
   window.addEventListener('online', () => checkServerHealthNow({ timeoutMs: 3500 }));
   window.addEventListener('offline', () => {
     consecutiveFailures = 2;
-    setState(false, 'offline');
+    setState(false, 'offline', false);
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
@@ -161,7 +219,7 @@ export function startServerHealthMonitor() {
     }
   });
 
-  // Poll rapidly (4s) when offline to catch Fedora coming back; gently (15s) when already online
+  // Poll rapidly (4s) when offline to catch Fedora or Secondary coming up; gently (15s) when online
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     if (!currentState.online) {

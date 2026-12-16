@@ -60,6 +60,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
   const [notePreview, setNotePreview] = useState('');
   const [upcomingDate, setUpcomingDate] = useState(null);
   const [connMode, setConnMode] = useState(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'online'); // 'online' | 'relay' | 'offline'
+  const [isSecondary, setIsSecondary] = useState(Boolean(getServerStatus().isSecondary));
   const [myStories, setMyStories] = useState([]);
   const [partnerStories, setPartnerStories] = useState([]);
   const [showStatusCreator, setShowStatusCreator] = useState(false);
@@ -138,16 +139,8 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
         return;
       }
       const isPagesHost = typeof window !== 'undefined' && window.location.hostname.endsWith('.pages.dev');
-      if (!isPagesHost) {
-        try {
-          await apiFetch('/api/health', { timeoutMs: 5000 });
-          if (active) setConnMode('online');
-          return;
-        } catch {
-          // Fall through to relay check
-        }
-      } else if (!new URLSearchParams(window.location.search).has('stay')) {
-        // On Cloudflare Pages: if Fedora wakes up and is reachable, redirect automatically
+      if (isPagesHost && !new URLSearchParams(window.location.search).has('stay')) {
+        // On Cloudflare Pages: if Fedora wakes up and routing is not forced to secondary, redirect automatically
         const ctrl = new AbortController();
         const t = setTimeout(() => ctrl.abort(), 3000);
         try {
@@ -158,24 +151,30 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
           });
           if (r.ok) {
             const d = await r.json().catch(() => null);
-            if (d?.status === 'ok') {
+            if (d?.status === 'ok' && d?.secondaryRouting?.routingMode !== 'secondary') {
               window.location.replace(`https://fedora.tailb01a30.ts.net:8443${window.location.pathname}${window.location.search}`);
               return;
             }
           }
         } catch {
-          // Fedora still unreachable
+          // Fedora still unreachable — fall through to Secondary / Relay check
         } finally {
           clearTimeout(t);
         }
       }
 
-      const st = await checkServerHealthNow({ timeoutMs: 1800 });
-      if (active) setConnMode(st.mode);
+      const st = await checkServerHealthNow({ timeoutMs: 3500 });
+      if (active) {
+        setConnMode(st.mode);
+        setIsSecondary(Boolean(st.isSecondary));
+      }
     };
 
     const unsubHealth = subscribeServerStatus((st) => {
-      if (active) setConnMode(st.mode);
+      if (active) {
+        setConnMode(st.mode);
+        setIsSecondary(Boolean(st.isSecondary));
+      }
     });
     checkHealth();
 
@@ -468,7 +467,9 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
                   connMode === 'online'
-                    ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/25'
+                    ? isSecondary
+                      ? 'bg-violet-500/15 text-violet-400 border-violet-500/30'
+                      : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/25'
                     : connMode === 'relay'
                     ? 'bg-sky-500/10 text-sky-400 border-sky-500/25'
                     : 'bg-amber-500/10 text-amber-500 border-amber-500/25'
@@ -476,10 +477,22 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    connMode === 'online' ? 'bg-emerald-500 animate-pulse' : connMode === 'relay' ? 'bg-sky-400 animate-pulse' : 'bg-amber-500'
+                    connMode === 'online'
+                      ? isSecondary
+                        ? 'bg-violet-400 animate-pulse'
+                        : 'bg-emerald-500 animate-pulse'
+                      : connMode === 'relay'
+                        ? 'bg-sky-400 animate-pulse'
+                        : 'bg-amber-500'
                   }`}
                 />
-                {connMode === 'online' ? 'Fedora Online' : connMode === 'relay' ? 'Cloud Relay' : 'Offline'}
+                {connMode === 'online'
+                  ? isSecondary
+                    ? 'Fedora Secondary'
+                    : 'Fedora Online'
+                  : connMode === 'relay'
+                    ? 'Cloud Relay'
+                    : 'Offline'}
               </span>
               <span className="text-[11px] nx-text-muted font-medium">Nexus v{APP_VERSION}</span>
             </div>

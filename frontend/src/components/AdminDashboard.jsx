@@ -43,6 +43,8 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { getSocket } from '../utils/socket.js';
+import { saveSecondaryConfig } from '../utils/serverConfig.js';
+import { checkServerHealthNow } from '../utils/serverHealth.js';
 import { APP_VERSION } from '../utils/appVersion.js';
 import AdminDiagnosisPanel from './AdminDiagnosisPanel.jsx';
 
@@ -77,7 +79,8 @@ function formatUptime(seconds = 0) {
 }
 
 export default function AdminDashboard() {
-  const [subTab, setSubTab] = useState('overview'); // 'overview' | 'sessions' | 'accounts' | 'activity' | 'diagnosis' | 'database'
+  const [subTab, setSubTab] = useState('overview');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false); // 'overview' | 'sessions' | 'accounts' | 'activity' | 'diagnosis' | 'database'
   const [adminActivity, setAdminActivity] = useState({ users: [], logs: [] });
   const [refreshingActivity, setRefreshingActivity] = useState(false);
   const [togglingActivityId, setTogglingActivityId] = useState('');
@@ -116,6 +119,10 @@ export default function AdminDashboard() {
   const [secMaxMbInput, setSecMaxMbInput] = useState(400);
   const [savingSec, setSavingSec] = useState(false);
   const [syncingSec, setSyncingSec] = useState(false);
+  const [testingSecPing, setTestingSecPing] = useState(false);
+  const [secPingResult, setSecPingResult] = useState(null);
+  const [testingSecFull, setTestingSecFull] = useState(false);
+  const [secFullResult, setSecFullResult] = useState(null);
   const [sendingBroadcast, setSendingBroadcast] = useState(false);
   const [announcements, setAnnouncements] = useState([]);
   const [annTitle, setAnnTitle] = useState('');
@@ -175,6 +182,12 @@ export default function AdminDashboard() {
         setSecModeInput(secRes.config.routingMode || 'auto');
         setSecKeepAliveInput(Boolean(secRes.config.keepAliveEnabled));
         setSecMaxMbInput(Number(secRes.config.maxDbMb || 400));
+        if (secRes.config.secondaryUrl) {
+          saveSecondaryConfig({
+            secondaryUrl: secRes.config.secondaryUrl,
+            routingMode: secRes.config.routingMode || 'auto'
+          });
+        }
       }
       setAnnouncements(annRes.announcements || []);
       const loadedThreads = chatThreadsRes?.threads || [];
@@ -541,17 +554,35 @@ export default function AdminDashboard() {
     };
   }, [selectedThreadUserId]);
 
-  const tabs = [
-    { id: 'overview', label: 'Overview', icon: Activity },
-    { id: 'sessions', label: `Sessions & Logins (${activeSessions.length})`, icon: MonitorSmartphone },
-    { id: 'accounts', label: `Accounts (${users.length})`, icon: Users },
-    { id: 'announcements', label: `Announcements (${announcements.length})`, icon: Megaphone },
-    { id: 'admin-chat', label: 'Admin Chat', icon: MessageSquare },
-    { id: 'notes', label: `Notes (${adminNotes.length})`, icon: StickyNote },
-    { id: 'activity', label: 'Activity Monitor', icon: Eye },
-    { id: 'diagnosis', label: 'Diagnosis Mode', icon: HardDrive },
-    { id: 'database', label: 'Database & Cleanup', icon: Database }
+  const tabGroups = [
+    {
+      title: 'System & Cloud',
+      items: [
+        { id: 'overview', label: 'Overview', icon: Activity },
+        { id: 'secondary', label: 'Secondary Server', icon: Server, badge: secondaryState?.probe?.configured ? (secondaryState?.probe?.online ? 'ON' : 'OFF') : null },
+        { id: 'diagnosis', label: 'Diagnosis Mode', icon: HardDrive },
+        { id: 'database', label: 'Database & Cleanup', icon: Database }
+      ]
+    },
+    {
+      title: 'People & Access',
+      items: [
+        { id: 'accounts', label: 'Accounts', icon: Users, badge: users.length },
+        { id: 'sessions', label: 'Sessions & Logins', icon: MonitorSmartphone, badge: activeSessions.length },
+        { id: 'activity', label: 'Activity Monitor', icon: Eye }
+      ]
+    },
+    {
+      title: 'Communication',
+      items: [
+        { id: 'announcements', label: 'Announcements', icon: Megaphone, badge: announcements.length },
+        { id: 'admin-chat', label: 'Admin Chat', icon: MessageSquare },
+        { id: 'notes', label: 'Notes', icon: StickyNote, badge: adminNotes.length }
+      ]
+    }
   ];
+  const tabs = tabGroups.flatMap((g) => g.items);
+  const activeTabMeta = tabs.find((t) => t.id === subTab) || tabs[0];
 
   if (loading && !system) {
     return (
@@ -562,73 +593,183 @@ export default function AdminDashboard() {
   }
 
   return (
-    <main className="flex-1 overflow-y-auto max-w-5xl w-full mx-auto p-4 sm:p-6 space-y-5 pb-24 md:pb-8">
+    <main className="flex-1 overflow-y-auto max-w-6xl w-full mx-auto p-3.5 sm:p-6 space-y-4 sm:space-y-5 pb-24 md:pb-8">
       {/* Header Banner */}
-      <section className="rounded-2xl border nx-banner p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <section className="rounded-2xl border nx-banner p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="h-10 w-10 rounded-xl nx-accent-bg flex items-center justify-center shadow-sm shrink-0">
             <Shield className="h-5 w-5" />
           </div>
-          <div>
-            <h1 className="text-base sm:text-lg font-bold tracking-tight">Nexus Administration <span className="text-xs font-medium nx-accent-text">v{APP_VERSION}</span></h1>
-            <p className="text-xs nx-banner-sub">
-              System health, active devices, login audit, accounts, and safe database maintenance
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-lg font-bold tracking-tight truncate">
+              Nexus Administration <span className="text-xs font-medium nx-accent-text">v{APP_VERSION}</span>
+            </h1>
+            <p className="text-xs nx-banner-sub truncate">
+              System health, secondary failover, accounts &amp; database control
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="grid grid-cols-3 sm:flex items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={handleShutdownServer}
             disabled={shuttingDown}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 text-xs font-medium transition-colors disabled:opacity-50"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 text-[11px] sm:text-xs font-medium transition-colors disabled:opacity-50"
           >
-            <Power className="h-3.5 w-3.5" />
-            {shuttingDown ? 'Shutting Down...' : 'Shutdown Server'}
+            <Power className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{shuttingDown ? 'Stopping...' : 'Shutdown'}</span>
           </button>
           <button
             type="button"
             onClick={handleRestartServer}
             disabled={restarting}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 text-xs font-medium transition-colors disabled:opacity-50"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 text-[11px] sm:text-xs font-medium transition-colors disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${restarting ? 'animate-spin' : ''}`} />
-            {restarting ? 'Restarting...' : 'Restart Server'}
+            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${restarting ? 'animate-spin' : ''}`} />
+            <span className="truncate">{restarting ? 'Restarting...' : 'Restart'}</span>
           </button>
           <button
             type="button"
             onClick={() => loadAll()}
             disabled={refreshing}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border nx-card-interactive text-xs font-medium transition-colors"
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl border nx-card-interactive text-[11px] sm:text-xs font-medium transition-colors"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
+            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
           </button>
         </div>
       </section>
 
-      {/* Organized Sub-Navigation */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = subTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSubTab(tab.id)}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap border transition-all ${
-                active
-                  ? 'nx-accent-bg border-transparent shadow-sm'
-                  : 'nx-card-interactive nx-text-muted'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
+      {/* Mobile Section Hub Switcher */}
+      <div className="md:hidden space-y-2.5">
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen((v) => !v)}
+          className="w-full rounded-2xl border nx-card px-4 py-3 flex items-center justify-between gap-2 text-left"
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            {(() => {
+              const ActiveIcon = activeTabMeta.icon;
+              return <ActiveIcon className="h-4 w-4 nx-accent-text shrink-0" />;
+            })()}
+            <span className="text-sm font-semibold truncate">{activeTabMeta.label}</span>
+          </span>
+          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full border border-[var(--nx-border)] bg-black/20 shrink-0">
+            {mobileNavOpen ? 'Close ▴' : 'All Sections ▾'}
+          </span>
+        </button>
+
+        {!mobileNavOpen && (
+          <div className="grid grid-cols-4 gap-1.5">
+            {['overview', 'secondary', 'accounts', 'sessions'].map((qid) => {
+              const qt = tabs.find((t) => t.id === qid);
+              if (!qt) return null;
+              const QIcon = qt.icon;
+              const isAct = subTab === qid;
+              return (
+                <button
+                  key={qid}
+                  type="button"
+                  onClick={() => setSubTab(qid)}
+                  className={`flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border text-[10px] font-semibold transition-all ${
+                    isAct ? 'nx-accent-bg border-transparent shadow-sm' : 'nx-card-interactive nx-text-muted'
+                  }`}
+                >
+                  <QIcon className="h-3.5 w-3.5" />
+                  <span className="truncate max-w-full">{qid === 'secondary' ? 'Secondary' : qid === 'sessions' ? 'Sessions' : qt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {mobileNavOpen && (
+          <div className="rounded-2xl border nx-card p-3.5 space-y-4">
+            {tabGroups.map((group) => (
+              <div key={group.title} className="space-y-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider nx-text-muted px-1">
+                  {group.title}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {group.items.map((tab) => {
+                    const Icon = tab.icon;
+                    const active = subTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setSubTab(tab.id);
+                          setMobileNavOpen(false);
+                        }}
+                        className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-medium border transition-all min-h-[42px] ${
+                          active
+                            ? 'nx-accent-bg border-transparent shadow-sm'
+                            : 'nx-card-interactive nx-text-muted'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{tab.label}</span>
+                        </span>
+                        {tab.badge != null && (
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                            active ? 'bg-white/20 text-white' : 'bg-black/25 nx-text-muted'
+                          }`}>
+                            {tab.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
+
+      {/* Desktop Split Layout: Left Section Sidebar + Main Content */}
+      <div className="md:flex md:items-start md:gap-6">
+        <aside className="hidden md:block w-60 shrink-0 sticky top-4 rounded-2xl border nx-card p-3 space-y-4">
+          {tabGroups.map((group) => (
+            <div key={group.title} className="space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider nx-text-muted px-2.5 pb-1">
+                {group.title}
+              </div>
+              {group.items.map((tab) => {
+                const Icon = tab.icon;
+                const active = subTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSubTab(tab.id)}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
+                      active
+                        ? 'nx-accent-bg shadow-sm'
+                        : 'nx-text-muted hover:bg-white/5 hover:text-[var(--nx-text)]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{tab.label}</span>
+                    </span>
+                    {tab.badge != null && (
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                        active ? 'bg-white/20 text-white' : 'bg-black/25 nx-text-muted'
+                      }`}>
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </aside>
+
+        <div className="flex-1 min-w-0 space-y-5">
 
       {feedback.text && (
         <div
@@ -647,8 +788,8 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* ==================== OVERVIEW TAB ==================== */}
-      {subTab === 'overview' && system && (
+      {/* ==================== SECONDARY SERVER TAB ==================== */}
+      {subTab === 'secondary' && (
         <div className="space-y-5">
           {/* Secondary Server & 400 MB Auto-Sync Bar */}
           <div className="rounded-3xl border nx-card p-5 space-y-4">
@@ -698,6 +839,55 @@ export default function AdminDashboard() {
                       Last Sync: {secondaryState.config.lastSyncStatus}
                     </div>
                   )}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                    <div className="rounded-xl border border-[var(--nx-border)] bg-black/25 px-2.5 py-2">
+                      <div className="text-[10px] uppercase tracking-wider nx-text-muted">Health</div>
+                      <div className={`text-xs font-semibold mt-0.5 ${
+                        !secondaryState?.probe?.configured
+                          ? 'text-zinc-400'
+                          : secondaryState?.probe?.online
+                            ? 'text-emerald-400'
+                            : 'text-rose-400'
+                      }`}>
+                        {!secondaryState?.probe?.configured
+                          ? 'Not Configured'
+                          : secondaryState?.probe?.online
+                            ? 'Online'
+                            : 'Offline / Sleeping'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-[var(--nx-border)] bg-black/25 px-2.5 py-2">
+                      <div className="text-[10px] uppercase tracking-wider nx-text-muted">10-Min Ping</div>
+                      <div className={`text-xs font-semibold mt-0.5 ${
+                        secondaryState?.config?.lastPingOk === true
+                          ? 'text-emerald-400'
+                          : secondaryState?.config?.lastPingOk === false
+                            ? 'text-rose-400'
+                            : 'text-zinc-400'
+                      }`}>
+                        {secondaryState?.config?.lastPingOk === true
+                          ? 'OK'
+                          : secondaryState?.config?.lastPingOk === false
+                            ? 'Failed'
+                            : 'Pending'}
+                        {secondaryState?.config?.lastPingAt
+                          ? ` · ${new Date(secondaryState.config.lastPingAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                          : ''}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-[var(--nx-border)] bg-black/25 px-2.5 py-2">
+                      <div className="text-[10px] uppercase tracking-wider nx-text-muted">Keep-Alive</div>
+                      <div className="text-xs font-semibold mt-0.5">
+                        {secKeepAliveInput ? 'Active (10m)' : 'Paused'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-[var(--nx-border)] bg-black/25 px-2.5 py-2">
+                      <div className="text-[10px] uppercase tracking-wider nx-text-muted">Routing</div>
+                      <div className="text-xs font-semibold mt-0.5 capitalize">
+                        {secModeInput === 'secondary' ? 'Secondary Only' : secModeInput === 'primary' ? 'Primary Only' : 'Auto Failover'}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               );
             })()}
@@ -757,6 +947,11 @@ export default function AdminDashboard() {
                         })
                       });
                       setSecSecretInput('');
+                      saveSecondaryConfig({
+                        secondaryUrl: secUrlInput,
+                        routingMode: secModeInput
+                      });
+                      checkServerHealthNow({ timeoutMs: 3500 });
                       setFeedback({ type: 'success', text: 'Secondary server settings saved.' });
                       loadAll();
                     } catch (err) {
@@ -768,6 +963,47 @@ export default function AdminDashboard() {
                   className="px-3.5 py-2 rounded-xl border border-[var(--nx-border)] nx-subtle hover:border-[var(--nx-accent)] text-xs font-semibold"
                 >
                   {savingSec ? 'Saving...' : 'Save Settings'}
+                </button>
+                <button
+                  type="button"
+                  disabled={testingSecPing || !secUrlInput.trim()}
+                  onClick={async () => {
+                    setTestingSecPing(true);
+                    setSecPingResult(null);
+                    try {
+                      const r = await apiFetch('/api/admin/secondary/test-ping', { method: 'POST' });
+                      setSecPingResult(r);
+                      loadAll();
+                    } catch (err) {
+                      setSecPingResult({ ok: false, error: err.message });
+                    } finally {
+                      setTestingSecPing(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 text-xs font-semibold disabled:opacity-50"
+                >
+                  <Activity className={`h-3.5 w-3.5 ${testingSecPing ? 'animate-pulse' : ''}`} />
+                  <span>{testingSecPing ? 'Pinging...' : 'Test 10-Min Ping'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={testingSecFull || !secUrlInput.trim()}
+                  onClick={async () => {
+                    setTestingSecFull(true);
+                    setSecFullResult(null);
+                    try {
+                      const r = await apiFetch('/api/admin/secondary/test-full', { method: 'POST' });
+                      setSecFullResult(r);
+                    } catch (err) {
+                      setSecFullResult({ ok: false, error: err.message });
+                    } finally {
+                      setTestingSecFull(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-violet-500/35 bg-violet-500/10 text-violet-300 hover:bg-violet-500/20 text-xs font-semibold disabled:opacity-50"
+                >
+                  <ShieldCheck className={`h-3.5 w-3.5 ${testingSecFull ? 'animate-pulse' : ''}`} />
+                  <span>{testingSecFull ? 'Testing...' : 'Test Secondary'}</span>
                 </button>
                 <button
                   type="button"
@@ -794,8 +1030,58 @@ export default function AdminDashboard() {
                 </button>
               </div>
             </div>
+
+            {(secPingResult || secFullResult) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+                {secPingResult && (
+                  <div className={`rounded-xl border px-3 py-2.5 text-xs flex items-start gap-2 ${
+                    secPingResult.ok
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                  }`}>
+                    {secPingResult.ok ? <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" /> : <XCircle className="h-4 w-4 shrink-0 mt-0.5" />}
+                    <div className="space-y-0.5">
+                      <div className="font-semibold">
+                        {secPingResult.ok ? `10-Min Keep-Alive Ping OK (${secPingResult.latencyMs} ms)` : '10-Min Ping Failed'}
+                      </div>
+                      <div className="text-[11px] opacity-90">
+                        {secPingResult.ok
+                          ? `Neon DB: ${Number(secPingResult.dbMb ?? 0).toFixed(1)} MB · Users: ${secPingResult.usersCount ?? '?'} · Msgs: ${secPingResult.messagesCount ?? '?'}`
+                          : (secPingResult.error || 'Could not reach secondary server')}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {secFullResult && (
+                  <div className={`rounded-xl border px-3 py-2.5 text-xs flex items-start gap-2 ${
+                    secFullResult.ok
+                      ? 'border-violet-500/30 bg-violet-500/10 text-violet-200'
+                      : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                  }`}>
+                    {secFullResult.ok ? <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-violet-400" /> : <XCircle className="h-4 w-4 shrink-0 mt-0.5" />}
+                    <div className="space-y-0.5">
+                      <div className="font-semibold">
+                        {secFullResult.ok ? 'Secondary Full Diagnostic Passed' : 'Secondary Diagnostic Issue'}
+                      </div>
+                      <div className="text-[11px] opacity-90">
+                        Health: {secFullResult.healthOk ? `OK (${secFullResult.latencyMs} ms)` : 'Failed'} · Sync Secret: {secFullResult.authOk ? 'Verified' : 'Failed'} · DB: {secFullResult.dbMb != null ? `${Number(secFullResult.dbMb).toFixed(1)} MB` : '?'}
+                      </div>
+                      {secFullResult.error && (
+                        <div className="text-[11px] text-rose-300">{secFullResult.error}</div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
+        </div>
+      )}
+
+      {/* ==================== OVERVIEW TAB ==================== */}
+      {subTab === 'overview' && system && (
+        <div className="space-y-5">
           {/* Broadcast App Update & Direct APK Download */}
           <div className="rounded-3xl border nx-card p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2752,6 +3038,8 @@ export default function AdminDashboard() {
         </div>
       )}
       {subTab === 'diagnosis' && <AdminDiagnosisPanel />}
+        </div>
+      </div>
     </main>
   );
 }

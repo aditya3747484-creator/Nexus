@@ -150,13 +150,13 @@ export default function LoginPage({ darkMode, onToggleTheme, onLoginSuccess }) {
             onClick={() => setShowServerConfig((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
               serverStatus.online
-                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                ? (serverStatus.isSecondary ? 'border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-300' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300')
                 : 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300'
             }`}
             title="Click to view or change Fedora server URL"
           >
             {serverStatus.online ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-            <span>{serverStatus.online ? 'Fedora Online' : 'Relay / Offline'}</span>
+            <span>{serverStatus.online ? (serverStatus.isSecondary ? 'Fedora Secondary' : 'Fedora Online') : 'Relay / Offline'}</span>
           </button>
 
           <button

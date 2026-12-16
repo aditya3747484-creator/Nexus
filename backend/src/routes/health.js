@@ -27,10 +27,26 @@ healthRouter.get('/health', async (_req, res) => {
   }
   try {
     const db = await checkDatabaseHealth();
+    let secondaryRouting = null;
+    try {
+      const { rows } = await pool.query(
+        `SELECT secondary_url, routing_mode FROM secondary_server_config WHERE id = 1 LIMIT 1`
+      );
+      if (rows[0]?.secondary_url) {
+        secondaryRouting = {
+          secondaryUrl: rows[0].secondary_url,
+          routingMode: rows[0].routing_mode || 'auto'
+        };
+      }
+    } catch {
+      // Ignore if secondary_server_config is not yet initialized
+    }
     res.status(200).json({
       status: 'ok',
       service: 'nexus-chat-backend',
       uptimeSeconds: Math.floor(process.uptime()),
+      isSecondaryInstance: Boolean(process.env.RENDER || process.env.IS_SECONDARY_SERVER),
+      secondaryRouting,
       database: db
     });
   } catch (err) {

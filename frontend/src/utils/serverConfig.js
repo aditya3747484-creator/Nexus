@@ -1,5 +1,7 @@
 const DEFAULT_FEDORA_URL = 'https://fedora.tailb01a30.ts.net:8443';
 const STORAGE_KEY = 'nexus_server_url';
+const SECONDARY_CONFIG_KEY = 'nexus_secondary_config';
+const ACTIVE_TARGET_KEY = 'nexus_active_target';
 
 export function isNativeApp() {
   try {
@@ -19,7 +21,7 @@ function isStaticHostedOrigin() {
   }
 }
 
-export function getApiBase() {
+export function getPrimaryApiBase() {
   const envBase = (import.meta.env?.VITE_API_BASE || '').trim().replace(/\/+$/, '');
   try {
     const saved = (localStorage.getItem(STORAGE_KEY) || '').trim().replace(/\/+$/, '');
@@ -31,6 +33,61 @@ export function getApiBase() {
   return envBase;
 }
 
+export function getSecondaryConfig() {
+  try {
+    const raw = localStorage.getItem(SECONDARY_CONFIG_KEY);
+    if (!raw) return { secondaryUrl: '', routingMode: 'auto' };
+    const parsed = JSON.parse(raw);
+    return {
+      secondaryUrl: String(parsed?.secondaryUrl || '').trim().replace(/\/+$/, ''),
+      routingMode: ['auto', 'primary', 'secondary'].includes(parsed?.routingMode) ? parsed.routingMode : 'auto'
+    };
+  } catch {
+    return { secondaryUrl: '', routingMode: 'auto' };
+  }
+}
+
+export function saveSecondaryConfig({ secondaryUrl, routingMode } = {}) {
+  const next = {
+    secondaryUrl: String(secondaryUrl || '').trim().replace(/\/+$/, ''),
+    routingMode: ['auto', 'primary', 'secondary'].includes(routingMode) ? routingMode : 'auto'
+  };
+  try {
+    localStorage.setItem(SECONDARY_CONFIG_KEY, JSON.stringify(next));
+  } catch {}
+  return next;
+}
+
+export function getActiveServerTarget() {
+  try {
+    const t = sessionStorage.getItem(ACTIVE_TARGET_KEY);
+    return t === 'secondary' ? 'secondary' : 'primary';
+  } catch {
+    return 'primary';
+  }
+}
+
+export function setActiveServerTarget(target) {
+  const next = target === 'secondary' ? 'secondary' : 'primary';
+  const prev = getActiveServerTarget();
+  try {
+    sessionStorage.setItem(ACTIVE_TARGET_KEY, next);
+  } catch {}
+  return prev !== next;
+}
+
+export function isUsingSecondary() {
+  if (getActiveServerTarget() !== 'secondary') return false;
+  return Boolean(getSecondaryConfig().secondaryUrl);
+}
+
+export function getApiBase() {
+  if (isUsingSecondary()) {
+    return getSecondaryConfig().secondaryUrl;
+  }
+  return getPrimaryApiBase();
+}
+
 export function setCustomServerUrl(url) {
   const cleaned = String(url || '').trim().replace(/\/+$/, '');
   try {
@@ -39,8 +96,17 @@ export function setCustomServerUrl(url) {
     } else {
       localStorage.removeItem(STORAGE_KEY);
     }
+    sessionStorage.setItem(ACTIVE_TARGET_KEY, 'primary');
   } catch {}
   return getApiBase();
+}
+
+export function resolvePrimaryApiUrl(path) {
+  if (!path || typeof path !== 'string') return path;
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = getPrimaryApiBase();
+  if (!base) return path;
+  return `${base}${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
 export function resolveApiUrl(path) {

@@ -34,3 +34,12 @@ export function disconnectSharedSocket() {
     sharedSocket = null;
   }
 }
+
+export function resetSocketForServerSwitch() {
+  disconnectSharedSocket();
+  const next = getSocket();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('nexus-server-switched'));
+  }
+  return next;
+}

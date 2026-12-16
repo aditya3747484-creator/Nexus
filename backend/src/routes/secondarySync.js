@@ -60,8 +60,23 @@ function verifyPeerSecret(req, res, next) {
 // ---------- Peer endpoints (called on the Secondary server by Fedora) ----------
 secondaryPeerRouter.get('/health', async (_req, res, next) => {
   try {
-    const size = await getLocalDbSizeMb();
-    return res.status(200).json({ ok: true, dbBytes: size.bytes, dbMb: size.mb });
+    const [size, countsRes] = await Promise.all([
+      getLocalDbSizeMb(),
+      pool.query(
+        `SELECT
+           (SELECT COUNT(*)::int FROM users) AS users_count,
+           (SELECT COUNT(*)::int FROM messages) AS messages_count`
+      ).catch(() => ({ rows: [{ users_count: null, messages_count: null }] }))
+    ]);
+    const counts = countsRes.rows[0] || {};
+    return res.status(200).json({
+      ok: true,
+      dbBytes: size.bytes,
+      dbMb: size.mb,
+      usersCount: counts.users_count,
+      messagesCount: counts.messages_count,
+      uptimeSeconds: Math.floor(process.uptime())
+    });
   } catch (err) {
     return next(err);
   }
@@ -341,6 +356,139 @@ secondaryAdminRouter.post('/sync-now', async (req, res, next) => {
     const result = await runSecondarySyncAndTrim({ forcePrune });
     if (!result.ok) return res.status(502).json(result);
     return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+secondaryAdminRouter.post('/test-ping', async (_req, res, next) => {
+  try {
+    const cfg = await getConfig();
+    const baseUrl = String(cfg?.secondary_url || '').trim().replace(/\/+$/, '');
+    if (!baseUrl) {
+      return res.status(400).json({ ok: false, configured: false, error: 'Secondary URL is not configured.' });
+    }
+    const t0 = Date.now();
+    try {
+      const resp = await fetch(`${baseUrl}/api/secondary/health`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(15000)
+      });
+      const latencyMs = Date.now() - t0;
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.ok) {
+        await pool.query(
+          `UPDATE secondary_server_config SET last_ping_at = NOW(), last_ping_ok = FALSE WHERE id = 1`
+        );
+        return res.status(502).json({
+          ok: false,
+          configured: true,
+          online: false,
+          latencyMs,
+          error: `Secondary returned HTTP ${resp.status}`
+        });
+      }
+      const dbMb = typeof data.dbMb === 'number' ? data.dbMb : null;
+      await pool.query(
+        `UPDATE secondary_server_config
+         SET last_ping_at = NOW(), last_ping_ok = TRUE, last_secondary_db_mb = COALESCE($1, last_secondary_db_mb)
+         WHERE id = 1`,
+        [dbMb]
+      );
+      return res.status(200).json({
+        ok: true,
+        configured: true,
+        online: true,
+        latencyMs,
+        dbMb,
+        usersCount: data.usersCount ?? null,
+        messagesCount: data.messagesCount ?? null,
+        uptimeSeconds: data.uptimeSeconds ?? null,
+        keepAliveEnabled: Boolean(cfg.keep_alive_enabled),
+        testedAt: new Date().toISOString()
+      });
+    } catch (err) {
+      const latencyMs = Date.now() - t0;
+      await pool.query(
+        `UPDATE secondary_server_config SET last_ping_at = NOW(), last_ping_ok = FALSE WHERE id = 1`
+      ).catch(() => {});
+      return res.status(502).json({
+        ok: false,
+        configured: true,
+        online: false,
+        latencyMs,
+        error: err?.name === 'TimeoutError' ? 'Timed out after 15s (Render may still be waking up)' : (err?.message || 'Unreachable')
+      });
+    }
+  } catch (err) {
+    return next(err);
+  }
+});
+
+secondaryAdminRouter.post('/test-full', async (_req, res, next) => {
+  try {
+    const cfg = await getConfig();
+    const baseUrl = String(cfg?.secondary_url || '').trim().replace(/\/+$/, '');
+    if (!baseUrl) {
+      return res.status(400).json({ ok: false, configured: false, error: 'Secondary URL is not configured.' });
+    }
+    const result = {
+      ok: false,
+      configured: true,
+      healthOk: false,
+      authOk: false,
+      latencyMs: null,
+      dbMb: null,
+      usersCount: null,
+      messagesCount: null,
+      uptimeSeconds: null,
+      error: null
+    };
+    const t0 = Date.now();
+    try {
+      const hResp = await fetch(`${baseUrl}/api/secondary/health`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(15000)
+      });
+      result.latencyMs = Date.now() - t0;
+      const hData = await hResp.json().catch(() => null);
+      if (!hResp.ok || !hData?.ok) {
+        result.error = `Health check failed (HTTP ${hResp.status})`;
+        return res.status(502).json(result);
+      }
+      result.healthOk = true;
+      result.dbMb = typeof hData.dbMb === 'number' ? hData.dbMb : null;
+      result.usersCount = hData.usersCount ?? null;
+      result.messagesCount = hData.messagesCount ?? null;
+      result.uptimeSeconds = hData.uptimeSeconds ?? null;
+    } catch (err) {
+      result.latencyMs = Date.now() - t0;
+      result.error = err?.message || 'Secondary health check unreachable';
+      return res.status(502).json(result);
+    }
+
+    if (!cfg.sync_secret) {
+      result.error = 'Sync secret is not set on Fedora Admin.';
+      return res.status(200).json(result);
+    }
+    try {
+      const sinceIso = new Date(Date.now() - 60000).toISOString();
+      const eResp = await fetch(`${baseUrl}/api/secondary/export?since=${encodeURIComponent(sinceIso)}`, {
+        headers: { 'x-secondary-secret': cfg.sync_secret },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!eResp.ok) {
+        const errBody = await eResp.json().catch(() => ({}));
+        result.error = errBody?.error || `Sync secret mismatch (HTTP ${eResp.status})`;
+        return res.status(200).json(result);
+      }
+      result.authOk = true;
+      result.ok = true;
+      return res.status(200).json(result);
+    } catch (err) {
+      result.error = err?.message || 'Sync auth check failed';
+      return res.status(200).json(result);
+    }
   } catch (err) {
     return next(err);
   }
