@@ -21,7 +21,6 @@ export function loadDisguiseSettings(userId) {
       enabled: Boolean(parsed?.enabled),
       app: parsed?.app === 'music' ? 'music' : 'music',
       code: Number.isFinite(num) && num >= 1 && num <= 20 ? num : 7,
-    secretChatPin: /^\d{6}$/.test(String(next?.secretChatPin || '')) ? String(next.secretChatPin) : '',
       secretChatPin: /^\d{6}$/.test(String(parsed?.secretChatPin || '')) ? String(parsed.secretChatPin) : '',
       disguisedNotifications:
         typeof parsed?.disguisedNotifications === 'boolean'
@@ -37,6 +36,7 @@ export function loadDisguiseSettings(userId) {
       enabled: false,
       app: 'music',
       code: 7,
+      secretChatPin: '',
       disguisedNotifications: false,
       notifText: 'A new song was added'
     };
@@ -45,10 +45,12 @@ export function loadDisguiseSettings(userId) {
 
 export function saveDisguiseSettings(userId, next) {
   const num = Number.parseInt(next?.code, 10);
+  const pinStr = String(next?.secretChatPin || '').replace(/\D/g, '');
   const payload = {
     enabled: Boolean(next?.enabled),
     app: next?.app === 'music' ? 'music' : 'music',
     code: Number.isFinite(num) && num >= 1 && num <= 20 ? num : 7,
+    secretChatPin: /^\d{6}$/.test(pinStr) ? pinStr : '',
     disguisedNotifications: Boolean(next?.disguisedNotifications),
     notifText:
       typeof next?.notifText === 'string' && next.notifText.trim()
