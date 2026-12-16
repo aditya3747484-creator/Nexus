@@ -152,6 +152,119 @@ secondaryPeerRouter.get('/export', verifyPeerSecret, async (req, res, next) => {
   }
 });
 
+secondaryPeerRouter.post('/import', verifyPeerSecret, async (req, res, next) => {
+  try {
+    const users = Array.isArray(req.body?.users) ? req.body.users : [];
+    const userSettings = Array.isArray(req.body?.userSettings) ? req.body.userSettings : [];
+    const messages = Array.isArray(req.body?.messages) ? req.body.messages : [];
+    const stories = Array.isArray(req.body?.stories) ? req.body.stories : [];
+
+    // Upsert users without partner_id first, then link partner_id
+    for (const u of users) {
+      await pool.query(
+        `INSERT INTO users (id, username, email, display_name, avatar_url, password_hash, role, is_active, preferences, nextcloud_allowed, activity_allowed, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::jsonb, '{}'::jsonb), COALESCE($10, FALSE), COALESCE($11, FALSE), COALESCE($12, NOW()))
+         ON CONFLICT (id) DO UPDATE SET
+           display_name = EXCLUDED.display_name,
+           avatar_url = EXCLUDED.avatar_url,
+           password_hash = EXCLUDED.password_hash,
+           is_active = EXCLUDED.is_active,
+           preferences = EXCLUDED.preferences,
+           nextcloud_allowed = EXCLUDED.nextcloud_allowed,
+           activity_allowed = EXCLUDED.activity_allowed`,
+        [
+          u.id,
+          u.username,
+          u.email,
+          u.display_name,
+          u.avatar_url || null,
+          u.password_hash,
+          u.role || 'user',
+          u.is_active !== false,
+          JSON.stringify(u.preferences || {}),
+          Boolean(u.nextcloud_allowed),
+          Boolean(u.activity_allowed),
+          u.created_at || null
+        ]
+      );
+    }
+    for (const u of users) {
+      if (u.partner_id) {
+        await pool.query(`UPDATE users SET partner_id = $1 WHERE id = $2`, [u.partner_id, u.id]).catch(() => {});
+      }
+    }
+    for (const us of userSettings) {
+      await pool.query(
+        `INSERT INTO user_settings (user_id, read_receipts_enabled, typing_indicators_enabled, theme_mode, custom_wallpaper_url)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (user_id) DO UPDATE SET
+           read_receipts_enabled = EXCLUDED.read_receipts_enabled,
+           typing_indicators_enabled = EXCLUDED.typing_indicators_enabled,
+           theme_mode = EXCLUDED.theme_mode`,
+        [
+          us.user_id,
+          us.read_receipts_enabled !== false,
+          us.typing_indicators_enabled !== false,
+          us.theme_mode || 'system',
+          us.custom_wallpaper_url || null
+        ]
+      ).catch(() => {});
+    }
+
+    let insertedMessages = 0;
+    for (const m of messages) {
+      const r = await pool.query(
+        `INSERT INTO messages (id, sender_id, recipient_id, body, reply_to_id, client_message_id, is_edited, edited_at, is_deleted, deleted_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, FALSE), $8, COALESCE($9, FALSE), $10, $11)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          m.id,
+          m.sender_id,
+          m.recipient_id,
+          m.body,
+          m.reply_to_id || null,
+          m.client_message_id || null,
+          Boolean(m.is_edited),
+          m.edited_at || null,
+          Boolean(m.is_deleted),
+          m.deleted_at || null,
+          m.created_at
+        ]
+      ).catch(() => ({ rowCount: 0 }));
+      insertedMessages += r.rowCount || 0;
+    }
+
+    let insertedStories = 0;
+    for (const st of stories) {
+      const imgBuf = st.image_base64 ? Buffer.from(st.image_base64, 'base64') : null;
+      const r = await pool.query(
+        `INSERT INTO user_statuses (id, user_id, status_type, text_content, bg_color, caption, mime_type, image_data, viewed_by_partner_at, created_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          st.id,
+          st.user_id,
+          st.status_type,
+          st.text_content,
+          st.bg_color,
+          st.caption,
+          st.mime_type,
+          imgBuf,
+          st.viewed_by_partner_at,
+          st.created_at,
+          st.expires_at
+        ]
+      ).catch(() => ({ rowCount: 0 }));
+      insertedStories += r.rowCount || 0;
+    }
+
+    const size = await getLocalDbSizeMb();
+    return res.status(200).json({ ok: true, insertedMessages, insertedStories, dbMb: size.mb });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 secondaryPeerRouter.post('/prune', verifyPeerSecret, async (req, res, next) => {
   try {
     const targetMb = Math.max(50, Number(req.body?.targetMb || 360));
@@ -290,7 +403,82 @@ export async function runSecondarySyncAndTrim({ forcePrune = false } = {}) {
 
   let secondaryDbMb = typeof expData.dbMb === 'number' ? expData.dbMb : null;
   let prunedCount = 0;
+  let pushedMsgs = 0;
+  let pushedStories = 0;
   const maxMb = Number(cfg.max_db_mb || 400);
+  const safeCapMb = Math.max(50, maxMb - 15);
+
+  // Push Fedora users, active stories/photos, and chat history (newest first) to Secondary while under 400 MB cap
+  if (secondaryDbMb === null || secondaryDbMb < safeCapMb) {
+    try {
+      const [usersRes, settingsRes, activeStoriesRes] = await Promise.all([
+        pool.query(
+          `SELECT id, username, email, display_name, avatar_url, password_hash, role, is_active,
+                  COALESCE(preferences, '{}'::jsonb) AS preferences, partner_id,
+                  COALESCE(nextcloud_allowed, FALSE) AS nextcloud_allowed,
+                  COALESCE(activity_allowed, FALSE) AS activity_allowed, created_at
+           FROM users`
+        ),
+        pool.query(`SELECT user_id, read_receipts_enabled, typing_indicators_enabled, theme_mode, custom_wallpaper_url FROM user_settings`).catch(() => ({ rows: [] })),
+        pool.query(
+          `SELECT id, user_id, status_type, text_content, bg_color, caption, mime_type,
+                  encode(image_data, 'base64') AS image_base64,
+                  viewed_by_partner_at, created_at, expires_at
+           FROM user_statuses
+           WHERE expires_at > NOW()
+           ORDER BY created_at DESC
+           LIMIT 50`
+        ).catch(() => ({ rows: [] }))
+      ]);
+
+      // Sync users & active stories first
+      const initResp = await fetch(`${baseUrl}/api/secondary/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-nexus-sync-secret': secret },
+        body: JSON.stringify({
+          users: usersRes.rows,
+          userSettings: settingsRes.rows,
+          stories: activeStoriesRes.rows
+        }),
+        signal: AbortSignal.timeout(30000)
+      });
+      if (initResp.ok) {
+        const initData = await initResp.json().catch(() => null);
+        pushedStories += Number(initData?.insertedStories || 0);
+        if (typeof initData?.dbMb === 'number') secondaryDbMb = initData.dbMb;
+      }
+
+      // Batch push messages (newest first) until all are synced or Secondary hits safeCapMb
+      let offset = 0;
+      const BATCH = 150;
+      while (secondaryDbMb === null || secondaryDbMb < safeCapMb) {
+        const msgBatch = await pool.query(
+          `SELECT id, sender_id, recipient_id, body, reply_to_id, client_message_id,
+                  is_edited, edited_at, is_deleted, deleted_at, created_at
+           FROM messages
+           ORDER BY created_at DESC
+           LIMIT $1 OFFSET $2`,
+          [BATCH, offset]
+        );
+        if (msgBatch.rows.length === 0) break;
+
+        const impResp = await fetch(`${baseUrl}/api/secondary/import`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-nexus-sync-secret': secret },
+          body: JSON.stringify({ messages: msgBatch.rows }),
+          signal: AbortSignal.timeout(30000)
+        });
+        if (!impResp.ok) break;
+        const impData = await impResp.json().catch(() => null);
+        pushedMsgs += Number(impData?.insertedMessages || 0);
+        if (typeof impData?.dbMb === 'number') secondaryDbMb = impData.dbMb;
+        offset += BATCH;
+        if (msgBatch.rows.length < BATCH) break;
+      }
+    } catch {
+      // Non-fatal; status reflects whatever completed
+    }
+  }
 
   if ((secondaryDbMb !== null && secondaryDbMb >= maxMb) || forcePrune) {
     const targetMb = Math.max(50, maxMb - 40);
@@ -507,7 +695,7 @@ secondaryAdminRouter.post('/test-full', async (_req, res, next) => {
     try {
       const sinceIso = new Date(Date.now() - 60000).toISOString();
       const eResp = await fetch(`${baseUrl}/api/secondary/export?since=${encodeURIComponent(sinceIso)}`, {
-        headers: { 'x-secondary-secret': cfg.sync_secret },
+        headers: { 'x-nexus-sync-secret': cfg.sync_secret },
         signal: AbortSignal.timeout(10000)
       });
       if (!eResp.ok) {
@@ -537,7 +725,7 @@ async function sendSecondaryControl(action) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-secondary-secret': cfg.sync_secret
+        'x-nexus-sync-secret': cfg.sync_secret
       },
       body: JSON.stringify({ action }),
       signal: AbortSignal.timeout(15000)

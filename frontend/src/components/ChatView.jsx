@@ -421,6 +421,8 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   const outboxSyncingRef = useRef(false);
   const [error, setError] = useState('');
   const [socketConnected, setSocketConnected] = useState(false);
+  const [serverStatus, setServerStatus] = useState(() => getServerStatus());
+  const [socketEpoch, setSocketEpoch] = useState(0);
   const [callLogs, setCallLogs] = useState(() => nexcallManager.getCachedCallHistory());
   const [showCallLogsModal, setShowCallLogsModal] = useState(false);
 
@@ -667,7 +669,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     } finally {
       setLoadingInitial(false);
     }
-  }, [currentUser.id, scrollToBottom, markMessagesRead]);
+  }, [currentUser.id, scrollToBottom, markMessagesRead, socketEpoch]);
 
   useEffect(() => {
     loadConversation();
@@ -994,6 +996,16 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
       document.title = 'Nexus Chat';
     };
   }, [markMessagesRead]);
+
+  useEffect(() => {
+    const unsub = subscribeServerStatus((st) => setServerStatus(st));
+    const onSwitched = () => setSocketEpoch((n) => n + 1);
+    window.addEventListener('nexus-server-switched', onSwitched);
+    return () => {
+      unsub();
+      window.removeEventListener('nexus-server-switched', onSwitched);
+    };
+  }, []);
 
   useEffect(() => {
     const socket = getSocket();
@@ -2017,13 +2029,23 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           )}
 
           {socketConnected ? (
-            <span
-              title="Live connection"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-            >
-              <Wifi className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline text-[11px] font-medium">Live</span>
-            </span>
+            serverStatus.isSecondary ? (
+              <span
+                title="Connected via Secondary Server"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-violet-500/15 text-violet-500 dark:text-violet-400 border border-violet-500/30"
+              >
+                <Wifi className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline text-[11px] font-medium">Secondary</span>
+              </span>
+            ) : (
+              <span
+                title="Live connection"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+              >
+                <Wifi className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline text-[11px] font-medium">Live</span>
+              </span>
+            )
           ) : (
             <span
               title="Reconnecting"

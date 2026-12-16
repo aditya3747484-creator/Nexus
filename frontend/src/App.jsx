@@ -28,7 +28,8 @@ import {
   Cloud,
   Phone
 } from 'lucide-react';
-import { apiFetch, setCsrfToken, setSessionToken } from './api/client.js';
+import { apiFetch, setCsrfToken,
+  refreshCsrfToken, setSessionToken } from './api/client.js';
 import { ensureRelaySession } from './utils/relayClient.js';
 import { startSyncEngine, runSyncCycle, recordActivity } from './utils/syncEngine.js';
 import { resolveApiUrl } from './utils/serverConfig.js';
@@ -478,6 +479,20 @@ export default function App() {
   };
 
   useEffect(() => {
+    const onSwitched = () => {
+      refreshCsrfToken().catch(() => {});
+      apiFetch('/api/auth/me')
+        .then((data) => {
+          if (data?.authenticated && data?.user) {
+            if (data.csrfToken) setCsrfToken(data.csrfToken);
+            if (data.sessionToken) setSessionToken(data.sessionToken);
+            setUser(data.user);
+            localStorage.setItem('nexus_cached_user', JSON.stringify(data.user));
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('nexus-server-switched', onSwitched);
     loadSession();
     apiFetch('/api/sync/app-update', { timeoutMs: 3500 })
       .then((res) => {
@@ -487,6 +502,7 @@ export default function App() {
         }
       })
       .catch(() => {});
+    return () => window.removeEventListener('nexus-server-switched', onSwitched);
   }, []);
 
   useEffect(() => {
@@ -1794,7 +1810,7 @@ export default function App() {
       {!isStealth && !isFullScreenTab && !isTopBarLayout && (
         <header className="relative z-10 md:hidden shrink-0 border-b nx-surface px-3 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <NexusLogoAnimated size="sm" className="scale-90 origin-left" />
+            <NexusLogoAnimated size="sm" />
             <div className="min-w-0">
               <div className="font-semibold text-sm leading-tight">Nexus</div>
               <div className="text-[10px] nx-text-muted truncate">
@@ -1829,7 +1845,7 @@ export default function App() {
       {!isStealth && !isFullScreenTab && isTopBarLayout && user.role === 'user' && (
         <nav className="relative z-10 md:hidden shrink-0 border-b nx-surface px-2 py-1.5 flex items-center justify-between gap-1">
           <div className="flex items-center gap-1 min-w-0">
-            <NexusLogoAnimated size="sm" className="scale-75 origin-left shrink-0" />
+            <NexusLogoAnimated size="sm" className="shrink-0" />
             {[
               { id: 'home', label: 'Home', icon: Home },
               { id: 'chat', label: 'Chat', icon: MessageSquare },

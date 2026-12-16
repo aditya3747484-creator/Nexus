@@ -31,14 +31,37 @@ export const sessionMiddleware = session({
  * Verifies that the session is authenticated, not revoked, and belongs to an active user.
  */
 
-export function createSessionToken(sid) {
+export function createSessionToken(sid, userId = null) {
   if (!sid) return null;
+  if (userId) {
+    const exp = Date.now() + env.sessionTtlDays * 24 * 60 * 60 * 1000;
+    const payload = Buffer.from(JSON.stringify({ sid: String(sid), uid: String(userId), exp }), 'utf8').toString('base64url');
+    const sig = crypto.createHmac('sha256', env.sessionSecret).update(`v2.${payload}`).digest('base64url');
+    return `v2.${payload}.${sig}`;
+  }
   const sig = crypto.createHmac('sha256', env.sessionSecret).update(String(sid)).digest('base64url');
   return `${sid}.${sig}`;
 }
 
 export function verifySessionToken(token) {
   if (!token || typeof token !== 'string') return null;
+  if (token.startsWith('v2.')) {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const [, payload, sig] = parts;
+    if (!payload || !sig) return null;
+    const expected = crypto.createHmac('sha256', env.sessionSecret).update(`v2.${payload}`).digest('base64url');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    try {
+      const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+      if (!parsed?.sid || !parsed?.uid || !parsed?.exp || Date.now() > Number(parsed.exp)) return null;
+      return { sid: String(parsed.sid), userId: String(parsed.uid), exp: Number(parsed.exp), isV2: true };
+    } catch {
+      return null;
+    }
+  }
   const dot = token.lastIndexOf('.');
   if (dot <= 0) return null;
   const sid = token.slice(0, dot);
@@ -48,7 +71,7 @@ export function verifySessionToken(token) {
   const a = Buffer.from(sig, 'utf8');
   const b = Buffer.from(expected, 'utf8');
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  return sid;
+  return { sid, userId: null, isV2: false };
 }
 
 export async function hydrateSessionUser(req, res, next) {
@@ -56,12 +79,13 @@ export async function hydrateSessionUser(req, res, next) {
   let userId = req.session?.userId || null;
   let viaBearer = false;
 
+  let tokenInfo = null;
   if (!sid) {
     const authHeader = req.get('authorization') || '';
     const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    const verifiedSid = verifySessionToken(bearer || (typeof req.query?.st === 'string' ? req.query.st : ''));
-    if (verifiedSid) {
-      sid = verifiedSid;
+    tokenInfo = verifySessionToken(bearer || (typeof req.query?.st === 'string' ? req.query.st : ''));
+    if (tokenInfo?.sid) {
+      sid = tokenInfo.sid;
       viaBearer = true;
     }
   }
@@ -89,7 +113,34 @@ export async function hydrateSessionUser(req, res, next) {
       userId ? [sid, userId] : [sid]
     );
 
-    const record = rows[0];
+    let record = rows[0];
+
+    // Cross-server failover: if session row isn't in Secondary DB yet, verify signed v2 token against users table
+    if (!record && tokenInfo?.isV2 && tokenInfo?.userId) {
+      const userRes = await pool.query(
+        `SELECT id, username, email, display_name, avatar_url, role, is_active,
+                COALESCE(activity_allowed, FALSE) AS activity_allowed,
+                COALESCE(preferences, '{}'::jsonb) AS preferences
+         FROM users WHERE id = $1 LIMIT 1`,
+        [tokenInfo.userId]
+      );
+      if (userRes.rows[0]?.is_active) {
+        record = { ...userRes.rows[0], is_revoked: false };
+        const expDate = new Date(tokenInfo.exp).toISOString();
+        const sessJson = JSON.stringify({
+          cookie: { originalMaxAge: env.sessionTtlDays * 24 * 60 * 60 * 1000, expires: expDate, httpOnly: true, path: '/' },
+          userId: record.id,
+          role: record.role
+        });
+        pool.query(
+          `INSERT INTO sessions (sid, sess, expire, user_id, is_revoked, last_active_at)
+           VALUES ($1, $2::jsonb, $3, $4, FALSE, NOW())
+           ON CONFLICT (sid) DO NOTHING`,
+          [sid, sessJson, expDate, record.id]
+        ).catch(() => {});
+      }
+    }
+
     if (!record || record.is_revoked || !record.is_active) {
       if (req.session) req.session.destroy(() => {});
       res.clearCookie(env.sessionCookieName);

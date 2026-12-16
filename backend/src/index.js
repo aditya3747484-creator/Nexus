@@ -90,6 +90,7 @@ app.use('/api/space', express.json({ limit: '5mb' }));
 app.use('/api/music', express.json({ limit: '25mb' }));
 app.use('/api/nextcloud', express.json({ limit: '25mb' }));
 app.use('/api/soundboard', express.json({ limit: '8mb' }));
+app.use('/api/secondary', express.json({ limit: '25mb' }));
 app.use(express.json({ limit: '512kb' }));
 app.use(sessionMiddleware);
 app.use(hydrateSessionUser);

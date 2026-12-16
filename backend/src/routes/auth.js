@@ -30,7 +30,7 @@ authRouter.get('/me', (req, res) => {
     authenticated: true,
     user: req.user,
     csrfToken,
-    sessionToken: createSessionToken(req.authSid || req.sessionID)
+    sessionToken: createSessionToken(req.authSid || req.sessionID, req.user.id)
   });
 });
 
@@ -201,7 +201,7 @@ authRouter.post('/login', loginRateLimiter, async (req, res, next) => {
     return res.status(200).json({
       authenticated: true,
       csrfToken,
-      sessionToken: createSessionToken(sessionId),
+      sessionToken: createSessionToken(sessionId, user.id),
       user: {
         id: user.id,
         username: user.username,

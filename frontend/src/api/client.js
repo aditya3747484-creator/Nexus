@@ -24,7 +24,7 @@ export function setCsrfToken(token) {
   csrfToken = token || null;
 }
 
-async function refreshCsrfToken() {
+export async function refreshCsrfToken() {
   if (!csrfRefreshPromise) {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 3000);

@@ -810,11 +810,13 @@ html[data-layout="minimal"] .nx-card-interactive {
 .nx-logo-halo {
   background: conic-gradient(from 0deg, #34d399, #38bdf8, #a78bfa, #f472b6, #34d399);
   animation: nxLogoHaloSpin 4s linear infinite;
+  will-change: transform;
 }
 
 .nx-logo-infinity {
   stroke-dasharray: 58 107;
   animation: nxLogoInfinityFlow 2.6s linear infinite;
+  will-change: stroke-dashoffset;
 }
 
 .nx-logo-spark {
@@ -823,6 +825,7 @@ html[data-layout="minimal"] .nx-card-interactive {
 }
 
 .nx-logo-orbit {
+  transform-box: view-box;
   transform-origin: 32px 32px;
   animation: nxLogoOrbitSpin 5s linear infinite;
 }

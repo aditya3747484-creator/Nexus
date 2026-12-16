@@ -1,4 +1,9 @@
+import { useId } from 'react';
+
 export default function NexusLogoAnimated({ size = 'md', className = '' }) {
+  const rawId = useId();
+  const gradId = `nxLogoGrad_${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+
   const dims =
     size === 'hero'
       ? 'h-24 w-24 rounded-3xl'
@@ -26,23 +31,41 @@ export default function NexusLogoAnimated({ size = 'md', className = '' }) {
           className={`${svgSize} relative z-10 overflow-visible`}
         >
           <defs>
-            <linearGradient id="nxLogoGrad" x1="6" y1="16" x2="58" y2="48" gradientUnits="userSpaceOnUse">
+            <linearGradient id={gradId} x1="6" y1="16" x2="58" y2="48" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#34d399" />
               <stop offset="50%" stopColor="#38bdf8" />
               <stop offset="100%" stopColor="#a78bfa" />
             </linearGradient>
           </defs>
-          {/* Glowing infinity orbit */}
+          {/* Always-visible soft infinity base */}
           <path
             d="M21 20C13.8 20 8 25.4 8 32C8 38.6 13.8 44 21 44C27.2 44 30.8 37.8 32 32C33.2 26.2 36.8 20 43 20C50.2 20 56 25.4 56 32C56 38.6 50.2 44 43 44C36.8 44 33.2 37.8 32 32C30.8 26.2 27.2 20 21 20Z"
-            stroke="url(#nxLogoGrad)"
+            stroke={`url(#${gradId})`}
+            strokeOpacity="0.38"
             strokeWidth="4.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Continuously flowing luminous highlight */}
+          <path
+            d="M21 20C13.8 20 8 25.4 8 32C8 38.6 13.8 44 21 44C27.2 44 30.8 37.8 32 32C33.2 26.2 36.8 20 43 20C50.2 20 56 25.4 56 32C56 38.6 50.2 44 43 44C36.8 44 33.2 37.8 32 32C30.8 26.2 27.2 20 21 20Z"
+            stroke={`url(#${gradId})`}
+            strokeWidth="4.8"
             strokeLinecap="round"
             strokeLinejoin="round"
             className="nx-logo-infinity"
           />
           {/* Orbiting sparkle dot */}
-          <circle cx="32" cy="10" r="2.3" fill="#e0f2fe" className="nx-logo-orbit" />
+          <circle cx="32" cy="10" r="2.3" fill="#e0f2fe" className="nx-logo-orbit">
+            <animateTransform
+              attributeName="transform"
+              type="rotate"
+              from="0 32 32"
+              to="360 32 32"
+              dur="5s"
+              repeatCount="indefinite"
+            />
+          </circle>
         </svg>
       </div>
     </div>
