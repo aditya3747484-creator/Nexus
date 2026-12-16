@@ -105,6 +105,8 @@ export default function DisguiseShell({
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {tab === 'nextune' ? (
           <NexTuneView
+            disguisedMode
+            currentUser={currentUser}
             currentTrack={currentTrack}
             isPlaying={isPlaying}
             onPlayTrack={onPlayTrack}

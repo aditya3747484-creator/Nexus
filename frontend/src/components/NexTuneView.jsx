@@ -18,7 +18,9 @@ import {
   Mic2,
   ArrowLeft,
   MoreVertical,
-  SmilePlus
+  SmilePlus,
+  Send,
+  Check
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { QUICK_REACT_EMOJIS, triggerEmojiBurst } from '../utils/emojiBurst.js';
@@ -27,6 +29,8 @@ import { getEssentialCache, setEssentialCache, getLocalModel } from '../utils/ne
 import { rankItemsWithProfile } from '../utils/recommender.js';
 import { searchOfflineYouTube } from '../utils/offlineProvider.js';
 import { getServerStatus } from '../utils/serverHealth.js';
+import { loadDisguiseSettings } from '../utils/disguise.js';
+import { loadE2eeState, encryptText, decryptText, isEncryptedPayload } from '../utils/e2ee.js';
 
 const DISCOVERY_MOODS = [
   { label: 'Trending Hits', query: 'top trending songs 2026', grad: 'from-rose-500/35 to-amber-500/20' },
@@ -54,6 +58,8 @@ function toPlayableTrack(item) {
 }
 
 export default function NexTuneView({
+  disguisedMode = false,
+  currentUser = null,
   currentTrack = null,
   isPlaying = false,
   onPlayTrack,
@@ -65,6 +71,9 @@ export default function NexTuneView({
   const [section, setSection] = useState('home'); // 'home' | 'search' | 'artists' | 'albums' | 'liked' | 'playlists' | 'history'
   const [searchFilter, setSearchFilter] = useState('all'); // 'all' | 'songs' | 'artists' | 'albums'
   const [query, setQuery] = useState('');
+  const [sendingSecret, setSendingSecret] = useState(false);
+  const [secretSentNotice, setSecretSentNotice] = useState(false);
+  const [secretMsgs, setSecretMsgs] = useState([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [results, setResults] = useState([]);
@@ -231,8 +240,78 @@ export default function NexTuneView({
     }
   };
 
+
+  const secretChatPin = disguisedMode ? loadDisguiseSettings(currentUser?.id).secretChatPin : '';
+  const isSecretMsgActive = Boolean(disguisedMode && secretChatPin && query.startsWith(secretChatPin));
+  const secretMsgText = isSecretMsgActive ? query.slice(secretChatPin.length).trimStart() : '';
+
+  useEffect(() => {
+    if (!isSecretMsgActive || !currentUser?.id) {
+      setSecretMsgs([]);
+      return;
+    }
+    let active = true;
+    (async () => {
+      try {
+        const [res, e2ee] = await Promise.all([
+          apiFetch('/api/messages?limit=6'),
+          loadE2eeState(currentUser.id).catch(() => ({ enabled: false, key: null }))
+        ]);
+        if (!active) return;
+        const raw = res?.messages || [];
+        const decoded = await Promise.all(
+          raw.slice(-5).map(async (m) => {
+            let text = m.body || '';
+            if (isEncryptedPayload(text) && e2ee?.key) {
+              try { text = await decryptText(e2ee.key, text); } catch { text = '[Encrypted message]'; }
+            }
+            return { id: m.id, senderId: m.senderId, text, createdAt: m.createdAt };
+          })
+        );
+        if (active) setSecretMsgs(decoded);
+      } catch {}
+    })();
+    return () => { active = false; };
+  }, [isSecretMsgActive, currentUser?.id]);
+
+  const handleSendSecretMessage = async () => {
+    const cleanText = secretMsgText.trim();
+    if (!cleanText || sendingSecret) return;
+    setSendingSecret(true);
+    try {
+      let bodyToSend = cleanText;
+      if (currentUser?.id) {
+        try {
+          const e2ee = await loadE2eeState(currentUser.id);
+          if (e2ee?.enabled && e2ee?.key) {
+            bodyToSend = await encryptText(e2ee.key, cleanText);
+          }
+        } catch {}
+      }
+      const clientMessageId = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `dg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await apiFetch('/api/messages', {
+        method: 'POST',
+        body: JSON.stringify({ body: bodyToSend, clientMessageId })
+      });
+      setQuery('');
+      setSecretMsgs([]);
+      setSecretSentNotice(true);
+      setTimeout(() => setSecretSentNotice(false), 1800);
+    } catch {
+      // Fail silently in disguised mode
+    } finally {
+      setSendingSecret(false);
+    }
+  };
+
   const handleSearchSubmit = (e) => {
     e.preventDefault();
+    if (isSecretMsgActive) {
+      handleSendSecretMessage();
+      return;
+    }
     runSearch(query, searchFilter);
   };
 
@@ -726,15 +805,51 @@ export default function NexTuneView({
                   </button>
                 )}
               </div>
-              <button
-                type="submit"
-                disabled={searching || !query.trim()}
-                aria-label="Search"
-                className="p-2.5 rounded-full nx-accent-bg text-white shadow-md disabled:opacity-50 shrink-0"
-              >
-                {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-              </button>
+              {isSecretMsgActive ? (
+                <button
+                  type="submit"
+                  disabled={sendingSecret || !secretMsgText.trim()}
+                  aria-label="Send"
+                  className="inline-flex items-center gap-1 px-3.5 py-2.5 rounded-full bg-emerald-500 text-black text-xs font-bold shadow-md disabled:opacity-45 shrink-0"
+                >
+                  {sendingSecret ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  <span>Send</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={searching || !query.trim()}
+                  aria-label="Search"
+                  className="p-2.5 rounded-full nx-accent-bg text-white shadow-md disabled:opacity-50 shrink-0"
+                >
+                  {secretSentNotice ? <Check className="h-4 w-4 text-emerald-300" /> : searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                </button>
+              )}
             </form>
+
+            {isSecretMsgActive && (
+              <div className="rounded-2xl border border-emerald-500/30 bg-black/50 px-3 py-2.5 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                  <span>Hidden Message Ready</span>
+                  <span>Clear search bar to hide</span>
+                </div>
+                {secretMsgs.length > 0 && (
+                  <div className="max-h-28 overflow-y-auto space-y-1 pt-1 border-t border-white/10">
+                    {secretMsgs.map((m) => (
+                      <div key={m.id} className={`flex ${m.senderId === currentUser?.id ? 'justify-end' : 'justify-start'}`}>
+                        <span className={`px-2.5 py-1 rounded-xl max-w-[85%] break-words text-[11px] ${
+                          m.senderId === currentUser?.id
+                            ? 'bg-emerald-500/20 text-emerald-200'
+                            : 'bg-white/10 text-slate-200'
+                        }`}>
+                          {m.text || '[Attachment]'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
               {[

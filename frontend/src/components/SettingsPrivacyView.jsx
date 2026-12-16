@@ -55,6 +55,8 @@ export default function SettingsPrivacyView({
   const [wallpaper, setWallpaper] = useState(() => loadCustomWallpaper());
   const [wallpaperError, setWallpaperError] = useState('');
   const [disguise, setDisguise] = useState(() => loadDisguiseSettings(user?.id));
+  const [secretPinInput, setSecretPinInput] = useState(() => loadDisguiseSettings(user?.id).secretChatPin || '');
+  const [secretPinMsg, setSecretPinMsg] = useState('');
   const [notifPerm, setNotifPerm] = useState(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   );
@@ -455,6 +457,49 @@ export default function SettingsPrivacyView({
                       );
                     })}
                   </div>
+                </div>
+
+                <div className="space-y-2.5 pt-2 border-t border-[var(--nx-border)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider nx-text-muted">
+                      Disguised Search-Bar Messaging Code (6 Digits)
+                    </p>
+                    <span className="text-xs font-semibold nx-accent-text">
+                      {disguise.secretChatPin ? 'Configured' : 'Not set'}
+                    </span>
+                  </div>
+                  <p className="text-xs nx-text-muted">
+                    While in Disguised Mode, typing normally in the search bar searches music. Starting with this 6-digit code turns the search bar into a hidden message box with a Send button.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={secretPinInput}
+                      onChange={(e) => setSecretPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Enter 6-digit code (e.g. 482910)"
+                      className="flex-1 rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs sm:text-sm tracking-widest font-mono outline-none focus:border-[var(--nx-accent)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = secretPinInput.replace(/\D/g, '');
+                        if (clean && clean.length !== 6) {
+                          setSecretPinMsg('Enter exactly 6 digits (or leave empty to clear).');
+                          return;
+                        }
+                        const next = saveDisguiseSettings(user.id, { ...disguise, secretChatPin: clean });
+                        setDisguise(next);
+                        setSecretPinMsg(clean ? '6-digit hidden messaging code saved!' : 'Hidden messaging code cleared.');
+                        setTimeout(() => setSecretPinMsg(''), 3000);
+                      }}
+                      className="px-4 py-2 rounded-xl nx-accent-bg text-xs font-bold shrink-0"
+                    >
+                      Save Code
+                    </button>
+                  </div>
+                  {secretPinMsg && <p className="text-xs nx-accent-text">{secretPinMsg}</p>}
                 </div>
 
                 {onEnterDisguise && (

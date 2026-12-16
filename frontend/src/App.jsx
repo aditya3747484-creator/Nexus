@@ -927,7 +927,7 @@ export default function App() {
     }
 
     const ytVideoId = track.youtubeVideoId || track.youtubeId || track.videoId;
-    if (track.sourceType === 'youtube' && ytVideoId) {
+    if ((track.sourceType === 'youtube' || track.source === 'youtube' || Boolean(ytVideoId)) && ytVideoId) {
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current.src = '';
@@ -2050,6 +2050,7 @@ export default function App() {
             }}
             onPlayVideo={(video) => {
               if (isStealthRef.current || !video) return;
+              setPendingNextubeVideo(video);
               setActiveNextubeVideo(video);
               setActiveTab('nextube');
             }}

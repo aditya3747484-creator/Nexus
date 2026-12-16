@@ -374,6 +374,29 @@ async function fetchDirectYouTube(query, isMusic = false) {
       if (parsed.length > 0) return parsed;
     }
   }
+  const invHosts = ['https://inv.nadeko.net', 'https://invidious.nerdvpn.de'];
+  for (const host of invHosts) {
+    try {
+      const r = await fetch(`${host}/api/v1/search?q=${encodeURIComponent(q)}&type=video`, {
+        signal: AbortSignal.timeout(4000)
+      });
+      if (!r.ok) continue;
+      const arr = await r.json();
+      if (Array.isArray(arr) && arr.length > 0) {
+        const items = arr.slice(0, 6).map((it) => ({
+          id: it.videoId,
+          youtubeVideoId: it.videoId,
+          videoId: it.videoId,
+          title: it.title || 'Untitled',
+          channelTitle: it.author || 'YouTube',
+          artist: it.author || 'YouTube',
+          thumbnailUrl: it.videoThumbnails?.[0]?.url || `https://i.ytimg.com/vi/${it.videoId}/hqdefault.jpg`,
+          durationText: ''
+        })).filter((it) => it.id);
+        if (items.length > 0) return items;
+      }
+    } catch {}
+  }
   const pipedHosts = ['https://pipedapi.kavin.rocks', 'https://pipedapi.adminforge.de'];
   for (const host of pipedHosts) {
     try {
@@ -429,7 +452,9 @@ async function executeNexaiTool(name, args, ctx) {
       artist: t.artist || t.channelTitle || 'Unknown Artist',
       thumbnailUrl: t.thumbnailUrl || t.thumbnail || '',
       durationText: t.durationText || '',
-      source: 'youtube'
+      source: 'youtube',
+      sourceType: 'youtube',
+      provider: 'nextune'
     })).filter((t) => t.id);
     if (tracks.length > 0) {
       emit('client_action', { type: 'media_results', mediaType: 'music', items: tracks });
@@ -444,7 +469,9 @@ async function executeNexaiTool(name, args, ctx) {
       title: String(args?.title || 'Untitled Track').trim(),
       artist: String(args?.artist || 'Nextune').trim(),
       thumbnailUrl: String(args?.thumbnailUrl || '').trim(),
-      source: 'youtube'
+      source: 'youtube',
+      sourceType: 'youtube',
+      provider: 'nextune'
     };
     if (!track.id) return { error: 'Track ID is required.' };
     emit('client_action', { type: 'play_music', track });
