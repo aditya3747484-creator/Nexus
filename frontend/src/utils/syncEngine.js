@@ -138,17 +138,39 @@ export async function runSyncCycle(userId = activeUserId) {
         body: JSON.stringify({ deviceId, modelVersion: latestVersion })
       });
 
+      const viaSecondary = isUsingSecondary();
+      const nowIso = new Date().toISOString();
+      try {
+        const logKey = `nexus_secondary_sync_log_${userId}`;
+        const prevLog = JSON.parse(localStorage.getItem(logKey) || '[]');
+        const nextLog = viaSecondary
+          ? [{ target: 'secondary', syncedAt: nowIso, eventCount: pending.length, syncedToFedora: false }, ...prevLog].slice(0, 20)
+          : prevLog.map((e) => ({ ...e, syncedToFedora: true, fedoraSyncedAt: e.fedoraSyncedAt || nowIso }));
+        localStorage.setItem(logKey, JSON.stringify(nextLog));
+      } catch {}
       await setSyncMeta(userId, {
         authoritativeVersion: latestVersion,
         localUpdated: false,
         syncState: 'current',
-        lastSyncAt: new Date().toISOString()
+        lastSyncTarget: viaSecondary ? 'secondary' : 'primary',
+        lastSyncAt: nowIso
       });
     } else if (pending.length === 0) {
+      const viaSecondary = isUsingSecondary();
+      const nowIso = new Date().toISOString();
+      if (!viaSecondary) {
+        try {
+          const logKey = `nexus_secondary_sync_log_${userId}`;
+          const prevLog = JSON.parse(localStorage.getItem(logKey) || '[]');
+          const nextLog = prevLog.map((e) => ({ ...e, syncedToFedora: true, fedoraSyncedAt: e.fedoraSyncedAt || nowIso }));
+          localStorage.setItem(logKey, JSON.stringify(nextLog));
+        } catch {}
+      }
       await setSyncMeta(userId, {
         localUpdated: false,
         syncState: 'current',
-        lastSyncAt: new Date().toISOString()
+        lastSyncTarget: viaSecondary ? 'secondary' : 'primary',
+        lastSyncAt: nowIso
       });
     }
 
@@ -205,7 +227,9 @@ export function startSyncEngine(userId) {
     }
   }
 
+  const onSwitched = () => runSyncCycle(userId).catch(() => {});
   window.addEventListener('online', onOnline);
+  window.addEventListener('nexus-server-switched', onSwitched);
   document.addEventListener('visibilitychange', onVisible);
 
   return () => {
@@ -214,6 +238,7 @@ export function startSyncEngine(userId) {
       syncTimer = null;
     }
     window.removeEventListener('online', onOnline);
+    window.removeEventListener('nexus-server-switched', onSwitched);
     document.removeEventListener('visibilitychange', onVisible);
     capAppHandle?.remove?.();
     capNetHandle?.remove?.();

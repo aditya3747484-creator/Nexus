@@ -50,7 +50,7 @@ async function redirectIfFedoraReachable() {
   if (new URLSearchParams(window.location.search).has('stay')) return false;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
+  const timer = setTimeout(() => controller.abort(), 4500);
   try {
     const res = await fetch(`${FEDORA_URL}/api/health`, {
       mode: 'cors',
@@ -59,7 +59,10 @@ async function redirectIfFedoraReachable() {
     });
     if (res.ok) {
       const data = await res.json().catch(() => null);
-      if (data?.status === 'ok') {
+      if (data?.secondaryRouting?.secondaryUrl) {
+        try { localStorage.setItem('nexus_secondary_config', JSON.stringify(data.secondaryRouting)); } catch {}
+      }
+      if (data?.status === 'ok' && data?.secondaryRouting?.routingMode !== 'secondary') {
         window.location.replace(`${FEDORA_URL}${window.location.pathname}${window.location.search}`);
         return true;
       }

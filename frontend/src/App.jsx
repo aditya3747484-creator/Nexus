@@ -86,6 +86,7 @@ export default function App() {
     resolveEffectiveTheme(localStorage.getItem('nexus_theme') || 'midnight')
   );
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [socketEpoch, setSocketEpoch] = useState(0);
   const [user, setUser] = useState(null);
   const [unreadAnnCount, setUnreadAnnCount] = useState(0);
   const [activeTab, setActiveTab] = useState(() => {
@@ -480,6 +481,7 @@ export default function App() {
 
   useEffect(() => {
     const onSwitched = () => {
+      setSocketEpoch((n) => n + 1);
       refreshCsrfToken().catch(() => {});
       apiFetch('/api/auth/me')
         .then((data) => {
@@ -844,7 +846,7 @@ export default function App() {
       clearTimeout(jfInit);
       clearInterval(jfTimer);
     };
-  }, [user?.id, user?.role]);
+  }, [user?.id, user?.role, socketEpoch]);
 
   const handleLogout = async () => {
     try {
@@ -1403,7 +1405,7 @@ export default function App() {
       socket.off('system:announcement_created', onCreated);
       window.removeEventListener('nexus:announcements-seen', onSeen);
     };
-  }, [user?.id, user?.role]);
+  }, [user?.id, user?.role, socketEpoch]);
 
   useEffect(() => {
     if (!user || user.role !== 'user') return undefined;

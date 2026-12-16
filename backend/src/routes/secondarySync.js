@@ -121,7 +121,8 @@ secondaryPeerRouter.get('/export', verifyPeerSecret, async (req, res, next) => {
 
     const [msgsRes, storiesRes] = await Promise.all([
       pool.query(
-        `SELECT id, sender_id, recipient_id, body, reply_to_id, client_message_id, created_at
+        `SELECT id, sender_id, recipient_id, body, reply_to_id, client_message_id,
+                is_edited, edited_at, is_deleted, deleted_at, created_at
          FROM messages
          WHERE created_at > $1
          ORDER BY created_at ASC
@@ -140,12 +141,47 @@ secondaryPeerRouter.get('/export', verifyPeerSecret, async (req, res, next) => {
       )
     ]);
 
+    const msgIds = msgsRes.rows.map((m) => m.id);
+    let attachments = [];
+    let reactions = [];
+    if (msgIds.length > 0) {
+      const [attRes, reactRes] = await Promise.all([
+        pool.query(
+          `SELECT id, message_id, attachment_type, mime_type, file_name, size_bytes, duration_seconds,
+                  encode(data, 'base64') AS data_base64, created_at
+           FROM message_attachments
+           WHERE message_id = ANY($1::uuid[])`,
+          [msgIds]
+        ).catch(() => ({ rows: [] })),
+        pool.query(
+          `SELECT message_id, user_id, emoji, created_at
+           FROM message_reactions
+           WHERE message_id = ANY($1::uuid[])`,
+          [msgIds]
+        ).catch(() => ({ rows: [] }))
+      ]);
+      attachments = attRes.rows;
+      reactions = reactRes.rows;
+    }
+
+    const actRes = await pool.query(
+      `SELECT id, user_id, device_id, event_type, item_id, item_title, category, metadata_json, created_at
+       FROM activity_events
+       WHERE created_at > $1
+       ORDER BY created_at ASC
+       LIMIT 500`,
+      [validSince.toISOString()]
+    ).catch(() => ({ rows: [] }));
+
     const size = await getLocalDbSizeMb();
     return res.status(200).json({
       ok: true,
       dbMb: size.mb,
       messages: msgsRes.rows,
-      stories: storiesRes.rows
+      attachments,
+      reactions,
+      stories: storiesRes.rows,
+      activityEvents: actRes.rows
     });
   } catch (err) {
     return next(err);
@@ -211,18 +247,21 @@ secondaryPeerRouter.post('/import', verifyPeerSecret, async (req, res, next) => 
       ).catch(() => {});
     }
 
+    const attachments = Array.isArray(req.body?.attachments) ? req.body.attachments : [];
+    const reactions = Array.isArray(req.body?.reactions) ? req.body.reactions : [];
+
+    // Pass 1: Insert messages with reply_to_id = NULL so newest-first batching never fails FK
     let insertedMessages = 0;
     for (const m of messages) {
       const r = await pool.query(
         `INSERT INTO messages (id, sender_id, recipient_id, body, reply_to_id, client_message_id, is_edited, edited_at, is_deleted, deleted_at, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, FALSE), $8, COALESCE($9, FALSE), $10, $11)
+         VALUES ($1, $2, $3, $4, NULL, $5, COALESCE($6, FALSE), $7, COALESCE($8, FALSE), $9, $10)
          ON CONFLICT (id) DO NOTHING`,
         [
           m.id,
           m.sender_id,
           m.recipient_id,
           m.body,
-          m.reply_to_id || null,
           m.client_message_id || null,
           Boolean(m.is_edited),
           m.edited_at || null,
@@ -232,6 +271,37 @@ secondaryPeerRouter.post('/import', verifyPeerSecret, async (req, res, next) => 
         ]
       ).catch(() => ({ rowCount: 0 }));
       insertedMessages += r.rowCount || 0;
+    }
+    // Pass 2: Link reply_to_id where parent exists
+    for (const m of messages) {
+      if (m.reply_to_id) {
+        await pool.query(
+          `UPDATE messages SET reply_to_id = $1
+           WHERE id = $2 AND reply_to_id IS NULL AND EXISTS (SELECT 1 FROM messages p WHERE p.id = $1)`,
+          [m.reply_to_id, m.id]
+        ).catch(() => {});
+      }
+    }
+    // Import attachments (photos/audio) & reactions
+    let insertedAttachments = 0;
+    for (const a of attachments) {
+      if (!a.data_base64) continue;
+      const buf = Buffer.from(a.data_base64, 'base64');
+      const r = await pool.query(
+        `INSERT INTO message_attachments (id, message_id, attachment_type, mime_type, file_name, size_bytes, duration_seconds, data, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, NOW()))
+         ON CONFLICT (id) DO NOTHING`,
+        [a.id, a.message_id, a.attachment_type, a.mime_type, a.file_name || null, Number(a.size_bytes || buf.length), a.duration_seconds || null, buf, a.created_at || null]
+      ).catch(() => ({ rowCount: 0 }));
+      insertedAttachments += r.rowCount || 0;
+    }
+    for (const rc of reactions) {
+      await pool.query(
+        `INSERT INTO message_reactions (message_id, user_id, emoji, created_at)
+         VALUES ($1, $2, $3, COALESCE($4, NOW()))
+         ON CONFLICT (message_id, user_id) DO UPDATE SET emoji = EXCLUDED.emoji`,
+        [rc.message_id, rc.user_id, rc.emoji, rc.created_at || null]
+      ).catch(() => {});
     }
 
     let insertedStories = 0;
@@ -259,7 +329,7 @@ secondaryPeerRouter.post('/import', verifyPeerSecret, async (req, res, next) => 
     }
 
     const size = await getLocalDbSizeMb();
-    return res.status(200).json({ ok: true, insertedMessages, insertedStories, dbMb: size.mb });
+    return res.status(200).json({ ok: true, insertedMessages, insertedAttachments, insertedStories, dbMb: size.mb });
   } catch (err) {
     return next(err);
   }
@@ -370,12 +440,46 @@ export async function runSecondarySyncAndTrim({ forcePrune = false } = {}) {
 
   for (const m of expData.messages || []) {
     const r = await pool.query(
-      `INSERT INTO messages (id, sender_id, recipient_id, body, reply_to_id, client_message_id, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO messages (id, sender_id, recipient_id, body, reply_to_id, client_message_id, is_edited, edited_at, is_deleted, deleted_at, created_at)
+       VALUES ($1, $2, $3, $4, NULL, $5, COALESCE($6, FALSE), $7, COALESCE($8, FALSE), $9, $10)
        ON CONFLICT (id) DO NOTHING`,
-      [m.id, m.sender_id, m.recipient_id, m.body, m.reply_to_id || null, m.client_message_id || null, m.created_at]
-    );
+      [m.id, m.sender_id, m.recipient_id, m.body, m.client_message_id || null, Boolean(m.is_edited), m.edited_at || null, Boolean(m.is_deleted), m.deleted_at || null, m.created_at]
+    ).catch(() => ({ rowCount: 0 }));
     importedMsgs += r.rowCount || 0;
+  }
+  for (const m of expData.messages || []) {
+    if (m.reply_to_id) {
+      await pool.query(
+        `UPDATE messages SET reply_to_id = $1 WHERE id = $2 AND reply_to_id IS NULL AND EXISTS (SELECT 1 FROM messages p WHERE p.id = $1)`,
+        [m.reply_to_id, m.id]
+      ).catch(() => {});
+    }
+  }
+  for (const a of expData.attachments || []) {
+    if (!a.data_base64) continue;
+    const buf = Buffer.from(a.data_base64, 'base64');
+    await pool.query(
+      `INSERT INTO message_attachments (id, message_id, attachment_type, mime_type, file_name, size_bytes, duration_seconds, data, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, NOW()))
+       ON CONFLICT (id) DO NOTHING`,
+      [a.id, a.message_id, a.attachment_type, a.mime_type, a.file_name || null, Number(a.size_bytes || buf.length), a.duration_seconds || null, buf, a.created_at || null]
+    ).catch(() => {});
+  }
+  for (const rc of expData.reactions || []) {
+    await pool.query(
+      `INSERT INTO message_reactions (message_id, user_id, emoji, created_at)
+       VALUES ($1, $2, $3, COALESCE($4, NOW()))
+       ON CONFLICT (message_id, user_id) DO UPDATE SET emoji = EXCLUDED.emoji`,
+      [rc.message_id, rc.user_id, rc.emoji, rc.created_at || null]
+    ).catch(() => {});
+  }
+  for (const ev of expData.activityEvents || []) {
+    await pool.query(
+      `INSERT INTO activity_events (id, user_id, device_id, event_type, item_id, item_title, category, metadata_json, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::jsonb, '{}'::jsonb), COALESCE($9, NOW()))
+       ON CONFLICT (id) DO NOTHING`,
+      [ev.id, ev.user_id, ev.device_id, ev.event_type, ev.item_id || null, ev.item_title || null, ev.category || null, JSON.stringify(ev.metadata_json || {}), ev.created_at || null]
+    ).catch(() => {});
   }
 
   for (const st of expData.stories || []) {
@@ -448,9 +552,9 @@ export async function runSecondarySyncAndTrim({ forcePrune = false } = {}) {
         if (typeof initData?.dbMb === 'number') secondaryDbMb = initData.dbMb;
       }
 
-      // Batch push messages (newest first) until all are synced or Secondary hits safeCapMb
+      // Batch push messages + photos/attachments + reactions (newest first) until all synced or Secondary hits safeCapMb
       let offset = 0;
-      const BATCH = 150;
+      const BATCH = 60;
       while (secondaryDbMb === null || secondaryDbMb < safeCapMb) {
         const msgBatch = await pool.query(
           `SELECT id, sender_id, recipient_id, body, reply_to_id, client_message_id,
@@ -462,11 +566,32 @@ export async function runSecondarySyncAndTrim({ forcePrune = false } = {}) {
         );
         if (msgBatch.rows.length === 0) break;
 
+        const batchIds = msgBatch.rows.map((r) => r.id);
+        const [attBatch, reactBatch] = await Promise.all([
+          pool.query(
+            `SELECT id, message_id, attachment_type, mime_type, file_name, size_bytes, duration_seconds,
+                    encode(data, 'base64') AS data_base64, created_at
+             FROM message_attachments
+             WHERE message_id = ANY($1::uuid[])`,
+            [batchIds]
+          ).catch(() => ({ rows: [] })),
+          pool.query(
+            `SELECT message_id, user_id, emoji, created_at
+             FROM message_reactions
+             WHERE message_id = ANY($1::uuid[])`,
+            [batchIds]
+          ).catch(() => ({ rows: [] }))
+        ]);
+
         const impResp = await fetch(`${baseUrl}/api/secondary/import`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-nexus-sync-secret': secret },
-          body: JSON.stringify({ messages: msgBatch.rows }),
-          signal: AbortSignal.timeout(30000)
+          body: JSON.stringify({
+            messages: msgBatch.rows,
+            attachments: attBatch.rows,
+            reactions: reactBatch.rows
+          }),
+          signal: AbortSignal.timeout(45000)
         });
         if (!impResp.ok) break;
         const impData = await impResp.json().catch(() => null);

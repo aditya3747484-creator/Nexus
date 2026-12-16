@@ -1515,7 +1515,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
         }))
       ];
 
-      await apiFetch('/api/messages', {
+      const sentRes = await apiFetch('/api/messages', {
         method: 'POST',
         timeoutMs: hasAttachments ? 14000 : (getServerStatus().isSecondary ? 8000 : 3500),
         body: JSON.stringify({
@@ -1527,6 +1527,20 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           clientSequenceNumber
         })
       });
+      if (sentRes?.message) {
+        const confirmedMsg = sentRes.message;
+        setMessages((prev) => {
+          const idx = prev.findIndex(
+            (m) => m.id === confirmedMsg.id || (confirmedMsg.clientMessageId && m.clientMessageId === confirmedMsg.clientMessageId)
+          );
+          if (idx !== -1) {
+            const next = [...prev];
+            next[idx] = { ...prev[idx], ...confirmedMsg, optimistic: false };
+            return next;
+          }
+          return [...prev, confirmedMsg];
+        });
+      }
       inputRef.current?.focus({ preventScroll: true });
     } catch (err) {
       const isNetworkOrServerDown =
