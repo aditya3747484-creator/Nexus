@@ -32,6 +32,7 @@ export default function LoginPage({ darkMode, onToggleTheme, onLoginSuccess }) {
     try {
       const data = await apiFetch('/api/auth/login', {
         method: 'POST',
+        timeoutMs: 12000,
         body: JSON.stringify({ username, password })
       });
       setCsrfToken(data.csrfToken);

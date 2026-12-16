@@ -57,11 +57,19 @@ const ALLOWED_ORIGINS = new Set([
   'https://localhost',
   'http://localhost',
   'capacitor://localhost',
-  'https://nexus-aditya.pages.dev'
+  'https://nexus-aditya.pages.dev',
+  'https://fedora.tailb01a30.ts.net:8443',
+  'https://fedora.tailb01a30.ts.net'
 ].filter(Boolean));
 
 function corsOriginCheck(origin, callback) {
-  if (!origin || ALLOWED_ORIGINS.has(origin) || origin.endsWith('.nexus-aditya.pages.dev')) {
+  if (
+    !origin ||
+    ALLOWED_ORIGINS.has(origin) ||
+    origin.endsWith('.nexus-aditya.pages.dev') ||
+    /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|100\.\d+\.\d+\.\d+)(:\d+)?$/i.test(origin) ||
+    /^https:\/\/[a-z0-9-]+\.tail[a-z0-9]+\.ts\.net(:\d+)?$/i.test(origin)
+  ) {
     return callback(null, true);
   }
   return callback(new Error('Not allowed by CORS'));
