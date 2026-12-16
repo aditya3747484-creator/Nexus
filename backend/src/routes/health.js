@@ -7,6 +7,10 @@ let serverShutDown = false;
 export function isServerShutDown() {
   return serverShutDown;
 }
+export function setServerShutDown(flag) {
+  serverShutDown = Boolean(flag);
+  return serverShutDown;
+}
 
 export const healthRouter = Router();
 

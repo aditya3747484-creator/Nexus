@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { pool } from '../db/pool.js';
 import { env } from '../config/env.js';
 import { requireAdmin } from '../middleware/session.js';
+import { isServerShutDown, setServerShutDown } from './health.js';
 
 export const secondaryAdminRouter = Router();
 export const secondaryPeerRouter = Router();
@@ -58,7 +59,15 @@ function verifyPeerSecret(req, res, next) {
 }
 
 // ---------- Peer endpoints (called on the Secondary server by Fedora) ----------
-secondaryPeerRouter.get('/health', async (_req, res, next) => {
+secondaryPeerRouter.get('/health', async (req, res, next) => {
+  if (String(req.query?.light || '') === '1') {
+    return res.status(200).json({
+      ok: true,
+      light: true,
+      shutDown: isServerShutDown(),
+      uptimeSeconds: Math.floor(process.uptime())
+    });
+  }
   try {
     const [size, countsRes] = await Promise.all([
       getLocalDbSizeMb(),
@@ -80,6 +89,29 @@ secondaryPeerRouter.get('/health', async (_req, res, next) => {
   } catch (err) {
     return next(err);
   }
+});
+
+secondaryPeerRouter.post('/control', verifyPeerSecret, (req, res) => {
+  const action = String(req.body?.action || '').toLowerCase();
+  if (action === 'shutdown') {
+    setServerShutDown(true);
+    return res.status(200).json({
+      ok: true,
+      status: 'shutdown',
+      message: 'Secondary server is now shut down (503 maintenance mode).'
+    });
+  }
+  if (action === 'restart') {
+    setServerShutDown(false);
+    res.status(200).json({
+      ok: true,
+      status: 'restarting',
+      message: 'Secondary server is restarting... It will be back online in a few seconds.'
+    });
+    setTimeout(() => process.exit(0), 400);
+    return;
+  }
+  return res.status(400).json({ error: 'Invalid control action' });
 });
 
 secondaryPeerRouter.get('/export', verifyPeerSecret, async (req, res, next) => {
@@ -161,11 +193,12 @@ secondaryPeerRouter.post('/prune', verifyPeerSecret, async (req, res, next) => {
 });
 
 // ---------- Core Ping + Sync-to-Fedora + 400MB Prune Logic ----------
-export async function probeSecondaryHealth(cfg) {
+export async function probeSecondaryHealth(cfg, { light = false } = {}) {
   const baseUrl = String(cfg?.secondary_url || '').trim().replace(/\/+$/, '');
   if (!baseUrl) return { configured: false, online: false, dbMb: null };
   try {
-    const resp = await fetch(`${baseUrl}/api/secondary/health`, {
+    const suffix = light ? '?light=1' : '';
+    const resp = await fetch(`${baseUrl}/api/secondary/health${suffix}`, {
       method: 'GET',
       signal: AbortSignal.timeout(8000)
     });
@@ -494,6 +527,51 @@ secondaryAdminRouter.post('/test-full', async (_req, res, next) => {
   }
 });
 
+async function sendSecondaryControl(action) {
+  const cfg = await getConfig();
+  const baseUrl = String(cfg?.secondary_url || '').trim().replace(/\/+$/, '');
+  if (!baseUrl) return { ok: false, status: 400, error: 'Secondary URL is not configured.' };
+  if (!cfg.sync_secret) return { ok: false, status: 400, error: 'Sync secret is not configured.' };
+  try {
+    const resp = await fetch(`${baseUrl}/api/secondary/control`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-secondary-secret': cfg.sync_secret
+      },
+      body: JSON.stringify({ action }),
+      signal: AbortSignal.timeout(15000)
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, status: resp.status, error: data?.error || `Secondary returned HTTP ${resp.status}` };
+    }
+    return { ok: true, ...data };
+  } catch (err) {
+    return { ok: false, status: 502, error: err?.message || 'Could not reach secondary server' };
+  }
+}
+
+secondaryAdminRouter.post('/shutdown', async (_req, res, next) => {
+  try {
+    const r = await sendSecondaryControl('shutdown');
+    if (!r.ok) return res.status(r.status || 502).json(r);
+    return res.status(200).json(r);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+secondaryAdminRouter.post('/restart', async (_req, res, next) => {
+  try {
+    const r = await sendSecondaryControl('restart');
+    if (!r.ok) return res.status(r.status || 502).json(r);
+    return res.status(200).json(r);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 // ---------- Background 10-Minute Keep-Alive & 400MB Auto-Sync Loop ----------
 let workerStarted = false;
 export function startSecondaryKeepAliveWorker() {
@@ -505,7 +583,7 @@ export function startSecondaryKeepAliveWorker() {
       const cfg = await getConfig();
       if (!cfg?.secondary_url) return;
       if (cfg.keep_alive_enabled) {
-        const probe = await probeSecondaryHealth(cfg);
+        const probe = await probeSecondaryHealth(cfg, { light: true });
         if (probe.online && typeof probe.dbMb === 'number' && probe.dbMb >= Number(cfg.max_db_mb || 400)) {
           await runSecondarySyncAndTrim({ forcePrune: true });
         }

@@ -29,7 +29,7 @@ import {
 import { getSocket } from '../utils/socket.js';
 import { apiFetch } from '../api/client.js';
 import { APP_VERSION } from '../utils/appVersion.js';
-import { subscribeServerStatus, checkServerHealthNow } from '../utils/serverHealth.js';
+import { subscribeServerStatus, checkServerHealthNow, getServerStatus } from '../utils/serverHealth.js';
 import { StatusCreatorModal, StatusViewerModal } from './StatusModal.jsx';
 import { nexcallManager } from '../utils/nexcallManager.js';
 

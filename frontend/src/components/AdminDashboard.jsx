@@ -123,6 +123,8 @@ export default function AdminDashboard() {
   const [secPingResult, setSecPingResult] = useState(null);
   const [testingSecFull, setTestingSecFull] = useState(false);
   const [secFullResult, setSecFullResult] = useState(null);
+  const [restartingSec, setRestartingSec] = useState(false);
+  const [shuttingDownSec, setShuttingDownSec] = useState(false);
   const [sendingBroadcast, setSendingBroadcast] = useState(false);
   const [announcements, setAnnouncements] = useState([]);
   const [annTitle, setAnnTitle] = useState('');
@@ -803,8 +805,8 @@ export default function AdminDashboard() {
                   Keeps Render awake with 10-min pings, syncs everything to Fedora, and trims Secondary to the latest {secMaxMbInput || 400} MB.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
+                <span className={`col-span-2 sm:col-span-1 justify-self-start inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
                   !secondaryState?.probe?.configured
                     ? 'border-zinc-500/30 bg-zinc-500/10 text-zinc-400'
                     : secondaryState?.probe?.online
@@ -817,6 +819,46 @@ export default function AdminDashboard() {
                     ? 'Secondary Online'
                     : 'Secondary Offline'}
                 </span>
+                <button
+                  type="button"
+                  disabled={shuttingDownSec || !secUrlInput.trim()}
+                  onClick={async () => {
+                    setShuttingDownSec(true);
+                    try {
+                      const r = await apiFetch('/api/admin/secondary/shutdown', { method: 'POST' });
+                      setFeedback({ type: 'success', text: r.message || 'Secondary server shut down.' });
+                      loadAll();
+                    } catch (err) {
+                      setFeedback({ type: 'error', text: err.message });
+                    } finally {
+                      setShuttingDownSec(false);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 text-[11px] font-semibold disabled:opacity-40"
+                >
+                  <Power className="h-3 w-3" />
+                  <span>{shuttingDownSec ? 'Stopping...' : 'Shutdown Secondary'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={restartingSec || !secUrlInput.trim()}
+                  onClick={async () => {
+                    setRestartingSec(true);
+                    try {
+                      const r = await apiFetch('/api/admin/secondary/restart', { method: 'POST' });
+                      setFeedback({ type: 'success', text: r.message || 'Secondary server restarting...' });
+                      setTimeout(() => loadAll(), 3500);
+                    } catch (err) {
+                      setFeedback({ type: 'error', text: err.message });
+                    } finally {
+                      setRestartingSec(false);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 text-[11px] font-semibold disabled:opacity-40"
+                >
+                  <RefreshCw className={`h-3 w-3 ${restartingSec ? 'animate-spin' : ''}`} />
+                  <span>{restartingSec ? 'Restarting...' : 'Restart Secondary'}</span>
+                </button>
               </div>
             </div>
 
@@ -929,7 +971,7 @@ export default function AdminDashboard() {
                 <span>Send 10-min keep-alive ping &amp; auto-trim at {secMaxMbInput} MB</span>
               </label>
 
-              <div className="flex items-center gap-2">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   disabled={savingSec}
@@ -960,7 +1002,7 @@ export default function AdminDashboard() {
                       setSavingSec(false);
                     }
                   }}
-                  className="px-3.5 py-2 rounded-xl border border-[var(--nx-border)] nx-subtle hover:border-[var(--nx-accent)] text-xs font-semibold"
+                  className="inline-flex items-center justify-center px-3 py-2.5 sm:py-2 rounded-xl border border-[var(--nx-border)] nx-subtle hover:border-[var(--nx-accent)] text-xs font-semibold"
                 >
                   {savingSec ? 'Saving...' : 'Save Settings'}
                 </button>
@@ -980,7 +1022,7 @@ export default function AdminDashboard() {
                       setTestingSecPing(false);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 text-xs font-semibold disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 text-xs font-semibold disabled:opacity-50"
                 >
                   <Activity className={`h-3.5 w-3.5 ${testingSecPing ? 'animate-pulse' : ''}`} />
                   <span>{testingSecPing ? 'Pinging...' : 'Test 10-Min Ping'}</span>
@@ -1000,7 +1042,7 @@ export default function AdminDashboard() {
                       setTestingSecFull(false);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-violet-500/35 bg-violet-500/10 text-violet-300 hover:bg-violet-500/20 text-xs font-semibold disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl border border-violet-500/35 bg-violet-500/10 text-violet-300 hover:bg-violet-500/20 text-xs font-semibold disabled:opacity-50"
                 >
                   <ShieldCheck className={`h-3.5 w-3.5 ${testingSecFull ? 'animate-pulse' : ''}`} />
                   <span>{testingSecFull ? 'Testing...' : 'Test Secondary'}</span>
@@ -1023,7 +1065,7 @@ export default function AdminDashboard() {
                       setSyncingSec(false);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl nx-accent-bg text-xs font-semibold disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl nx-accent-bg text-xs font-semibold disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${syncingSec ? 'animate-spin' : ''}`} />
                   <span>{syncingSec ? 'Syncing...' : 'Sync & Trim Now'}</span>
@@ -1141,7 +1183,7 @@ export default function AdminDashboard() {
                     setSendingBroadcast(false);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>{sendingBroadcast ? 'Sending...' : 'Send Update Alert to All Clients'}</span>
@@ -1734,7 +1776,7 @@ export default function AdminDashboard() {
                       setSavingNcConfig(false);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
                 >
                   <Cloud className="h-3.5 w-3.5" />
                   <span>{savingNcConfig ? 'Saving...' : 'Save & Connect Nextcloud'}</span>
@@ -2455,7 +2497,7 @@ export default function AdminDashboard() {
                     setSavingAnnouncement(false);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>{savingAnnouncement ? 'Publishing...' : 'Publish Announcement'}</span>
@@ -2817,7 +2859,7 @@ export default function AdminDashboard() {
                 <button
                   type="submit"
                   disabled={savingNote || !newNoteForm.content.trim()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl nx-accent-bg text-xs font-bold disabled:opacity-50"
                 >
                   <StickyNote className="h-3.5 w-3.5" />
                   <span>{savingNote ? 'Saving...' : 'Add Note'}</span>

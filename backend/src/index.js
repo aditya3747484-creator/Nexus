@@ -144,7 +144,8 @@ app.use('/api', (req, res, next) => {
     p === '/restart-server' ||
     p === '/shutdown-server' ||
     p.startsWith('/auth/') ||
-    p.startsWith('/admin')
+    p.startsWith('/admin') ||
+    p.startsWith('/secondary')
   ) {
     return next();
   }
