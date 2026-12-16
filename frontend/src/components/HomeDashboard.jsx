@@ -105,6 +105,11 @@ export default function HomeDashboard({ currentUser, onNavigate }) {
       }
     });
 
+    socket.on('status:story_reacted', ({ storyId, partnerReaction, partnerReactedAt, viewedByPartnerAt }) => {
+      const patch = (s) => (s.id === storyId ? { ...s, partnerReaction, partnerReactedAt, viewedByPartnerAt: viewedByPartnerAt || s.viewedByPartnerAt } : s);
+      setMyStories((prev) => prev.map(patch));
+      setPartnerStories((prev) => prev.map(patch));
+    });
     socket.on('status:story_viewed', ({ storyId, viewedByPartnerAt }) => {
       setMyStories((prev) =>
         prev.map((s) => (s.id === storyId ? { ...s, viewedByPartnerAt } : s))

@@ -34,6 +34,17 @@ function formatLiveStatus(row) {
   };
 }
 
+let storyReactionSchemaReady = false;
+async function ensureStoryReactionSchema() {
+  if (storyReactionSchemaReady) return;
+  await pool.query(`
+    ALTER TABLE user_statuses
+      ADD COLUMN IF NOT EXISTS partner_reaction TEXT,
+      ADD COLUMN IF NOT EXISTS partner_reacted_at TIMESTAMPTZ;
+  `);
+  storyReactionSchemaReady = true;
+}
+
 function formatStoryRow(row) {
   return {
     id: row.id,
@@ -44,6 +55,8 @@ function formatStoryRow(row) {
     caption: row.caption || '',
     imageUrl: row.status_type === 'image' ? `/api/status/stories/${row.id}/image` : null,
     viewedByPartnerAt: row.viewed_by_partner_at || null,
+    partnerReaction: row.partner_reaction || null,
+    partnerReactedAt: row.partner_reacted_at || null,
     createdAt: row.created_at,
     expiresAt: row.expires_at
   };
@@ -159,12 +172,13 @@ statusRouter.put('/floating', async (req, res, next) => {
 
 statusRouter.get('/stories', async (req, res, next) => {
   try {
+    await ensureStoryReactionSchema();
     const partnerId = await getPartnerId(req.user.id);
     const ids = partnerId ? [req.user.id, partnerId] : [req.user.id];
 
     const { rows } = await pool.query(
       `SELECT id, user_id, status_type, text_content, bg_color, caption,
-              viewed_by_partner_at, created_at, expires_at
+              viewed_by_partner_at, partner_reaction, partner_reacted_at, created_at, expires_at
        FROM user_statuses
        WHERE user_id = ANY($1::uuid[]) AND expires_at > NOW()
        ORDER BY created_at ASC`,
@@ -231,11 +245,12 @@ statusRouter.post('/stories', async (req, res, next) => {
   }
 
   try {
+    await ensureStoryReactionSchema();
     const { rows } = await pool.query(
       `INSERT INTO user_statuses (user_id, status_type, text_content, bg_color, caption, mime_type, image_data)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING id, user_id, status_type, text_content, bg_color, caption,
-                 viewed_by_partner_at, created_at, expires_at`,
+                 viewed_by_partner_at, partner_reaction, partner_reacted_at, created_at, expires_at`,
       [req.user.id, statusType, textContent || null, bgColor, caption || null, mimeType, imageBuffer]
     );
 
@@ -278,6 +293,50 @@ statusRouter.post('/stories/:id/view', async (req, res, next) => {
     }
 
     return res.status(200).json({ ok: true, viewedByPartnerAt: row.viewed_by_partner_at });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+statusRouter.post('/stories/:id/react', async (req, res, next) => {
+  try {
+    await ensureStoryReactionSchema();
+    const rawEmoji = typeof req.body?.emoji === 'string' ? req.body.emoji.trim().slice(0, 16) : '';
+    const emoji = rawEmoji || null;
+
+    const { rows } = await pool.query(
+      `UPDATE user_statuses
+       SET partner_reaction = $1,
+           partner_reacted_at = CASE WHEN $1 IS NULL THEN NULL ELSE NOW() END,
+           viewed_by_partner_at = COALESCE(viewed_by_partner_at, NOW())
+       WHERE id = $2 AND user_id <> $3 AND expires_at > NOW()
+       RETURNING id, user_id, partner_reaction, partner_reacted_at, viewed_by_partner_at`,
+      [emoji, req.params.id, req.user.id]
+    );
+    const row = rows[0];
+    if (!row) {
+      return res.status(404).json({ error: 'Status not found.' });
+    }
+
+    const io = req.app.get('io');
+    if (io) {
+      const payload = {
+        storyId: row.id,
+        partnerReaction: row.partner_reaction || null,
+        partnerReactedAt: row.partner_reacted_at || null,
+        viewedByPartnerAt: row.viewed_by_partner_at
+      };
+      io.to(`user:${row.user_id}`).emit('status:story_reacted', payload);
+      io.to(`user:${req.user.id}`).emit('status:story_reacted', payload);
+    }
+
+    return res.status(200).json({
+      ok: true,
+      storyId: row.id,
+      partnerReaction: row.partner_reaction || null,
+      partnerReactedAt: row.partner_reacted_at || null,
+      viewedByPartnerAt: row.viewed_by_partner_at
+    });
   } catch (err) {
     return next(err);
   }

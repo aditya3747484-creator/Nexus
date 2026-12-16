@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { X, ImagePlus, Type, Send, Eye, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, ImagePlus, Type, Send, Eye, Trash2, ChevronLeft, ChevronRight, SmilePlus } from 'lucide-react';
+import { apiFetch } from '../api/client.js';
+
+const STATUS_REACTIONS = ['❤️', '😂', '😮', '😢', '🙏', '🔥', '👏', '😍'];
 
 const BG_OPTIONS = [
   { id: 'violet', label: 'Violet', className: 'bg-gradient-to-br from-violet-600 via-purple-700 to-indigo-800' },
@@ -244,6 +247,12 @@ export function StatusViewerModal({
   onClose
 }) {
   const [index, setIndex] = useState(0);
+  const [replyText, setReplyText] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
+  const [replyNotice, setReplyNotice] = useState('');
+  const [localReactions, setLocalReactions] = useState({});
+  const [floatingEmoji, setFloatingEmoji] = useState(null);
+  const [paused, setPaused] = useState(false);
   const current = stories[index];
 
   useEffect(() => {
@@ -257,7 +266,7 @@ export function StatusViewerModal({
   }, [current, isMine, onMarkViewed, onClose]);
 
   useEffect(() => {
-    if (!current) return undefined;
+    if (!current || paused || replyText.trim()) return undefined;
     const timer = setTimeout(() => {
       if (index < stories.length - 1) {
         setIndex((i) => i + 1);
@@ -266,7 +275,57 @@ export function StatusViewerModal({
       }
     }, 6500);
     return () => clearTimeout(timer);
-  }, [index, stories.length, current, onClose]);
+  }, [index, stories.length, current, onClose, paused, replyText]);
+
+  const activeReaction = current
+    ? (localReactions[current.id] !== undefined ? localReactions[current.id] : current.partnerReaction || null)
+    : null;
+
+  const handleReact = async (emoji) => {
+    if (!current || isMine) return;
+    const nextEmoji = activeReaction === emoji ? null : emoji;
+    setLocalReactions((prev) => ({ ...prev, [current.id]: nextEmoji }));
+    if (nextEmoji) {
+      setFloatingEmoji({ emoji: nextEmoji, key: Date.now() });
+      setTimeout(() => setFloatingEmoji(null), 1100);
+    }
+    try {
+      await apiFetch(`/api/status/stories/${current.id}/react`, {
+        method: 'POST',
+        body: JSON.stringify({ emoji: nextEmoji || '' })
+      });
+    } catch {}
+  };
+
+  const handleSendReply = async (e) => {
+    e.preventDefault();
+    const clean = replyText.trim();
+    if (!clean || !current || sendingReply) return;
+    setSendingReply(true);
+    try {
+      const snippet = current.statusType === 'text'
+        ? (current.textContent || '').slice(0, 60)
+        : (current.caption || 'Photo status').slice(0, 60);
+      const clientMessageId = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `sr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await apiFetch('/api/messages', {
+        method: 'POST',
+        body: JSON.stringify({
+          body: `↩️ Replied to status ("${snippet}"): ${clean}`,
+          clientMessageId
+        })
+      });
+      setReplyText('');
+      setReplyNotice('Reply sent!');
+      setTimeout(() => setReplyNotice(''), 2000);
+    } catch {
+      setReplyNotice('Could not send reply.');
+      setTimeout(() => setReplyNotice(''), 2200);
+    } finally {
+      setSendingReply(false);
+    }
+  };
 
   if (!current) return null;
 
@@ -365,13 +424,82 @@ export function StatusViewerModal({
         </button>
       </div>
 
-      {/* Footer seen indicator */}
-      {isMine && (
-        <div className="px-4 py-3 bg-black/80 text-white/80 text-xs flex items-center justify-center gap-1.5 z-20">
-          <Eye className="h-3.5 w-3.5" />
-          {current.viewedByPartnerAt
-            ? `Seen ${formatAgo(current.viewedByPartnerAt)}`
-            : 'Not seen yet'}
+      {/* Floating reaction burst */}
+      {floatingEmoji && (
+        <div
+          key={floatingEmoji.key}
+          className="pointer-events-none fixed inset-x-0 bottom-36 flex justify-center z-40 animate-bounce"
+        >
+          <span className="text-5xl drop-shadow-[0_8px_20px_rgba(0,0,0,0.65)]">
+            {floatingEmoji.emoji}
+          </span>
+        </div>
+      )}
+
+      {/* Footer: WhatsApp-style Reaction Panel (partner) or Seen + Reaction badge (mine) */}
+      {isMine ? (
+        <div className="px-4 py-3 bg-black/80 text-white/85 text-xs flex items-center justify-center gap-2.5 z-20">
+          <span className="inline-flex items-center gap-1.5">
+            <Eye className="h-3.5 w-3.5" />
+            {current.viewedByPartnerAt
+              ? `Seen ${formatAgo(current.viewedByPartnerAt)}`
+              : 'Not seen yet'}
+          </span>
+          {current.partnerReaction && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 text-white font-semibold">
+              <span>Reacted</span>
+              <span className="text-sm leading-none">{current.partnerReaction}</span>
+            </span>
+          )}
+        </div>
+      ) : (
+        <div
+          className="px-3 sm:px-4 pt-2 pb-4 bg-gradient-to-t from-black via-black/85 to-transparent z-20 space-y-2.5"
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+          onTouchStart={() => setPaused(true)}
+        >
+          <div className="max-w-md mx-auto flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/15">
+            {STATUS_REACTIONS.map((emoji) => {
+              const selected = activeReaction === emoji;
+              return (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => handleReact(emoji)}
+                  className={`h-9 w-9 rounded-full flex items-center justify-center text-xl transition-transform hover:scale-125 active:scale-95 ${
+                    selected ? 'bg-white/25 ring-2 ring-emerald-400 scale-110' : 'hover:bg-white/10'
+                  }`}
+                  aria-label={`React with ${emoji}`}
+                >
+                  {emoji}
+                </button>
+              );
+            })}
+          </div>
+
+          <form onSubmit={handleSendReply} className="max-w-md mx-auto flex items-center gap-2">
+            <div className="relative flex-1">
+              <SmilePlus className="h-4 w-4 text-white/45 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={replyText}
+                onFocus={() => setPaused(true)}
+                onBlur={() => setPaused(false)}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder={replyNotice || `Reply to ${authorName || 'status'}...`}
+                className="w-full rounded-full bg-white/10 backdrop-blur-md border border-white/15 pl-10 pr-4 py-2 text-xs sm:text-sm text-white placeholder:text-white/50 outline-none focus:border-emerald-400"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={sendingReply || !replyText.trim()}
+              className="h-9 w-9 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-md disabled:opacity-40 shrink-0"
+              aria-label="Send reply"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </form>
         </div>
       )}
     </div>

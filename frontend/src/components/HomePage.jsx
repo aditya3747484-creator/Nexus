@@ -234,6 +234,11 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
     socket.on('presence:update', onPresence);
     socket.on('status:live_updated', onLiveUpdated);
     socket.on('status:story_created', onStoryCreated);
+    socket.on('status:story_reacted', ({ storyId, partnerReaction, partnerReactedAt, viewedByPartnerAt }) => {
+      const patch = (s) => (s.id === storyId ? { ...s, partnerReaction, partnerReactedAt, viewedByPartnerAt: viewedByPartnerAt || s.viewedByPartnerAt } : s);
+      setMyStories((prev) => prev.map(patch));
+      setPartnerStories((prev) => prev.map(patch));
+    });
     socket.on('status:story_viewed', onStoryViewed);
     socket.on('status:story_deleted', onStoryDeleted);
     const sortAnnouncements = (list) =>
