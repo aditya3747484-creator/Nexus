@@ -263,8 +263,13 @@ export default function NexTuneView({
         const decoded = await Promise.all(
           raw.slice(-5).map(async (m) => {
             let text = m.body || '';
-            if (isEncryptedPayload(text) && e2ee?.key) {
-              try { text = await decryptText(e2ee.key, text); } catch { text = '[Encrypted message]'; }
+            if (isEncryptedPayload(text)) {
+              try {
+                const dec = await decryptText(text, e2ee?.key || null);
+                text = typeof dec === 'string' ? dec : (dec?.text || '[Encrypted message]');
+              } catch {
+                text = '[Encrypted message]';
+              }
             }
             return { id: m.id, senderId: m.senderId, text, createdAt: m.createdAt };
           })
@@ -285,7 +290,7 @@ export default function NexTuneView({
         try {
           const e2ee = await loadE2eeState(currentUser.id);
           if (e2ee?.enabled && e2ee?.key) {
-            bodyToSend = await encryptText(e2ee.key, cleanText);
+            bodyToSend = await encryptText(cleanText, e2ee.key);
           }
         } catch {}
       }
@@ -843,7 +848,7 @@ export default function NexTuneView({
                             ? 'bg-emerald-500/20 text-emerald-200'
                             : 'bg-white/10 text-slate-200'
                         }`}>
-                          {m.text || '[Attachment]'}
+                          {typeof m.text === 'string' ? (m.text || '[Attachment]') : (m.text?.text || '[Attachment]')}
                         </span>
                       </div>
                     ))}
