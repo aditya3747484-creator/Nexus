@@ -1791,7 +1791,7 @@ export default function App() {
       )}
 
       {/* Mobile Top Header (hidden in full-screen tabs, rail/righthand, top-bar, and Disguise mode) */}
-      {!isStealth && !isFullScreenTab && appLayout !== 'rail' && appLayout !== 'righthand' && !isTopBarLayout && (
+      {!isStealth && !isFullScreenTab && !isTopBarLayout && (
         <header className="relative z-10 md:hidden shrink-0 border-b nx-surface px-3 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <NexusLogoAnimated size="sm" className="scale-90 origin-left" />
@@ -1828,7 +1828,8 @@ export default function App() {
       {/* Mobile Top Command Strip (command, bento, cyberhud layouts on phone) */}
       {!isStealth && !isFullScreenTab && isTopBarLayout && user.role === 'user' && (
         <nav className="relative z-10 md:hidden shrink-0 border-b nx-surface px-2 py-1.5 flex items-center justify-between gap-1">
-          <div className="flex items-center gap-0.5 min-w-0">
+          <div className="flex items-center gap-1 min-w-0">
+            <NexusLogoAnimated size="sm" className="scale-75 origin-left shrink-0" />
             {[
               { id: 'home', label: 'Home', icon: Home },
               { id: 'chat', label: 'Chat', icon: MessageSquare },
