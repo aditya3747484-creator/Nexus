@@ -26,6 +26,7 @@ import { accountRouter } from './routes/account.js';
 import { syncRouter } from './routes/sync.js';
 import { callsRouter } from './routes/calls.js';
 import { activityRouter } from './routes/activity.js';
+import { secondaryAdminRouter, secondaryPeerRouter, startSecondaryKeepAliveWorker } from './routes/secondarySync.js';
 import { registerPresenceHandlers } from './realtime/presence.js';
 import { startRelaySyncWorker } from './services/relaySync.js';
 import { recordServerError, ensureWeeklyReportSchedule } from './services/diagnostics.js';
@@ -167,6 +168,8 @@ app.use('/api/jellyfin', jellyfinRouter);
 app.use('/api/nextcloud', nextcloudRouter);
 app.use('/api/admin-chat', adminChatRouter);
 app.use('/api/soundboard', soundboardRouter);
+app.use('/api/admin/secondary', secondaryAdminRouter);
+app.use('/api/secondary', secondaryPeerRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });
@@ -253,6 +256,8 @@ process.on('unhandledRejection', (reason) => {
 process.on('uncaughtExceptionMonitor', (err) => {
   recordServerError({ level: 'error', source: 'uncaughtException', message: err?.message || String(err), stack: err?.stack || null });
 });
+
+startSecondaryKeepAliveWorker();
 
 server.listen(env.port, '0.0.0.0', () => {
   console.log(`Nexus Chat backend listening on port ${env.port} (${env.nodeEnv})`);

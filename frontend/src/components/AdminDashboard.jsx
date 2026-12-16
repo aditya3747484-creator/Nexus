@@ -107,6 +107,14 @@ export default function AdminDashboard() {
   const [feedback, setFeedback] = useState({ type: '', text: '' });
   const [broadcastMessage, setBroadcastMessage] = useState('A new Nexus update is ready! Tap Reload to update Web/PWA, or download the latest Android APK.');
   const [broadcastApkUrl, setBroadcastApkUrl] = useState('https://github.com/aditya3747484-creator/Nexus/releases/latest/download/Nexus-debug.apk');
+  const [secondaryState, setSecondaryState] = useState(null);
+  const [secUrlInput, setSecUrlInput] = useState('');
+  const [secSecretInput, setSecSecretInput] = useState('');
+  const [secModeInput, setSecModeInput] = useState('auto');
+  const [secKeepAliveInput, setSecKeepAliveInput] = useState(true);
+  const [secMaxMbInput, setSecMaxMbInput] = useState(400);
+  const [savingSec, setSavingSec] = useState(false);
+  const [syncingSec, setSyncingSec] = useState(false);
   const [sendingBroadcast, setSendingBroadcast] = useState(false);
   const [announcements, setAnnouncements] = useState([]);
   const [annTitle, setAnnTitle] = useState('');
@@ -135,13 +143,14 @@ export default function AdminDashboard() {
   const loadAll = useCallback(async (filter = loginFilter) => {
     setRefreshing(true);
     try {
-      const [uRes, sRes, sessRes, loginRes, dbRes, actRes, annRes, ncRes, chatThreadsRes, notesRes] = await Promise.all([
+      const [uRes, sRes, sessRes, loginRes, dbRes, actRes, secRes, annRes, ncRes, chatThreadsRes, notesRes] = await Promise.all([
         apiFetch('/api/admin/users'),
         apiFetch('/api/admin/system'),
         apiFetch('/api/admin/sessions'),
         apiFetch(`/api/admin/login-events?status=${encodeURIComponent(filter)}&limit=100`),
         apiFetch('/api/admin/database'),
         apiFetch('/api/admin/activity').catch(() => ({ users: [], logs: [] })),
+        apiFetch('/api/admin/secondary/status').catch(() => null),
         apiFetch('/api/admin/announcements').catch(() => ({ announcements: [] })),
         apiFetch('/api/admin/nextcloud/config').catch(() => null),
         apiFetch('/api/admin-chat/threads').catch(() => ({ threads: [] })),
@@ -159,6 +168,13 @@ export default function AdminDashboard() {
       });
       setDbData(dbRes);
       if (actRes) setAdminActivity(actRes);
+      if (secRes?.config) {
+        setSecondaryState(secRes);
+        setSecUrlInput(secRes.config.secondaryUrl || '');
+        setSecModeInput(secRes.config.routingMode || 'auto');
+        setSecKeepAliveInput(Boolean(secRes.config.keepAliveEnabled));
+        setSecMaxMbInput(Number(secRes.config.maxDbMb || 400));
+      }
       setAnnouncements(annRes.announcements || []);
       const loadedThreads = chatThreadsRes?.threads || [];
       setChatThreads(loadedThreads);
@@ -633,6 +649,152 @@ export default function AdminDashboard() {
       {/* ==================== OVERVIEW TAB ==================== */}
       {subTab === 'overview' && system && (
         <div className="space-y-5">
+          {/* Secondary Server & 400 MB Auto-Sync Bar */}
+          <div className="rounded-3xl border nx-card p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold flex items-center gap-2">
+                  <Server className="h-4 w-4 text-sky-400" />
+                  <span>Secondary Server &amp; 400 MB Auto-Sync</span>
+                </h2>
+                <p className="text-xs nx-text-muted mt-0.5">
+                  Keeps Render awake with 10-min pings, syncs everything to Fedora, and trims Secondary to the latest {secMaxMbInput || 400} MB.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                  !secondaryState?.probe?.configured
+                    ? 'border-zinc-500/30 bg-zinc-500/10 text-zinc-400'
+                    : secondaryState?.probe?.online
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-400'
+                }`}>
+                  {!secondaryState?.probe?.configured
+                    ? 'Not Configured'
+                    : secondaryState?.probe?.online
+                    ? 'Secondary Online'
+                    : 'Secondary Offline'}
+                </span>
+              </div>
+            </div>
+
+            {(() => {
+              const secMb = Number(secondaryState?.config?.lastSecondaryDbMb ?? 0);
+              const capMb = Number(secMaxMbInput || 400);
+              const pct = Math.min(100, Math.round((secMb / Math.max(1, capMb)) * 100));
+              const barColor = pct >= 90 ? 'bg-rose-500' : pct >= 75 ? 'bg-amber-400' : 'bg-emerald-500';
+              return (
+                <div className="rounded-2xl border border-[var(--nx-border)] bg-black/20 p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold">Secondary DB Usage ({secMb.toFixed(1)} MB / {capMb} MB cap)</span>
+                    <span className="nx-text-muted">Fedora Primary: {Number(secondaryState?.primaryDbMb ?? 0).toFixed(1)} MB (Full History)</span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div className={`h-full rounded-full transition-all duration-500 ${barColor}`} style={{ width: `${pct}%` }} />
+                  </div>
+                  {secondaryState?.config?.lastSyncStatus && (
+                    <div className="text-[11px] nx-text-muted">
+                      Last Sync: {secondaryState.config.lastSyncStatus}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <input
+                type="url"
+                value={secUrlInput}
+                onChange={(e) => setSecUrlInput(e.target.value)}
+                placeholder="Secondary URL (e.g. https://nexus-sec.onrender.com)"
+                className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+              />
+              <input
+                type="password"
+                value={secSecretInput}
+                onChange={(e) => setSecSecretInput(e.target.value)}
+                placeholder={secondaryState?.config?.hasSecret ? 'Sync Secret (saved — leave blank to keep)' : 'Sync Secret'}
+                className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+              />
+              <select
+                value={secModeInput}
+                onChange={(e) => setSecModeInput(e.target.value)}
+                className="rounded-xl border border-[var(--nx-border)] bg-black/20 px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+              >
+                <option value="auto">Routing: Auto (Prefer Fedora)</option>
+                <option value="primary">Routing: Primary Only (Fedora)</option>
+                <option value="secondary">Routing: Secondary Only (Save PC Load)</option>
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={secKeepAliveInput}
+                  onChange={(e) => setSecKeepAliveInput(e.target.checked)}
+                  className="rounded"
+                />
+                <span>Send 10-min keep-alive ping &amp; auto-trim at {secMaxMbInput} MB</span>
+              </label>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingSec}
+                  onClick={async () => {
+                    setSavingSec(true);
+                    try {
+                      await apiFetch('/api/admin/secondary/config', {
+                        method: 'PUT',
+                        body: JSON.stringify({
+                          secondaryUrl: secUrlInput,
+                          syncSecret: secSecretInput || undefined,
+                          routingMode: secModeInput,
+                          keepAliveEnabled: secKeepAliveInput,
+                          maxDbMb: secMaxMbInput
+                        })
+                      });
+                      setSecSecretInput('');
+                      setFeedback({ type: 'success', text: 'Secondary server settings saved.' });
+                      loadAll();
+                    } catch (err) {
+                      setFeedback({ type: 'error', text: err.message });
+                    } finally {
+                      setSavingSec(false);
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-[var(--nx-border)] nx-subtle hover:border-[var(--nx-accent)] text-xs font-semibold"
+                >
+                  {savingSec ? 'Saving...' : 'Save Settings'}
+                </button>
+                <button
+                  type="button"
+                  disabled={syncingSec || !secUrlInput.trim()}
+                  onClick={async () => {
+                    setSyncingSec(true);
+                    try {
+                      const r = await apiFetch('/api/admin/secondary/sync-now', {
+                        method: 'POST',
+                        body: JSON.stringify({ forcePrune: true })
+                      });
+                      setFeedback({ type: 'success', text: r.statusText || 'Synced to Fedora and trimmed Secondary.' });
+                      loadAll();
+                    } catch (err) {
+                      setFeedback({ type: 'error', text: err.message });
+                    } finally {
+                      setSyncingSec(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl nx-accent-bg text-xs font-semibold disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncingSec ? 'animate-spin' : ''}`} />
+                  <span>{syncingSec ? 'Syncing...' : 'Sync & Trim Now'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
           {/* Broadcast App Update & Direct APK Download */}
           <div className="rounded-3xl border nx-card p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

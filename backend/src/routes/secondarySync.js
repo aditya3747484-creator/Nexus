@@ -1,0 +1,369 @@
+import { Router } from 'express';
+import crypto from 'node:crypto';
+import { pool } from '../db/pool.js';
+import { env } from '../config/env.js';
+import { requireAdmin } from '../middleware/session.js';
+
+export const secondaryAdminRouter = Router();
+export const secondaryPeerRouter = Router();
+
+let schemaReady = false;
+export async function ensureSecondarySchema() {
+  if (schemaReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS secondary_server_config (
+      id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+      secondary_url TEXT NOT NULL DEFAULT '',
+      sync_secret TEXT NOT NULL DEFAULT '',
+      routing_mode TEXT NOT NULL DEFAULT 'auto',
+      keep_alive_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      max_db_mb INTEGER NOT NULL DEFAULT 400,
+      last_sync_at TIMESTAMPTZ,
+      last_sync_status TEXT,
+      last_secondary_db_mb NUMERIC(10,2),
+      last_ping_at TIMESTAMPTZ,
+      last_ping_ok BOOLEAN,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    INSERT INTO secondary_server_config (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+  `);
+  schemaReady = true;
+}
+
+async function getConfig() {
+  await ensureSecondarySchema();
+  const { rows } = await pool.query(`SELECT * FROM secondary_server_config WHERE id = 1`);
+  return rows[0];
+}
+
+async function getLocalDbSizeMb() {
+  const { rows } = await pool.query(`SELECT pg_database_size(current_database())::bigint AS bytes`);
+  const bytes = Number(rows[0]?.bytes || 0);
+  return { bytes, mb: Number((bytes / (1024 * 1024)).toFixed(2)) };
+}
+
+function getPeerSecret(cfgSecret = '') {
+  return (cfgSecret || env.fedoraSyncSecret || env.sessionSecret || '').trim();
+}
+
+function verifyPeerSecret(req, res, next) {
+  const provided = String(req.get('x-nexus-sync-secret') || '').trim();
+  const expected = String(env.fedoraSyncSecret || env.sessionSecret || '').trim();
+  if (!expected || !provided || provided.length !== expected.length) {
+    return res.status(401).json({ error: 'Invalid secondary sync secret' });
+  }
+  const ok = crypto.timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(expected, 'utf8'));
+  if (!ok) return res.status(401).json({ error: 'Invalid secondary sync secret' });
+  return next();
+}
+
+// ---------- Peer endpoints (called on the Secondary server by Fedora) ----------
+secondaryPeerRouter.get('/health', async (_req, res, next) => {
+  try {
+    const size = await getLocalDbSizeMb();
+    return res.status(200).json({ ok: true, dbBytes: size.bytes, dbMb: size.mb });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+secondaryPeerRouter.get('/export', verifyPeerSecret, async (req, res, next) => {
+  try {
+    const since = req.query.since ? new Date(String(req.query.since)) : new Date(0);
+    const validSince = Number.isNaN(since.getTime()) ? new Date(0) : since;
+
+    const [msgsRes, storiesRes] = await Promise.all([
+      pool.query(
+        `SELECT id, sender_id, recipient_id, body, reply_to_id, client_message_id, created_at
+         FROM messages
+         WHERE created_at > $1
+         ORDER BY created_at ASC
+         LIMIT 500`,
+        [validSince.toISOString()]
+      ),
+      pool.query(
+        `SELECT id, user_id, status_type, text_content, bg_color, caption, mime_type,
+                encode(image_data, 'base64') AS image_base64,
+                viewed_by_partner_at, created_at, expires_at
+         FROM user_statuses
+         WHERE created_at > $1
+         ORDER BY created_at ASC
+         LIMIT 100`,
+        [validSince.toISOString()]
+      )
+    ]);
+
+    const size = await getLocalDbSizeMb();
+    return res.status(200).json({
+      ok: true,
+      dbMb: size.mb,
+      messages: msgsRes.rows,
+      stories: storiesRes.rows
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+secondaryPeerRouter.post('/prune', verifyPeerSecret, async (req, res, next) => {
+  try {
+    const targetMb = Math.max(50, Number(req.body?.targetMb || 360));
+    const before = await getLocalDbSizeMb();
+    let deletedCount = 0;
+
+    if (before.mb > targetMb) {
+      // 1. Delete expired 24h stories first
+      const r1 = await pool.query(`DELETE FROM user_statuses WHERE expires_at <= NOW()`);
+      deletedCount += r1.rowCount || 0;
+
+      // 2. If still over targetMb, trim oldest messages in batches (keeping newest rows)
+      let current = await getLocalDbSizeMb();
+      let loops = 0;
+      while (current.mb > targetMb && loops < 10) {
+        const r2 = await pool.query(
+          `DELETE FROM messages
+           WHERE id IN (
+             SELECT id FROM messages ORDER BY created_at ASC LIMIT 250
+           )`
+        );
+        if (!r2.rowCount) break;
+        deletedCount += r2.rowCount;
+        loops += 1;
+        current = await getLocalDbSizeMb();
+      }
+    }
+
+    const after = await getLocalDbSizeMb();
+    return res.status(200).json({
+      ok: true,
+      beforeMb: before.mb,
+      afterMb: after.mb,
+      deletedCount
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ---------- Core Ping + Sync-to-Fedora + 400MB Prune Logic ----------
+export async function probeSecondaryHealth(cfg) {
+  const baseUrl = String(cfg?.secondary_url || '').trim().replace(/\/+$/, '');
+  if (!baseUrl) return { configured: false, online: false, dbMb: null };
+  try {
+    const resp = await fetch(`${baseUrl}/api/secondary/health`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!resp.ok) {
+      await pool.query(
+        `UPDATE secondary_server_config SET last_ping_at = NOW(), last_ping_ok = FALSE WHERE id = 1`
+      );
+      return { configured: true, online: false, dbMb: cfg.last_secondary_db_mb ? Number(cfg.last_secondary_db_mb) : null };
+    }
+    const data = await resp.json().catch(() => null);
+    const dbMb = typeof data?.dbMb === 'number' ? data.dbMb : null;
+    await pool.query(
+      `UPDATE secondary_server_config
+       SET last_ping_at = NOW(), last_ping_ok = TRUE, last_secondary_db_mb = COALESCE($1, last_secondary_db_mb)
+       WHERE id = 1`,
+      [dbMb]
+    );
+    return { configured: true, online: true, dbMb };
+  } catch {
+    await pool.query(
+      `UPDATE secondary_server_config SET last_ping_at = NOW(), last_ping_ok = FALSE WHERE id = 1`
+    ).catch(() => {});
+    return { configured: true, online: false, dbMb: cfg.last_secondary_db_mb ? Number(cfg.last_secondary_db_mb) : null };
+  }
+}
+
+export async function runSecondarySyncAndTrim({ forcePrune = false } = {}) {
+  const cfg = await getConfig();
+  const baseUrl = String(cfg.secondary_url || '').trim().replace(/\/+$/, '');
+  if (!baseUrl) {
+    return { ok: false, error: 'Secondary server URL is not configured.' };
+  }
+
+  const secret = getPeerSecret(cfg.sync_secret);
+  const sinceIso = cfg.last_sync_at ? new Date(cfg.last_sync_at).toISOString() : new Date(0).toISOString();
+
+  const expResp = await fetch(`${baseUrl}/api/secondary/export?since=${encodeURIComponent(sinceIso)}`, {
+    method: 'GET',
+    headers: { 'x-nexus-sync-secret': secret },
+    signal: AbortSignal.timeout(20000)
+  });
+
+  if (!expResp.ok) {
+    const errText = await expResp.text().catch(() => '');
+    const msg = `Export failed (${expResp.status}): ${errText.slice(0, 120)}`;
+    await pool.query(
+      `UPDATE secondary_server_config SET last_sync_status = $1 WHERE id = 1`,
+      [msg]
+    );
+    return { ok: false, error: msg };
+  }
+
+  const expData = await expResp.json();
+  let importedMsgs = 0;
+  let importedStories = 0;
+
+  for (const m of expData.messages || []) {
+    const r = await pool.query(
+      `INSERT INTO messages (id, sender_id, recipient_id, body, reply_to_id, client_message_id, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (id) DO NOTHING`,
+      [m.id, m.sender_id, m.recipient_id, m.body, m.reply_to_id || null, m.client_message_id || null, m.created_at]
+    );
+    importedMsgs += r.rowCount || 0;
+  }
+
+  for (const st of expData.stories || []) {
+    const imgBuf = st.image_base64 ? Buffer.from(st.image_base64, 'base64') : null;
+    const r = await pool.query(
+      `INSERT INTO user_statuses (id, user_id, status_type, text_content, bg_color, caption, mime_type, image_data, viewed_by_partner_at, created_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        st.id,
+        st.user_id,
+        st.status_type,
+        st.text_content,
+        st.bg_color,
+        st.caption,
+        st.mime_type,
+        imgBuf,
+        st.viewed_by_partner_at,
+        st.created_at,
+        st.expires_at
+      ]
+    );
+    importedStories += r.rowCount || 0;
+  }
+
+  let secondaryDbMb = typeof expData.dbMb === 'number' ? expData.dbMb : null;
+  let prunedCount = 0;
+  const maxMb = Number(cfg.max_db_mb || 400);
+
+  if ((secondaryDbMb !== null && secondaryDbMb >= maxMb) || forcePrune) {
+    const targetMb = Math.max(50, maxMb - 40);
+    const pruneResp = await fetch(`${baseUrl}/api/secondary/prune`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-nexus-sync-secret': secret
+      },
+      body: JSON.stringify({ targetMb }),
+      signal: AbortSignal.timeout(20000)
+    });
+    if (pruneResp.ok) {
+      const pData = await pruneResp.json().catch(() => ({}));
+      if (typeof pData.afterMb === 'number') secondaryDbMb = pData.afterMb;
+      prunedCount = Number(pData.deletedCount || 0);
+    }
+  }
+
+  const statusText = `Synced +${importedMsgs} msgs, +${importedStories} stories${prunedCount ? ` · trimmed ${prunedCount} old rows` : ''}`;
+  await pool.query(
+    `UPDATE secondary_server_config
+     SET last_sync_at = NOW(), last_sync_status = $1, last_secondary_db_mb = COALESCE($2, last_secondary_db_mb), updated_at = NOW()
+     WHERE id = 1`,
+    [statusText, secondaryDbMb]
+  );
+
+  return { ok: true, importedMsgs, importedStories, prunedCount, secondaryDbMb, statusText };
+}
+
+// ---------- Admin Endpoints ----------
+secondaryAdminRouter.use(requireAdmin);
+
+secondaryAdminRouter.get('/status', async (_req, res, next) => {
+  try {
+    const cfg = await getConfig();
+    const [probe, localSize] = await Promise.all([
+      probeSecondaryHealth(cfg),
+      getLocalDbSizeMb()
+    ]);
+    const refreshed = await getConfig();
+    return res.status(200).json({
+      config: {
+        secondaryUrl: refreshed.secondary_url || '',
+        hasSecret: Boolean(refreshed.sync_secret),
+        routingMode: refreshed.routing_mode || 'auto',
+        keepAliveEnabled: Boolean(refreshed.keep_alive_enabled),
+        maxDbMb: Number(refreshed.max_db_mb || 400),
+        lastSyncAt: refreshed.last_sync_at,
+        lastSyncStatus: refreshed.last_sync_status || '',
+        lastSecondaryDbMb: probe.dbMb ?? (refreshed.last_secondary_db_mb ? Number(refreshed.last_secondary_db_mb) : null),
+        lastPingAt: refreshed.last_ping_at,
+        lastPingOk: refreshed.last_ping_ok
+      },
+      probe,
+      primaryDbMb: localSize.mb
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+secondaryAdminRouter.put('/config', async (req, res, next) => {
+  try {
+    await ensureSecondarySchema();
+    const secondaryUrl = typeof req.body?.secondaryUrl === 'string'
+      ? req.body.secondaryUrl.trim().replace(/\/+$/, '').slice(0, 300)
+      : '';
+    const syncSecret = typeof req.body?.syncSecret === 'string' ? req.body.syncSecret.trim().slice(0, 200) : null;
+    const routingMode = ['auto', 'primary', 'secondary'].includes(req.body?.routingMode)
+      ? req.body.routingMode
+      : 'auto';
+    const keepAliveEnabled = req.body?.keepAliveEnabled !== false;
+    const maxDbMb = Math.min(480, Math.max(100, Number.parseInt(req.body?.maxDbMb, 10) || 400));
+
+    await pool.query(
+      `UPDATE secondary_server_config
+       SET secondary_url = $1,
+           sync_secret = COALESCE($2, sync_secret),
+           routing_mode = $3,
+           keep_alive_enabled = $4,
+           max_db_mb = $5,
+           updated_at = NOW()
+       WHERE id = 1`,
+      [secondaryUrl, syncSecret && syncSecret.length > 0 ? syncSecret : null, routingMode, keepAliveEnabled, maxDbMb]
+    );
+    return res.status(200).json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+secondaryAdminRouter.post('/sync-now', async (req, res, next) => {
+  try {
+    const forcePrune = Boolean(req.body?.forcePrune);
+    const result = await runSecondarySyncAndTrim({ forcePrune });
+    if (!result.ok) return res.status(502).json(result);
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ---------- Background 10-Minute Keep-Alive & 400MB Auto-Sync Loop ----------
+let workerStarted = false;
+export function startSecondaryKeepAliveWorker() {
+  if (workerStarted) return;
+  workerStarted = true;
+  const TEN_MIN_MS = 10 * 60 * 1000;
+  setInterval(async () => {
+    try {
+      const cfg = await getConfig();
+      if (!cfg?.secondary_url) return;
+      if (cfg.keep_alive_enabled) {
+        const probe = await probeSecondaryHealth(cfg);
+        if (probe.online && typeof probe.dbMb === 'number' && probe.dbMb >= Number(cfg.max_db_mb || 400)) {
+          await runSecondarySyncAndTrim({ forcePrune: true });
+        }
+      }
+    } catch {
+      // Ignore background errors
+    }
+  }, TEN_MIN_MS);
+}
