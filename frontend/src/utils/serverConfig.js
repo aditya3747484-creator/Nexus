@@ -9,13 +9,23 @@ export function isNativeApp() {
   }
 }
 
+function isStaticHostedOrigin() {
+  try {
+    if (typeof window === 'undefined') return false;
+    const host = window.location?.hostname || '';
+    return host === 'nexus-aditya.pages.dev' || host.endsWith('.pages.dev');
+  } catch {
+    return false;
+  }
+}
+
 export function getApiBase() {
   const envBase = (import.meta.env?.VITE_API_BASE || '').trim().replace(/\/+$/, '');
-  if (isNativeApp()) {
-    try {
-      const saved = (localStorage.getItem(STORAGE_KEY) || '').trim().replace(/\/+$/, '');
-      if (saved) return saved;
-    } catch {}
+  try {
+    const saved = (localStorage.getItem(STORAGE_KEY) || '').trim().replace(/\/+$/, '');
+    if (saved) return saved;
+  } catch {}
+  if (isNativeApp() || isStaticHostedOrigin()) {
     return envBase || DEFAULT_FEDORA_URL;
   }
   return envBase;

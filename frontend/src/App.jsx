@@ -45,6 +45,7 @@ import {
   resolveEffectiveTheme
 } from './utils/themes.js';
 import LoginPage from './components/LoginPage.jsx';
+import NexusLogoAnimated from './components/NexusLogoAnimated.jsx';
 import HomePage from './components/HomePage.jsx';
 import ChatView from './components/ChatView.jsx';
 import TogetherView from './components/TogetherView.jsx';
@@ -1428,8 +1429,11 @@ export default function App() {
 
   if (checkingAuth) {
     return (
-      <div className="min-h-screen nx-bg flex items-center justify-center text-sm nx-text-muted">
-        Loading Nexus...
+      <div className="min-h-screen nx-bg flex flex-col items-center justify-center gap-4 px-4">
+        <NexusLogoAnimated size="hero" />
+        <div className="text-xs font-semibold uppercase tracking-[0.2em] nx-text-muted animate-pulse">
+          Connecting to Nexus
+        </div>
       </div>
     );
   }
@@ -1620,9 +1624,7 @@ export default function App() {
       } ${isRailLayout ? 'md:w-[74px] p-2.5 items-center' : 'md:w-60 p-3.5'}`}>
         <div className="space-y-4">
           <div className="flex items-center gap-2.5 px-1">
-            <div className="h-9 w-9 rounded-xl nx-accent-bg flex items-center justify-center shadow-md shrink-0">
-              <InfinityIcon className="h-5 w-5" />
-            </div>
+            <NexusLogoAnimated size="sm" />
             {!isRailLayout && (
               <div className="min-w-0">
                 <div className="font-bold text-sm tracking-tight">Nexus</div>
@@ -1792,9 +1794,7 @@ export default function App() {
       {!isStealth && !isFullScreenTab && appLayout !== 'rail' && appLayout !== 'righthand' && !isTopBarLayout && (
         <header className="relative z-10 md:hidden shrink-0 border-b nx-surface px-3 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="h-8 w-8 shrink-0 rounded-lg nx-accent-bg flex items-center justify-center">
-              <InfinityIcon className="h-4 w-4" />
-            </div>
+            <NexusLogoAnimated size="sm" className="scale-90 origin-left" />
             <div className="min-w-0">
               <div className="font-semibold text-sm leading-tight">Nexus</div>
               <div className="text-[10px] nx-text-muted truncate">

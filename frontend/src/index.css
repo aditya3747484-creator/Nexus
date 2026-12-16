@@ -756,3 +756,80 @@ html[data-layout="minimal"] .nx-card-interactive {
     transform: translate3d(calc(-50% + var(--nx-tx, 0px)), calc(-50% + 20px), 0) scale(0.75);
   }
 }
+
+/* Gemini-inspired Nexus Logo & Login Aurora Animations */
+@keyframes nxLogoHaloSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes nxLogoInfinityFlow {
+  0% {
+    stroke-dashoffset: 160;
+  }
+  50% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -160;
+  }
+}
+
+@keyframes nxLogoSparkPulse {
+  0%, 100% {
+    transform: scale(0.9) rotate(0deg);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.12) rotate(12deg);
+    opacity: 1;
+  }
+}
+
+@keyframes nxLogoOrbitSpin {
+  0% {
+    transform: rotate(0deg);
+    opacity: 0.9;
+  }
+  50% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: rotate(360deg);
+    opacity: 0.9;
+  }
+}
+
+@keyframes nxAuroraDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.08);
+  }
+}
+
+.nx-logo-halo {
+  background: conic-gradient(from 0deg, #34d399, #38bdf8, #a78bfa, #f472b6, #34d399);
+  animation: nxLogoHaloSpin 4s linear infinite;
+}
+
+.nx-logo-infinity {
+  stroke-dasharray: 160;
+  animation: nxLogoInfinityFlow 3.4s ease-in-out infinite;
+}
+
+.nx-logo-spark {
+  transform-origin: 32px 32px;
+  animation: nxLogoSparkPulse 2.4s ease-in-out infinite;
+}
+
+.nx-logo-orbit {
+  transform-origin: 32px 32px;
+  animation: nxLogoOrbitSpin 5s linear infinite;
+}
+
+.nx-aurora-drift {
+  animation: nxAuroraDrift 9s ease-in-out infinite;
+}
