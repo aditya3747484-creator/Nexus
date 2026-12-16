@@ -200,10 +200,11 @@ io.use(async (socket, next) => {
   }
   let userId = socket.request.session?.userId || null;
   let sid = userId ? socket.request.sessionID : null;
+  let tokenInfo = null;
   if (!sid) {
     const token = socket.handshake.auth?.token || '';
-    const verifiedSid = verifySessionToken(token);
-    if (verifiedSid) sid = verifiedSid;
+    tokenInfo = verifySessionToken(token);
+    if (tokenInfo?.sid) sid = tokenInfo.sid;
   }
   if (!sid) {
     return next(new Error('Unauthorized'));
@@ -221,7 +222,16 @@ io.use(async (socket, next) => {
            WHERE s.sid = $1 AND s.expire > NOW()`,
       userId ? [sid, userId] : [sid]
     );
-    const record = rows[0];
+    let record = rows[0];
+    if (!record && tokenInfo?.isV2 && tokenInfo?.userId) {
+      const uRes = await pool.query(
+        `SELECT id, username, role, is_active FROM users WHERE id = $1 LIMIT 1`,
+        [tokenInfo.userId]
+      );
+      if (uRes.rows[0]?.is_active) {
+        record = { ...uRes.rows[0], is_revoked: false };
+      }
+    }
     if (!record || record.is_revoked || !record.is_active) {
       return next(new Error('Unauthorized'));
     }

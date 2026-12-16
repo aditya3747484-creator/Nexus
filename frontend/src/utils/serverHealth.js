@@ -197,16 +197,33 @@ export function startServerHealthMonitor() {
   if (monitorStarted || typeof window === 'undefined') return;
   monitorStarted = true;
 
+  let boundSocket = null;
+  const onSockConnect = () => markServerOnline();
+  const onSockDisconnect = () => checkServerHealthNow({ timeoutMs: 3000 });
+  const attachSocket = (sock) => {
+    if (boundSocket && boundSocket !== sock) {
+      boundSocket.off('connect', onSockConnect);
+      boundSocket.off('disconnect', onSockDisconnect);
+      boundSocket.off('connect_error', onSockDisconnect);
+    }
+    boundSocket = sock;
+    if (!sock) return;
+    sock.on('connect', onSockConnect);
+    sock.on('disconnect', onSockDisconnect);
+    sock.on('connect_error', onSockDisconnect);
+  };
+
   const socket = getSocket();
+  attachSocket(socket);
   if (socket.connected) {
     markServerOnline();
   } else {
     checkServerHealthNow({ timeoutMs: 3500 });
   }
 
-  socket.on('connect', () => markServerOnline());
-  socket.on('disconnect', () => checkServerHealthNow({ timeoutMs: 3000 }));
-  socket.on('connect_error', () => checkServerHealthNow({ timeoutMs: 3000 }));
+  window.addEventListener('nexus-server-switched', () => {
+    attachSocket(getSocket());
+  });
 
   window.addEventListener('online', () => checkServerHealthNow({ timeoutMs: 3500 }));
   window.addEventListener('offline', () => {
