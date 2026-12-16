@@ -91,7 +91,7 @@ export async function hydrateSessionUser(req, res, next) {
 
     const record = rows[0];
     if (!record || record.is_revoked || !record.is_active) {
-      req.session.destroy(() => {});
+      if (req.session) req.session.destroy(() => {});
       res.clearCookie(env.sessionCookieName);
       return next();
     }

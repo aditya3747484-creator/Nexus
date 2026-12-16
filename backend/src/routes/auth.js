@@ -3,7 +3,7 @@ import { pool } from '../db/pool.js';
 import { ensureActivitySchema } from './activity.js';
 import { env } from '../config/env.js';
 import crypto from 'node:crypto';
-import { hashPassword, hashToken, verifyPassword } from '../utils/crypto.js';
+import { generateCsrfToken, hashPassword, hashToken, verifyPassword } from '../utils/crypto.js';
 import { signRelayDeviceJwt } from '../utils/relayJwt.js';
 import { syncRelayUsersNow } from '../services/relaySync.js';
 import { getApproxIp, parseDeviceInfo } from '../utils/ua.js';
@@ -97,31 +97,75 @@ authRouter.post('/login', loginRateLimiter, async (req, res, next) => {
       return res.status(403).json({ error: 'This account has been disabled by the administrator.' });
     }
 
-    // Regenerate session ID to prevent session fixation
-    await new Promise((resolve, reject) => {
-      req.session.regenerate((err) => (err ? reject(err) : resolve()));
-    });
+    let sessionId = null;
+    let csrfToken = null;
 
-    req.session.userId = user.id;
-    const csrfToken = ensureCsrfToken(req);
+    if (req.session) {
+      try {
+        await new Promise((resolve, reject) => {
+          req.session.regenerate((err) => (err ? reject(err) : resolve()));
+        });
+        req.session.userId = user.id;
+        csrfToken = ensureCsrfToken(req);
+        await new Promise((resolve, reject) => {
+          req.session.save((err) => (err ? reject(err) : resolve()));
+        });
+        sessionId = req.sessionID;
+        await pool.query(
+          `UPDATE sessions
+           SET user_id = $1, device_type = $2, os_name = $3, browser_name = $4, ip_approx = $5, user_agent = $6, last_active_at = NOW()
+           WHERE sid = $7`,
+          [user.id, device.deviceType, device.osName, device.browserName, ipApprox, device.userAgent, sessionId]
+        );
+      } catch {
+        sessionId = null;
+      }
+    }
 
-    await new Promise((resolve, reject) => {
-      req.session.save((err) => (err ? reject(err) : resolve()));
-    });
-
-    // Attach device metadata to the PostgreSQL session row
-    await pool.query(
-      `UPDATE sessions
-       SET user_id = $1, device_type = $2, os_name = $3, browser_name = $4, ip_approx = $5, user_agent = $6, last_active_at = NOW()
-       WHERE sid = $7`,
-      [user.id, device.deviceType, device.osName, device.browserName, ipApprox, device.userAgent, req.sessionID]
-    );
+    if (!sessionId) {
+      sessionId = crypto.randomBytes(24).toString('base64url');
+      csrfToken = generateCsrfToken();
+      const ttlMs = env.sessionTtlDays * 24 * 60 * 60 * 1000;
+      const sessPayload = {
+        cookie: {
+          originalMaxAge: ttlMs,
+          expires: new Date(Date.now() + ttlMs).toISOString(),
+          secure: env.isProd,
+          httpOnly: true,
+          path: '/',
+          sameSite: env.isProd ? 'none' : 'lax'
+        },
+        userId: user.id,
+        csrfToken
+      };
+      await pool.query(
+        `INSERT INTO sessions (sid, sess, expire, user_id, device_type, os_name, browser_name, ip_approx, user_agent, last_active_at)
+         VALUES ($1, $2::jsonb, NOW() + ($3 || ' days')::interval, $4, $5, $6, $7, $8, $9, NOW())
+         ON CONFLICT (sid) DO UPDATE SET
+           sess = EXCLUDED.sess,
+           expire = EXCLUDED.expire,
+           user_id = EXCLUDED.user_id,
+           is_revoked = FALSE,
+           last_active_at = NOW()`,
+        [
+          sessionId,
+          JSON.stringify(sessPayload),
+          String(env.sessionTtlDays),
+          user.id,
+          device.deviceType,
+          device.osName,
+          device.browserName,
+          ipApprox,
+          device.userAgent
+        ]
+      );
+    }
 
     // Record successful login event
     await pool.query(
       `INSERT INTO login_events (user_id, username_attempted, success, device_type, os_name, browser_name, ip_approx, user_agent, session_id)
        VALUES ($1, $2, TRUE, $3, $4, $5, $6, $7, $8)`,
-      [user.id, user.username, device.deviceType, device.osName, device.browserName, ipApprox, device.userAgent, req.sessionID]
+      [user.id, user.username, device.deviceType, device.osName, device.browserName, ipApprox, device.userAgent, sessionId]
     );
 
     // Store salted PBKDF2-SHA256 verifier for messaging users (never admin) for offline Relay login
@@ -157,7 +201,7 @@ authRouter.post('/login', loginRateLimiter, async (req, res, next) => {
     return res.status(200).json({
       authenticated: true,
       csrfToken,
-      sessionToken: createSessionToken(req.sessionID),
+      sessionToken: createSessionToken(sessionId),
       user: {
         id: user.id,
         username: user.username,
@@ -226,7 +270,7 @@ authRouter.post('/change-password', requireAuth, async (req, res, next) => {
     // Revoke all other sessions for security while keeping current session active
     await pool.query(
       'UPDATE sessions SET is_revoked = TRUE WHERE user_id = $1 AND sid <> $2',
-      [req.user.id, req.sessionID]
+      [req.user.id, req.authSid || req.sessionID]
     );
 
     await pool.query(
