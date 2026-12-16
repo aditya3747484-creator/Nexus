@@ -766,13 +766,10 @@ html[data-layout="minimal"] .nx-card-interactive {
 
 @keyframes nxLogoInfinityFlow {
   0% {
-    stroke-dashoffset: 160;
-  }
-  50% {
-    stroke-dashoffset: 0;
+    stroke-dashoffset: 165;
   }
   100% {
-    stroke-dashoffset: -160;
+    stroke-dashoffset: 0;
   }
 }
 
@@ -816,8 +813,8 @@ html[data-layout="minimal"] .nx-card-interactive {
 }
 
 .nx-logo-infinity {
-  stroke-dasharray: 160;
-  animation: nxLogoInfinityFlow 3.4s ease-in-out infinite;
+  stroke-dasharray: 58 107;
+  animation: nxLogoInfinityFlow 2.6s linear infinite;
 }
 
 .nx-logo-spark {
