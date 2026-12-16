@@ -32,6 +32,7 @@ import {
   Megaphone,
   Pin,
   Cloud,
+  Server,
   Lock,
   Eye,
   EyeOff,
