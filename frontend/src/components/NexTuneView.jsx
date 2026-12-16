@@ -242,8 +242,9 @@ export default function NexTuneView({
 
 
   const secretChatPin = disguisedMode ? loadDisguiseSettings(currentUser?.id).secretChatPin : '';
-  const isSecretMsgActive = Boolean(disguisedMode && secretChatPin && query.startsWith(secretChatPin));
-  const secretMsgText = isSecretMsgActive ? query.slice(secretChatPin.length).trimStart() : '';
+  const trimmedQueryStart = query.trimStart();
+  const isSecretMsgActive = Boolean(disguisedMode && secretChatPin && trimmedQueryStart.startsWith(secretChatPin));
+  const secretMsgText = isSecretMsgActive ? trimmedQueryStart.slice(secretChatPin.length).trimStart() : '';
 
   useEffect(() => {
     if (!isSecretMsgActive || !currentUser?.id) {
