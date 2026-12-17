@@ -58,103 +58,236 @@ function formatNoteTime(ts) {
   }
 }
 
-function CatHubMascot({ playingWithBall = false, musicPlaying = false }) {
+function CatHubMascot({ playingWithBall = false, musicPlaying = false, anchorRef }) {
+  const [gaze, setGaze] = useState({ x: 0, y: 0, tilt: 0 });
+  const [action, setAction] = useState('idle'); // 'idle' | 'wave' | 'purr' | 'stretch'
+
+  // Eyes & subtle head tilt follow the user's mouse cursor across the screen
+  useEffect(() => {
+    const onMove = (e) => {
+      const el = anchorRef?.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.42;
+      const dx = e.clientX - cx;
+      const dy = e.clientY - cy;
+      const dist = Math.hypot(dx, dy) || 1;
+      const reach = Math.min(1, dist / 180);
+      const nx = (dx / dist) * reach;
+      const ny = (dy / dist) * reach;
+      setGaze({
+        x: nx * 1.45,
+        y: ny * 1.05,
+        tilt: nx * 6.5
+      });
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    return () => window.removeEventListener('pointermove', onMove);
+  }, [anchorRef]);
+
+  // Cycle cute autonomous actions while staying in place
+  useEffect(() => {
+    if (playingWithBall) {
+      setAction('idle');
+      return;
+    }
+    const sequence = ['idle', 'wave', 'idle', 'purr', 'idle', 'stretch'];
+    let idx = 0;
+    const timer = setInterval(() => {
+      idx = (idx + 1) % sequence.length;
+      setAction(sequence[idx]);
+    }, 4200);
+    return () => clearInterval(timer);
+  }, [playingWithBall]);
+
+  const isWaving = !playingWithBall && action === 'wave';
+  const isPurring = !playingWithBall && action === 'purr';
+  const isStretching = !playingWithBall && action === 'stretch';
+
   return (
-    <span className={`relative inline-flex items-end ${playingWithBall ? 'nx-cat-playing' : ''}`}>
+    <span
+      className={`relative inline-flex items-end justify-center select-none ${
+        playingWithBall ? 'nx-cat-playing' : ''
+      } ${isStretching ? 'nx-cat-stretch' : ''}`}
+      style={{ width: 66, height: 62 }}
+    >
+      {/* Soft grounded shadow beneath the floating cat */}
+      <span
+        className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 w-10 h-2.5 rounded-full bg-black/35 blur-[3px]"
+        aria-hidden="true"
+      />
+
+      {/* Tiny floating hearts while purring */}
+      {isPurring && (
+        <>
+          <span className="nx-cat-purr-heart pointer-events-none absolute -top-1 left-3 text-[11px] text-rose-400 drop-shadow">♥</span>
+          <span className="nx-cat-purr-heart delay-1 pointer-events-none absolute top-1 right-2 text-[9px] text-pink-300 drop-shadow">♥</span>
+        </>
+      )}
+
+      {/* Subtle musical note when music is playing */}
+      {musicPlaying && !playingWithBall && (
+        <span className="nx-cat-purr-heart pointer-events-none absolute -top-1.5 right-3 text-[11px] text-emerald-300 drop-shadow">♪</span>
+      )}
+
       <svg
-        width="38"
-        height="34"
-        viewBox="0 0 42 36"
+        width="64"
+        height="58"
+        viewBox="0 0 64 58"
         fill="none"
         aria-hidden="true"
-        className="overflow-visible drop-shadow-[0_2px_6px_rgba(0,0,0,0.28)]"
+        className="overflow-visible drop-shadow-[0_6px_12px_rgba(0,0,0,0.45)]"
       >
+        <defs>
+          <linearGradient id="nxCatFur" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#fffaf3" />
+            <stop offset="65%" stopColor="#fde6c4" />
+            <stop offset="100%" stopColor="#f8c98a" />
+          </linearGradient>
+          <linearGradient id="nxCatStripe" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#fb923c" />
+            <stop offset="100%" stopColor="#d97706" />
+          </linearGradient>
+          <radialGradient id="nxRedBallGrad" cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stopColor="#ff7b7b" />
+            <stop offset="55%" stopColor="#ef4444" />
+            <stop offset="100%" stopColor="#991b1b" />
+          </radialGradient>
+        </defs>
+
         {/* Swaying tail */}
         <path
           className="nx-cat-tail"
-          d="M11 26 C4 25, 3 16, 7 13"
-          stroke="#f59e0b"
-          strokeWidth="3.2"
+          d="M17 44 C5 42, 4 27, 11 22"
+          stroke="url(#nxCatStripe)"
+          strokeWidth="5.2"
           strokeLinecap="round"
         />
 
-        {/* Body */}
-        <ellipse cx="19" cy="26" rx="9.5" ry="7.2" fill="#fff7ed" stroke="#f59e0b" strokeWidth="1.2" />
-        {/* Warm tabby patch on side */}
-        <path d="M12.5 23 C14 21, 17 21.5, 16.5 25 C15 26, 12.5 25.5, 12.5 23Z" fill="#fbbf24" opacity="0.7" />
+        {/* Body group with gentle breathing / stretch */}
+        <g className="nx-cat-body-group">
+          <ellipse cx="31" cy="42.5" rx="14.5" ry="11.2" fill="url(#nxCatFur)" stroke="#d97706" strokeWidth="1.5" />
+          {/* Warm tabby patch */}
+          <path d="M21 37 C23.5 34, 28 35, 27.5 40 C25 41.8, 21 41, 21 37Z" fill="#f59e0b" opacity="0.55" />
+          {/* Soft cream belly */}
+          <ellipse cx="31.5" cy="45" rx="7.8" ry="6.2" fill="#fffdf9" opacity="0.92" />
 
-        {/* Collar with tiny glowing charm */}
-        <path d="M12.5 21.5 Q19 24.2 25.5 21.5" stroke={musicPlaying ? '#10b981' : '#ec4899'} strokeWidth="2.1" strokeLinecap="round" />
-        <circle cx="19" cy="23.4" r="1.9" fill={musicPlaying ? '#34d399' : '#fbbf24'} />
+          {/* Glowing collar */}
+          <path d="M20.5 34.5 Q31 39 41.5 34.5" stroke={musicPlaying ? '#10b981' : '#0ea5e9'} strokeWidth="2.8" strokeLinecap="round" />
+          <circle cx="31" cy="37.6" r="2.6" fill={musicPlaying ? '#34d399' : '#38bdf8'} stroke="#ffffff" strokeWidth="0.9" />
 
-        {/* Head group */}
-        <g className="nx-cat-head">
-          {/* Left ear */}
-          <g className="nx-cat-ear-l">
-            <path d="M11.5 14 L9.5 5.5 L17 10.5 Z" fill="#fff7ed" stroke="#f59e0b" strokeWidth="1.1" strokeLinejoin="round" />
-            <path d="M11.6 12.2 L10.7 7.6 L15.1 10.5 Z" fill="#fda4af" />
+          {/* Left paw */}
+          <ellipse cx="24" cy="51.2" rx="4.2" ry="2.7" fill="#fffaf3" stroke="#d97706" strokeWidth="1.2" />
+
+          {/* Right paw (waves in 'wave', bats ball in 'playingWithBall') */}
+          <g className={playingWithBall ? 'nx-cat-paw-bat' : isWaving ? 'nx-cat-paw-wave' : ''}>
+            <ellipse
+              cx={playingWithBall ? 41.5 : 38}
+              cy={playingWithBall ? 46.5 : 51.2}
+              rx="4.2"
+              ry="2.7"
+              fill="#fffaf3"
+              stroke="#d97706"
+              strokeWidth="1.2"
+            />
+            {(playingWithBall || isWaving) && (
+              <circle cx={playingWithBall ? 41.5 : 38} cy={playingWithBall ? 46.5 : 51.2} r="1.15" fill="#fda4af" />
+            )}
           </g>
-          {/* Right ear */}
-          <g className="nx-cat-ear-r">
-            <path d="M26.5 14 L28.5 5.5 L21 10.5 Z" fill="#fff7ed" stroke="#f59e0b" strokeWidth="1.1" strokeLinejoin="round" />
-            <path d="M26.4 12.2 L27.3 7.6 L22.9 10.5 Z" fill="#fda4af" />
-          </g>
-
-          {/* Face */}
-          <ellipse cx="19" cy="15.5" rx="9" ry="7.2" fill="#fff7ed" stroke="#f59e0b" strokeWidth="1.2" />
-          {/* Forehead tabby stripes */}
-          <path d="M16.6 9.3 L17.3 11.4 M19 8.7 L19 11.1 M21.4 9.3 L20.7 11.4" stroke="#f59e0b" strokeWidth="1.2" strokeLinecap="round" opacity="0.85" />
-
-          {/* Cheek blush */}
-          <ellipse cx="13.2" cy="17.2" rx="1.7" ry="1" fill="#fb7185" opacity="0.45" />
-          <ellipse cx="24.8" cy="17.2" rx="1.7" ry="1" fill="#fb7185" opacity="0.45" />
-
-          {/* Blinking eyes */}
-          <ellipse className="nx-cat-eye" cx="15.3" cy="15.2" rx="1.45" ry="1.65" fill="#1e1b4b" />
-          <ellipse className="nx-cat-eye" cx="22.7" cy="15.2" rx="1.45" ry="1.65" fill="#1e1b4b" />
-          {/* Eye sparkle */}
-          <circle cx="15.8" cy="14.6" r="0.55" fill="#ffffff" />
-          <circle cx="23.2" cy="14.6" r="0.55" fill="#ffffff" />
-
-          {/* Tiny pink nose & smile */}
-          <path d="M18.1 17 L19.9 17 L19 18 Z" fill="#f43f5e" />
-          <path d="M17.2 18.6 Q18.1 19.6 19 18.6 Q19.9 19.6 20.8 18.6" stroke="#78350f" strokeWidth="0.95" strokeLinecap="round" fill="none" />
-
-          {/* Whiskers */}
-          <path d="M10.8 16.2 L7.2 15.6 M10.9 17.6 L7.5 18.1" stroke="#d97706" strokeWidth="0.85" strokeLinecap="round" opacity="0.8" />
-          <path d="M27.2 16.2 L30.8 15.6 M27.1 17.6 L30.5 18.1" stroke="#d97706" strokeWidth="0.85" strokeLinecap="round" opacity="0.8" />
         </g>
 
-        {/* Paws */}
-        <ellipse cx="14.5" cy="31.5" rx="2.7" ry="1.8" fill="#fff7ed" stroke="#f59e0b" strokeWidth="1" />
-        <g className={playingWithBall ? 'nx-cat-paw-bat' : ''}>
-          <ellipse
-            cx={playingWithBall ? 25.5 : 23.5}
-            cy={playingWithBall ? 28.5 : 31.5}
-            rx="2.7"
-            ry="1.8"
-            fill="#fff7ed"
-            stroke="#f59e0b"
-            strokeWidth="1"
-          />
+        {/* Head group with cursor-tracking subtle tilt */}
+        <g className="nx-cat-head-motion">
+          <g
+            style={{
+              transform: `rotate(${playingWithBall ? 0 : gaze.tilt}deg)`,
+              transformOrigin: '31px 32px',
+              transition: 'transform 140ms ease-out'
+            }}
+          >
+            {/* Left ear */}
+            <g className="nx-cat-ear-l">
+              <path d="M18.5 22 L15 7.5 L27.5 16 Z" fill="url(#nxCatFur)" stroke="#d97706" strokeWidth="1.4" strokeLinejoin="round" />
+              <path d="M18.8 19.2 L16.9 10.8 L24.6 16 Z" fill="#fda4af" />
+            </g>
+            {/* Right ear */}
+            <g className="nx-cat-ear-r">
+              <path d="M43.5 22 L47 7.5 L34.5 16 Z" fill="url(#nxCatFur)" stroke="#d97706" strokeWidth="1.4" strokeLinejoin="round" />
+              <path d="M43.2 19.2 L45.1 10.8 L37.4 16 Z" fill="#fda4af" />
+            </g>
+
+            {/* Head */}
+            <ellipse cx="31" cy="24.5" rx="14.5" ry="11.8" fill="url(#nxCatFur)" stroke="#d97706" strokeWidth="1.5" />
+
+            {/* Forehead tabby stripes */}
+            <path d="M27.2 14.3 L28.2 17.8 M31 13.4 L31 17.3 M34.8 14.3 L33.8 17.8" stroke="url(#nxCatStripe)" strokeWidth="1.8" strokeLinecap="round" opacity="0.88" />
+
+            {/* Cheek blush */}
+            <ellipse cx="21.5" cy="27.5" rx="2.7" ry="1.5" fill="#fb7185" opacity="0.5" />
+            <ellipse cx="40.5" cy="27.5" rx="2.7" ry="1.5" fill="#fb7185" opacity="0.5" />
+
+            {/* Eyes: happy ^ ^ when purring, cursor-tracking pupils otherwise */}
+            {isPurring ? (
+              <>
+                <path d="M22.2 24.5 Q25 21.6 27.8 24.5" stroke="#1e1b4b" strokeWidth="2.1" strokeLinecap="round" fill="none" />
+                <path d="M34.2 24.5 Q37 21.6 39.8 24.5" stroke="#1e1b4b" strokeWidth="2.1" strokeLinecap="round" fill="none" />
+              </>
+            ) : (
+              <>
+                {/* Left eye sclera */}
+                <ellipse className="nx-cat-eye" cx="25" cy="24.2" rx="3.1" ry="3.4" fill="#ffffff" stroke="#d97706" strokeWidth="0.6" />
+                {/* Right eye sclera */}
+                <ellipse className="nx-cat-eye" cx="37" cy="24.2" rx="3.1" ry="3.4" fill="#ffffff" stroke="#d97706" strokeWidth="0.6" />
+                {/* Left cursor-tracking pupil */}
+                <g
+                  style={{
+                    transform: `translate(${gaze.x}px, ${gaze.y}px)`,
+                    transition: 'transform 85ms ease-out'
+                  }}
+                >
+                  <circle cx="25" cy="24.2" r="2.05" fill="#0f172a" />
+                  <circle cx="25.7" cy="23.4" r="0.72" fill="#ffffff" />
+                </g>
+                {/* Right cursor-tracking pupil */}
+                <g
+                  style={{
+                    transform: `translate(${gaze.x}px, ${gaze.y}px)`,
+                    transition: 'transform 85ms ease-out'
+                  }}
+                >
+                  <circle cx="37" cy="24.2" r="2.05" fill="#0f172a" />
+                  <circle cx="37.7" cy="23.4" r="0.72" fill="#ffffff" />
+                </g>
+              </>
+            )}
+
+            {/* Tiny pink nose & cute cat mouth */}
+            <path d="M29.6 27 L32.4 27 L31 28.6 Z" fill="#f43f5e" />
+            <path d="M28.2 29.6 Q29.6 31.1 31 29.6 Q32.4 31.1 33.8 29.6" stroke="#78350f" strokeWidth="1.25" strokeLinecap="round" fill="none" />
+
+            {/* Whiskers */}
+            <path d="M17.5 25.8 L11.5 24.8 M17.7 28.1 L12 28.9" stroke="#b45309" strokeWidth="1.1" strokeLinecap="round" opacity="0.78" />
+            <path d="M44.5 25.8 L50.5 24.8 M44.3 28.1 L50 28.9" stroke="#b45309" strokeWidth="1.1" strokeLinecap="round" opacity="0.78" />
+          </g>
         </g>
       </svg>
 
-      {/* Bouncing red yarn ball shown when there is a notification */}
+      {/* Bouncing red yarn ball when there is a notification */}
       {playingWithBall && (
-        <span className="nx-cat-ball-wrap absolute -right-2.5 bottom-0.5 pointer-events-none">
-          <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true" className="nx-cat-ball-spin drop-shadow-[0_2px_6px_rgba(239,68,68,0.65)]">
-            <circle cx="9" cy="9" r="7.5" fill="url(#nxRedBallGrad)" />
-            <path d="M3 8.5 Q9 4 15 9.5" stroke="#fecaca" strokeWidth="1.1" strokeLinecap="round" opacity="0.7" />
-            <path d="M5 13.5 Q9 7 14 4" stroke="#991b1b" strokeWidth="1" strokeLinecap="round" opacity="0.5" />
-            <circle cx="6.2" cy="5.8" r="1.5" fill="#ffffff" opacity="0.72" />
+        <span className="nx-cat-ball-wrap absolute -right-4 bottom-0.5 pointer-events-none">
+          <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true" className="nx-cat-ball-spin drop-shadow-[0_3px_8px_rgba(239,68,68,0.75)]">
             <defs>
-              <radialGradient id="nxRedBallGrad" cx="35%" cy="30%" r="70%">
-                <stop offset="0%" stopColor="#ff6b6b" />
+              <radialGradient id="nxRedBallGradStandalone" cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stopColor="#ff7b7b" />
                 <stop offset="55%" stopColor="#ef4444" />
-                <stop offset="100%" stopColor="#b91c1c" />
+                <stop offset="100%" stopColor="#991b1b" />
               </radialGradient>
             </defs>
+            <circle cx="9" cy="9" r="7.5" fill="url(#nxRedBallGradStandalone)" />
+            <path d="M3 8.5 Q9 4 15 9.5" stroke="#fecaca" strokeWidth="1.1" strokeLinecap="round" opacity="0.75" />
+            <path d="M5 13.5 Q9 7 14 4" stroke="#7f1d1d" strokeWidth="1.05" strokeLinecap="round" opacity="0.55" />
+            <circle cx="6.2" cy="5.8" r="1.5" fill="#ffffff" opacity="0.78" />
           </svg>
         </span>
       )}
@@ -751,38 +884,44 @@ export default function FloatingNotesWidget({
 
   return (
     <>
-      {/* Global Draggable Floating Cat Hub Button */}
-      <button
+      {/* Global Draggable Floating Cat (no button box — click to open Cat Hub, drag to move anywhere) */}
+      <div
         ref={btnRef}
-        type="button"
+        role="button"
+        tabIndex={0}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onClick={handleBtnClick}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleBtnClick();
+          }
+        }}
         style={pos ? { left: `${pos.x}px`, top: `${pos.y}px` } : undefined}
-        title="Cat Hub: Notes, Music & Quick Chat (drag to move anywhere)"
+        title="Click to open Cat Hub · Drag to move anywhere"
         aria-label="Open Cat Hub (Notes, Music & Quick Chat)"
-        className={`fixed z-50 touch-none select-none cursor-grab active:cursor-grabbing group inline-flex items-center gap-1.5 pl-2 pr-2.5 py-1.5 rounded-full border border-white/25 bg-gradient-to-br from-emerald-500/85 via-sky-500/85 to-violet-500/85 text-white text-xs font-semibold shadow-xl shadow-indigo-500/25 backdrop-blur-md transition-transform hover:scale-105 ${
-          pos ? '' : 'bottom-24 right-3 md:bottom-6 md:right-5'
-        } ${unreadChatCount > 0 || hasNewPartnerNote ? 'ring-2 ring-rose-400/70 shadow-rose-500/35' : ''}`}
+        className={`fixed z-50 touch-none select-none cursor-grab active:cursor-grabbing bg-transparent border-0 p-0 outline-none transition-transform hover:scale-105 focus-visible:scale-105 ${
+          pos ? '' : 'bottom-20 right-3 md:bottom-5 md:right-6'
+        }`}
       >
-        <CatHubMascot playingWithBall={unreadChatCount > 0 || hasNewPartnerNote} musicPlaying={isPlaying} />
-        <span className="hidden sm:inline tracking-tight drop-shadow-xs">
-          {isPlaying ? 'Playing' : 'Cat Hub'}
-        </span>
+        <CatHubMascot
+          playingWithBall={unreadChatCount > 0 || hasNewPartnerNote}
+          musicPlaying={isPlaying}
+          anchorRef={btnRef}
+        />
         {unreadChatCount > 0 ? (
-          <span className="absolute -top-1.5 -right-1 min-w-[20px] h-[20px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-md ring-2 ring-white/80 animate-bounce">
+          <span className="pointer-events-none absolute -top-1 -right-0.5 min-w-[20px] h-[20px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-lg ring-2 ring-white/85 animate-bounce">
             {unreadChatCount > 9 ? '9+' : unreadChatCount}
           </span>
         ) : hasNewPartnerNote ? (
-          <span className="absolute -top-2 -right-1.5 px-1.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[9px] font-extrabold uppercase tracking-wide shadow-md ring-1 ring-white/70 animate-bounce">
+          <span className="pointer-events-none absolute -top-1.5 -right-1 px-1.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[9px] font-extrabold uppercase tracking-wide shadow-lg ring-1 ring-white/80 animate-bounce">
             Note
           </span>
-        ) : (partnerLiveNote || myLiveNote) ? (
-          <span className="h-2 w-2 rounded-full bg-emerald-300 ring-2 ring-white/60 animate-pulse" />
         ) : null}
-      </button>
+      </div>
 
       {partnerNoteToast && !open && (
         <button

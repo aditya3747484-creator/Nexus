@@ -161,7 +161,6 @@ const SERVICE_ACCENTS = {
 };
 
 function renderServiceIconBadge(id, Icon, { active = false, size = 'md' } = {}) {
-  const accent = SERVICE_ACCENTS[id] || SERVICE_ACCENTS.settings;
   const boxClass =
     size === 'sm'
       ? 'h-6 w-6 rounded-lg'
@@ -172,22 +171,11 @@ function renderServiceIconBadge(id, Icon, { active = false, size = 'md' } = {}) 
     size === 'sm'
       ? 'h-3.5 w-3.5'
       : size === 'lg'
-        ? 'h-4 w-4'
+        ? 'h-4.5 w-4.5'
         : 'h-4 w-4';
   return (
-    <span
-      className={`nx-icon-badge ${boxClass} inline-flex items-center justify-center shrink-0 bg-gradient-to-br ${accent.iconBg} text-white transition-all duration-200 ${
-        active
-          ? 'ring-2 ring-white/75 scale-105'
-          : 'opacity-95 group-hover:opacity-100 group-hover:scale-110'
-      }`}
-      style={{
-        boxShadow: active
-          ? `0 4px 14px ${accent.glow}`
-          : `0 2px 8px ${accent.ambient}`
-      }}
-    >
-      <Icon className={iconClass} />
+    <span className={`nx-icon-luxe ${boxClass} ${active ? 'is-active' : ''}`}>
+      <Icon className={iconClass} strokeWidth={active ? 2.25 : 1.9} />
     </span>
   );
 }

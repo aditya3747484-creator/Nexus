@@ -952,97 +952,156 @@ html[data-layout="minimal"] .nx-card-interactive {
   }
 }
 
-/* === Colorful Modern Icon Badges & Cat Hub Animations === */
-.nx-icon-badge {
+/* === Legendary Unified Glass Icon System & Interactive Cat Hub === */
+.nx-icon-luxe {
   position: relative;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: rgba(226, 232, 240, 0.92);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 55%, rgba(15, 23, 42, 0.35) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.22),
+    0 2px 8px rgba(0, 0, 0, 0.22);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 220ms ease,
+              border-color 220ms ease,
+              background 220ms ease,
+              color 220ms ease;
 }
 
-.nx-icon-badge::after {
+:root[data-theme-mode="light"] .nx-icon-luxe,
+.light .nx-icon-luxe {
+  color: #1e293b;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.96) 0%, rgba(241, 245, 249, 0.88) 100%);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.nx-icon-luxe::before {
+  content: '';
+  position: absolute;
+  inset: -40% -20% auto;
+  height: 75%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), transparent);
+  pointer-events: none;
+  border-radius: 50%;
+}
+
+.group:hover .nx-icon-luxe:not(.is-active) {
+  transform: translateY(-1px) scale(1.07);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #ffffff;
+  background: linear-gradient(145deg, rgba(16, 185, 129, 0.28) 0%, rgba(14, 165, 233, 0.26) 52%, rgba(139, 92, 246, 0.30) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 0 14px rgba(56, 189, 248, 0.34),
+    0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
+.nx-icon-luxe.is-active {
+  color: #ffffff !important;
+  background: linear-gradient(135deg, #10b981 0%, #0ea5e9 52%, #7c3aed 100%);
+  border-color: rgba(255, 255, 255, 0.48);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.52),
+    inset 0 -2px 6px rgba(30, 27, 75, 0.32),
+    0 0 18px rgba(14, 165, 233, 0.55),
+    0 6px 16px rgba(124, 58, 237, 0.38);
+  transform: scale(1.05);
+}
+
+.nx-icon-luxe.is-active::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0%, transparent 52%);
+  background: linear-gradient(120deg, transparent 20%, rgba(255, 255, 255, 0.42) 50%, transparent 80%);
+  transform: translateX(-110%);
+  animation: nxIconSheen 3.8s ease-in-out infinite;
   pointer-events: none;
 }
 
+@keyframes nxIconSheen {
+  0%, 72%, 100% { transform: translateX(-115%); }
+  88% { transform: translateX(115%); }
+}
+
+/* Interactive Cat Hub mascot */
+@keyframes nxCatBreath {
+  0%, 100% { transform: scale(1, 1) translateY(0); }
+  50% { transform: scale(1.025, 0.975) translateY(1px); }
+}
+
 @keyframes nxCatBlink {
-  0%, 44%, 48%, 92%, 96%, 100% {
-    transform: scaleY(1);
-  }
-  46%, 94% {
-    transform: scaleY(0.12);
-  }
+  0%, 44%, 48%, 92%, 96%, 100% { transform: scaleY(1); }
+  46%, 94% { transform: scaleY(0.1); }
 }
 
 @keyframes nxCatTailSway {
-  0%, 100% {
-    transform: rotate(-10deg);
-  }
-  50% {
-    transform: rotate(14deg);
-  }
+  0%, 100% { transform: rotate(-10deg); }
+  50% { transform: rotate(18deg); }
 }
 
 @keyframes nxCatEarTwitch {
-  0%, 78%, 100% {
-    transform: rotate(0deg);
-  }
-  82% {
-    transform: rotate(-9deg);
-  }
-  86% {
-    transform: rotate(5deg);
-  }
+  0%, 76%, 100% { transform: rotate(0deg); }
+  81% { transform: rotate(-12deg); }
+  86% { transform: rotate(6deg); }
+}
+
+@keyframes nxCatWave {
+  0%, 100% { transform: rotate(-18deg) translate(2px, -9px); }
+  50% { transform: rotate(-52deg) translate(4px, -13px); }
+}
+
+@keyframes nxCatPurrSparkle {
+  0% { opacity: 0; transform: translateY(2px) scale(0.6); }
+  35% { opacity: 1; transform: translateY(-4px) scale(1); }
+  100% { opacity: 0; transform: translateY(-13px) scale(0.8); }
+}
+
+@keyframes nxCatStretch {
+  0%, 100% { transform: scaleY(1) translateY(0); }
+  45% { transform: scaleY(1.08) scaleX(0.95) translateY(-3px); }
 }
 
 @keyframes nxCatHeadBounce {
-  0%, 100% {
-    transform: translateY(0) rotate(0deg);
-  }
-  25% {
-    transform: translateY(-2px) rotate(-4deg);
-  }
-  75% {
-    transform: translateY(-1px) rotate(5deg);
-  }
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  25% { transform: translateY(-2.5px) rotate(-5deg); }
+  75% { transform: translateY(-1px) rotate(5deg); }
 }
 
 @keyframes nxCatPawBat {
-  0%, 100% {
-    transform: translate(0, 0) rotate(0deg);
-  }
-  35% {
-    transform: translate(5px, -4px) rotate(-26deg);
-  }
-  65% {
-    transform: translate(2px, 1px) rotate(8deg);
-  }
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  35% { transform: translate(7px, -5px) rotate(-32deg); }
+  65% { transform: translate(2px, 1px) rotate(10deg); }
 }
 
 @keyframes nxRedBallBounce {
-  0%, 100% {
-    transform: translate(0, 0) scale(1, 1);
-  }
-  25% {
-    transform: translate(3px, -11px) scale(0.92, 1.08);
-  }
-  50% {
-    transform: translate(8px, 0) scale(1.12, 0.88);
-  }
-  75% {
-    transform: translate(4px, -7px) scale(0.96, 1.04);
-  }
+  0%, 100% { transform: translate(0, 0) scale(1, 1); }
+  25% { transform: translate(4px, -15px) scale(0.92, 1.08); }
+  50% { transform: translate(11px, 0) scale(1.12, 0.88); }
+  75% { transform: translate(5px, -9px) scale(0.96, 1.04); }
 }
 
 @keyframes nxRedBallSpin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.nx-cat-body-group {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: nxCatBreath 3.2s ease-in-out infinite;
+}
+
+.nx-cat-stretch .nx-cat-body-group {
+  animation: nxCatStretch 2.2s ease-in-out infinite;
 }
 
 .nx-cat-eye {
@@ -1054,53 +1113,72 @@ html[data-layout="minimal"] .nx-card-interactive {
 .nx-cat-tail {
   transform-box: fill-box;
   transform-origin: bottom left;
-  animation: nxCatTailSway 2.4s ease-in-out infinite;
+  animation: nxCatTailSway 2.3s ease-in-out infinite;
 }
 
 .nx-cat-ear-l {
   transform-box: fill-box;
   transform-origin: bottom right;
-  animation: nxCatEarTwitch 5.2s ease-in-out infinite;
+  animation: nxCatEarTwitch 5s ease-in-out infinite;
 }
 
 .nx-cat-ear-r {
   transform-box: fill-box;
   transform-origin: bottom left;
-  animation: nxCatEarTwitch 6.4s ease-in-out 1.4s infinite;
+  animation: nxCatEarTwitch 6.2s ease-in-out 1.4s infinite;
 }
 
-.nx-cat-playing .nx-cat-head {
+.nx-cat-paw-wave {
+  transform-box: fill-box;
+  transform-origin: bottom left;
+  animation: nxCatWave 0.7s ease-in-out infinite;
+}
+
+.nx-cat-purr-heart {
+  animation: nxCatPurrSparkle 1.8s ease-out infinite;
+}
+
+.nx-cat-purr-heart.delay-1 {
+  animation-delay: 0.75s;
+}
+
+.nx-cat-playing .nx-cat-head-motion {
   transform-box: fill-box;
   transform-origin: bottom center;
-  animation: nxCatHeadBounce 0.9s ease-in-out infinite;
+  animation: nxCatHeadBounce 0.85s ease-in-out infinite;
 }
 
 .nx-cat-playing .nx-cat-tail {
-  animation-duration: 0.75s;
+  animation-duration: 0.7s;
 }
 
 .nx-cat-paw-bat {
   transform-box: fill-box;
   transform-origin: top left;
-  animation: nxCatPawBat 0.9s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+  animation: nxCatPawBat 0.85s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
 }
 
 .nx-cat-ball-wrap {
-  animation: nxRedBallBounce 0.9s cubic-bezier(0.28, 0.84, 0.42, 1) infinite;
+  animation: nxRedBallBounce 0.85s cubic-bezier(0.28, 0.84, 0.42, 1) infinite;
 }
 
 .nx-cat-ball-spin {
   transform-box: fill-box;
   transform-origin: center;
-  animation: nxRedBallSpin 1.3s linear infinite;
+  animation: nxRedBallSpin 1.2s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .nx-icon-luxe.is-active::after,
+  .nx-cat-body-group,
+  .nx-cat-stretch .nx-cat-body-group,
   .nx-cat-eye,
   .nx-cat-tail,
   .nx-cat-ear-l,
   .nx-cat-ear-r,
-  .nx-cat-playing .nx-cat-head,
+  .nx-cat-paw-wave,
+  .nx-cat-purr-heart,
+  .nx-cat-playing .nx-cat-head-motion,
   .nx-cat-paw-bat,
   .nx-cat-ball-wrap,
   .nx-cat-ball-spin {
