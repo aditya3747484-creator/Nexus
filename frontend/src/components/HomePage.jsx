@@ -163,7 +163,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
         }
       }
 
-      const st = await checkServerHealthNow({ timeoutMs: 3500 });
+      const st = getServerStatus();
       if (active) {
         setConnMode(st.mode);
         setIsSecondary(Boolean(st.isSecondary));
@@ -178,10 +178,10 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
     });
     checkHealth();
 
-    const onBrowserOnline = () => checkHealth();
+    const onBrowserOnline = () => checkServerHealthNow().catch(() => {});
     const onBrowserOffline = () => setConnMode('offline');
     const onVisible = () => {
-      if (document.visibilityState === 'visible') checkHealth();
+      if (document.visibilityState === 'visible') checkServerHealthNow().catch(() => {});
     };
     window.addEventListener('online', onBrowserOnline);
     window.addEventListener('offline', onBrowserOffline);
@@ -189,9 +189,16 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
 
     const socket = getSocket();
     if (socket.connected) setConnMode('online');
-    const onConnect = () => setConnMode('online');
-    const onDisconnect = () => {
-      checkHealth();
+    const onConnect = () => {
+      const st = getServerStatus();
+      setConnMode(st.mode || 'online');
+      setIsSecondary(Boolean(st.isSecondary));
+    };
+    const onDisconnect = (reason) => {
+      if (reason === 'io client disconnect') return;
+      const st = getServerStatus();
+      setConnMode(st.mode);
+      setIsSecondary(Boolean(st.isSecondary));
     };
     const onPresence = ({ userId, isOnline, lastSeenAt }) => {
       setPartner((prev) => {
