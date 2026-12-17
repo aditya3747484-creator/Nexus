@@ -838,7 +838,7 @@ html[data-layout="minimal"] .nx-card-interactive {
 @keyframes nxServiceReveal {
   0% {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.992);
+    transform: translate3d(0, 18px, 0) scale(0.975);
   }
   100% {
     opacity: 1;
@@ -848,24 +848,24 @@ html[data-layout="minimal"] .nx-card-interactive {
 
 @keyframes nxServiceSweep {
   0% {
-    transform: translateX(-100%) scaleX(0.35);
+    transform: translateX(-100%) scaleX(0.4);
     opacity: 0;
   }
-  20% {
+  15% {
     opacity: 1;
   }
-  75% {
+  80% {
     opacity: 1;
   }
   100% {
-    transform: translateX(100%) scaleX(0.9);
+    transform: translateX(100%) scaleX(1);
     opacity: 0;
   }
 }
 
 @keyframes nxServiceGlowPulse {
   0% {
-    opacity: 0.45;
+    opacity: 0.7;
   }
   100% {
     opacity: 0;
@@ -880,8 +880,16 @@ html[data-layout="minimal"] .nx-card-interactive {
   height: 100%;
   max-height: 100%;
   width: 100%;
+  animation: nxServiceReveal 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nx-service-stage.is-fullscreen {
   overflow: hidden;
-  animation: nxServiceReveal 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nx-service-stage.is-scrollable {
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .nx-service-stage::before {
@@ -890,12 +898,12 @@ html[data-layout="minimal"] .nx-card-interactive {
   top: 0;
   left: 0;
   right: 0;
-  height: 2.5px;
-  z-index: 90;
+  height: 3.5px;
+  z-index: 95;
   pointer-events: none;
   background: var(--nx-service-beam, linear-gradient(90deg, transparent, #6366f1, #a855f7, #ec4899, transparent));
-  box-shadow: 0 0 12px var(--nx-service-glow, rgba(139, 92, 246, 0.55));
-  animation: nxServiceSweep 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  box-shadow: 0 0 18px var(--nx-service-glow, rgba(139, 92, 246, 0.75));
+  animation: nxServiceSweep 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .nx-service-stage::after {
@@ -904,8 +912,8 @@ html[data-layout="minimal"] .nx-card-interactive {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: radial-gradient(circle at 50% 18%, var(--nx-service-ambient, rgba(139, 92, 246, 0.14)), transparent 58%);
-  animation: nxServiceGlowPulse 550ms ease-out both;
+  background: radial-gradient(circle at 50% 15%, var(--nx-service-ambient, rgba(139, 92, 246, 0.22)), transparent 60%);
+  animation: nxServiceGlowPulse 700ms ease-out both;
 }
 
 .nx-card {
@@ -916,7 +924,7 @@ html[data-layout="minimal"] .nx-card-interactive {
 
 @media (hover: hover) {
   .nx-card:hover {
-    transform: translate3d(0, -1.5px, 0);
+    transform: translate3d(0, -2px, 0);
   }
 }
 
@@ -929,7 +937,7 @@ html[data-layout="minimal"] .nx-card-interactive {
 }
 
 .nx-service-stage button:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 @media (prefers-reduced-motion: reduce) {

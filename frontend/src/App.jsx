@@ -2050,7 +2050,7 @@ export default function App() {
         ) : (
           <div
             key={activeTab}
-            className="nx-service-stage"
+            className={`nx-service-stage ${isFullScreenTab ? "is-fullscreen" : "is-scrollable"}`}
             style={{
               '--nx-service-beam': (SERVICE_ACCENTS[activeTab] || SERVICE_ACCENTS.home).beam,
               '--nx-service-glow': (SERVICE_ACCENTS[activeTab] || SERVICE_ACCENTS.home).glow,
