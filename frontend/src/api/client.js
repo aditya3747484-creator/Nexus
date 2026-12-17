@@ -24,11 +24,11 @@ export function setCsrfToken(token) {
   csrfToken = token || null;
 }
 
-export async function refreshCsrfToken() {
+export async function refreshCsrfToken(usePrimary = false) {
   if (!csrfRefreshPromise) {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 3000);
-    csrfRefreshPromise = fetch(resolveApiUrl('/api/auth/me'), {
+    const t = setTimeout(() => ctrl.abort(), 4500);
+    csrfRefreshPromise = fetch(usePrimary ? resolvePrimaryApiUrl('/api/auth/me') : resolveApiUrl('/api/auth/me'), {
       method: 'GET',
       credentials: 'include',
       headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined,
@@ -77,7 +77,7 @@ export async function apiFetch(path, options = {}) {
   const isPublicAuth = path === '/api/auth/login' || path === '/api/auth/recovery/reset';
 
   if (isMutation && !isPublicAuth && !csrfToken) {
-    await refreshCsrfToken();
+    await refreshCsrfToken(usePrimary);
   }
 
   const buildHeaders = () => {
@@ -124,7 +124,7 @@ export async function apiFetch(path, options = {}) {
     typeof data?.error === 'string' &&
     data.error.toLowerCase().includes('csrf')
   ) {
-    const fresh = await refreshCsrfToken();
+    const fresh = await refreshCsrfToken(usePrimary);
     if (fresh) {
       res = await singleFetch(path, options, method, buildHeaders(), timeoutMs, usePrimary);
       contentType = res.headers.get('content-type') || '';
