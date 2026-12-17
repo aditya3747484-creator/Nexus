@@ -1012,7 +1012,7 @@ export default function AdminDashboard() {
                     setTestingSecPing(true);
                     setSecPingResult(null);
                     try {
-                      const r = await apiFetchPrimary('/api/admin/secondary/test-ping', { method: 'POST' });
+                      const r = await apiFetchPrimary('/api/admin/secondary/test-ping', { method: 'POST', timeoutMs: 30000 });
                       setSecPingResult(r);
                       loadAll();
                     } catch (err) {
@@ -1033,7 +1033,7 @@ export default function AdminDashboard() {
                     setTestingSecFull(true);
                     setSecFullResult(null);
                     try {
-                      const r = await apiFetchPrimary('/api/admin/secondary/test-full', { method: 'POST' });
+                      const r = await apiFetchPrimary('/api/admin/secondary/test-full', { method: 'POST', timeoutMs: 30000 });
                       setSecFullResult(r);
                     } catch (err) {
                       setSecFullResult({ ok: false, error: err.message });
@@ -1054,6 +1054,7 @@ export default function AdminDashboard() {
                     try {
                       const r = await apiFetchPrimary('/api/admin/secondary/sync-now', {
                         method: 'POST',
+                        timeoutMs: 180000,
                         body: JSON.stringify({ forcePrune: true })
                       });
                       setFeedback({ type: 'success', text: r.statusText || 'Synced to Fedora and trimmed Secondary.' });
