@@ -3554,7 +3554,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                 </div>
                 <div>
                   <h3 className="text-sm font-bold">Soundboard</h3>
-                  <p className="text-[11px] nx-text-muted">Synced with Heart Hub Sounds</p>
+                  <p className="text-[11px] nx-text-muted">Synced with Cat Hub Sounds</p>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -3585,7 +3585,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                 <div className="rounded-2xl border border-[var(--nx-border)] p-6 text-center space-y-1.5">
                   <p className="text-xs font-semibold">No sound clips yet</p>
                   <p className="text-[11px] nx-text-muted">
-                    Add clips in the Floating Heart Hub → Sounds tab and they appear right here.
+                    Add clips in the Floating Cat Hub → Sounds tab and they appear right here.
                   </p>
                 </div>
               ) : (

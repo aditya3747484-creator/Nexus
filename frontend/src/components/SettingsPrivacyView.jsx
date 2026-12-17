@@ -385,7 +385,7 @@ export default function SettingsPrivacyView({
                   <div>
                     <h2 className="text-base font-semibold">Disguise on Launch / Refresh</h2>
                     <p className="text-xs nx-text-muted mt-0.5 leading-relaxed">
-                      When enabled, refreshing or reopening Nexus launches directly as Nexus Music with no Chat, sidebar, or Heart Hub. Tap the blank footer at the bottom of Music 5 times and pick your secret number to unlock.
+                      When enabled, refreshing or reopening Nexus launches directly as Nexus Music with no Chat, sidebar, or Cat Hub. Tap the blank footer at the bottom of Music 5 times and pick your secret number to unlock.
                     </p>
                   </div>
                   <button

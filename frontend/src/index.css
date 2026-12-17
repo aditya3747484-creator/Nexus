@@ -951,3 +951,159 @@ html[data-layout="minimal"] .nx-card-interactive {
     transition: none !important;
   }
 }
+
+/* === Colorful Modern Icon Badges & Cat Hub Animations === */
+.nx-icon-badge {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.nx-icon-badge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0%, transparent 52%);
+  pointer-events: none;
+}
+
+@keyframes nxCatBlink {
+  0%, 44%, 48%, 92%, 96%, 100% {
+    transform: scaleY(1);
+  }
+  46%, 94% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes nxCatTailSway {
+  0%, 100% {
+    transform: rotate(-10deg);
+  }
+  50% {
+    transform: rotate(14deg);
+  }
+}
+
+@keyframes nxCatEarTwitch {
+  0%, 78%, 100% {
+    transform: rotate(0deg);
+  }
+  82% {
+    transform: rotate(-9deg);
+  }
+  86% {
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes nxCatHeadBounce {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-2px) rotate(-4deg);
+  }
+  75% {
+    transform: translateY(-1px) rotate(5deg);
+  }
+}
+
+@keyframes nxCatPawBat {
+  0%, 100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  35% {
+    transform: translate(5px, -4px) rotate(-26deg);
+  }
+  65% {
+    transform: translate(2px, 1px) rotate(8deg);
+  }
+}
+
+@keyframes nxRedBallBounce {
+  0%, 100% {
+    transform: translate(0, 0) scale(1, 1);
+  }
+  25% {
+    transform: translate(3px, -11px) scale(0.92, 1.08);
+  }
+  50% {
+    transform: translate(8px, 0) scale(1.12, 0.88);
+  }
+  75% {
+    transform: translate(4px, -7px) scale(0.96, 1.04);
+  }
+}
+
+@keyframes nxRedBallSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.nx-cat-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nxCatBlink 4.6s ease-in-out infinite;
+}
+
+.nx-cat-tail {
+  transform-box: fill-box;
+  transform-origin: bottom left;
+  animation: nxCatTailSway 2.4s ease-in-out infinite;
+}
+
+.nx-cat-ear-l {
+  transform-box: fill-box;
+  transform-origin: bottom right;
+  animation: nxCatEarTwitch 5.2s ease-in-out infinite;
+}
+
+.nx-cat-ear-r {
+  transform-box: fill-box;
+  transform-origin: bottom left;
+  animation: nxCatEarTwitch 6.4s ease-in-out 1.4s infinite;
+}
+
+.nx-cat-playing .nx-cat-head {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: nxCatHeadBounce 0.9s ease-in-out infinite;
+}
+
+.nx-cat-playing .nx-cat-tail {
+  animation-duration: 0.75s;
+}
+
+.nx-cat-paw-bat {
+  transform-box: fill-box;
+  transform-origin: top left;
+  animation: nxCatPawBat 0.9s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+}
+
+.nx-cat-ball-wrap {
+  animation: nxRedBallBounce 0.9s cubic-bezier(0.28, 0.84, 0.42, 1) infinite;
+}
+
+.nx-cat-ball-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nxRedBallSpin 1.3s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-cat-eye,
+  .nx-cat-tail,
+  .nx-cat-ear-l,
+  .nx-cat-ear-r,
+  .nx-cat-playing .nx-cat-head,
+  .nx-cat-paw-bat,
+  .nx-cat-ball-wrap,
+  .nx-cat-ball-spin {
+    animation: none !important;
+  }
+}

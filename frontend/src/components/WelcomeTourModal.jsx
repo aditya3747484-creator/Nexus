@@ -56,7 +56,7 @@ const SLIDES = [
     subtitle: 'Your daily moments, quick chat, notes, and shared plans all in one place.',
     highlights: [
       'Instagram-style 24-hour circular Story rings, vibrant Mood panel, and priority alerts for Chat & Jellyfin.',
-      'Floating Heart Hub with Notes, Mini Music Player, and Quick Chat tabs accessible from any screen.',
+      'Floating Cat Hub with Notes, Mini Music Player, and Quick Chat tabs accessible from any screen.',
       'Together view, Plans & Collections that auto-organize YouTube & Shorts, Saved Links, and Favourite Messages.'
     ]
   },

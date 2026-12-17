@@ -53,89 +53,144 @@ const SERVICE_ACCENTS = {
   home: {
     beam: 'linear-gradient(90deg, transparent, #34d399, #38bdf8, transparent)',
     glow: 'rgba(52, 211, 153, 0.55)',
-    ambient: 'rgba(52, 211, 153, 0.13)'
+    ambient: 'rgba(52, 211, 153, 0.13)',
+    iconBg: 'from-emerald-400 via-teal-500 to-sky-500'
   },
   chat: {
     beam: 'linear-gradient(90deg, transparent, #6366f1, #8b5cf6, #ec4899, transparent)',
     glow: 'rgba(99, 102, 241, 0.6)',
-    ambient: 'rgba(99, 102, 241, 0.15)'
+    ambient: 'rgba(99, 102, 241, 0.15)',
+    iconBg: 'from-indigo-500 via-violet-500 to-pink-500'
   },
   calls: {
     beam: 'linear-gradient(90deg, transparent, #10b981, #22d3ee, transparent)',
     glow: 'rgba(16, 185, 129, 0.55)',
-    ambient: 'rgba(16, 185, 129, 0.13)'
+    ambient: 'rgba(16, 185, 129, 0.13)',
+    iconBg: 'from-emerald-500 via-green-500 to-cyan-500'
   },
   music: {
     beam: 'linear-gradient(90deg, transparent, #ec4899, #a855f7, #38bdf8, transparent)',
     glow: 'rgba(236, 72, 153, 0.6)',
-    ambient: 'rgba(168, 85, 247, 0.16)'
+    ambient: 'rgba(168, 85, 247, 0.16)',
+    iconBg: 'from-pink-500 via-purple-500 to-sky-400'
   },
   nextube: {
     beam: 'linear-gradient(90deg, transparent, #ef4444, #f97316, transparent)',
     glow: 'rgba(239, 68, 68, 0.6)',
-    ambient: 'rgba(239, 68, 68, 0.14)'
+    ambient: 'rgba(239, 68, 68, 0.14)',
+    iconBg: 'from-red-500 via-orange-500 to-amber-400'
   },
   jellyfin: {
     beam: 'linear-gradient(90deg, transparent, #06b6d4, #8b5cf6, transparent)',
     glow: 'rgba(6, 182, 212, 0.55)',
-    ambient: 'rgba(139, 92, 246, 0.14)'
+    ambient: 'rgba(139, 92, 246, 0.14)',
+    iconBg: 'from-cyan-400 via-indigo-500 to-violet-500'
   },
   nextcloud: {
     beam: 'linear-gradient(90deg, transparent, #0ea5e9, #38bdf8, transparent)',
     glow: 'rgba(14, 165, 233, 0.55)',
-    ambient: 'rgba(14, 165, 233, 0.13)'
+    ambient: 'rgba(14, 165, 233, 0.13)',
+    iconBg: 'from-sky-400 via-blue-500 to-cyan-400'
   },
   nexai: {
     beam: 'linear-gradient(90deg, transparent, #8b5cf6, #06b6d4, #34d399, transparent)',
     glow: 'rgba(139, 92, 246, 0.6)',
-    ambient: 'rgba(6, 182, 212, 0.15)'
+    ambient: 'rgba(6, 182, 212, 0.15)',
+    iconBg: 'from-violet-500 via-fuchsia-500 to-cyan-400'
   },
   games: {
     beam: 'linear-gradient(90deg, transparent, #f59e0b, #ec4899, transparent)',
     glow: 'rgba(245, 158, 11, 0.55)',
-    ambient: 'rgba(245, 158, 11, 0.13)'
+    ambient: 'rgba(245, 158, 11, 0.13)',
+    iconBg: 'from-amber-400 via-orange-500 to-pink-500'
   },
   plans: {
     beam: 'linear-gradient(90deg, transparent, #f43f5e, #fb923c, transparent)',
     glow: 'rgba(244, 63, 94, 0.5)',
-    ambient: 'rgba(244, 63, 94, 0.12)'
+    ambient: 'rgba(244, 63, 94, 0.12)',
+    iconBg: 'from-rose-500 via-orange-400 to-amber-400'
   },
   collections: {
     beam: 'linear-gradient(90deg, transparent, #a855f7, #f472b6, transparent)',
     glow: 'rgba(168, 85, 247, 0.55)',
-    ambient: 'rgba(168, 85, 247, 0.13)'
+    ambient: 'rgba(168, 85, 247, 0.13)',
+    iconBg: 'from-purple-500 via-fuchsia-500 to-pink-400'
   },
   together: {
     beam: 'linear-gradient(90deg, transparent, #ec4899, #f43f5e, transparent)',
     glow: 'rgba(236, 72, 153, 0.55)',
-    ambient: 'rgba(236, 72, 153, 0.14)'
+    ambient: 'rgba(236, 72, 153, 0.14)',
+    iconBg: 'from-pink-500 via-rose-500 to-red-400'
   },
   admin: {
     beam: 'linear-gradient(90deg, transparent, #8b5cf6, #6366f1, #38bdf8, transparent)',
     glow: 'rgba(139, 92, 246, 0.6)',
-    ambient: 'rgba(139, 92, 246, 0.14)'
+    ambient: 'rgba(139, 92, 246, 0.14)',
+    iconBg: 'from-violet-500 via-indigo-500 to-sky-500'
   },
   'admin-chat': {
     beam: 'linear-gradient(90deg, transparent, #a855f7, #38bdf8, transparent)',
     glow: 'rgba(168, 85, 247, 0.55)',
-    ambient: 'rgba(168, 85, 247, 0.13)'
+    ambient: 'rgba(168, 85, 247, 0.13)',
+    iconBg: 'from-purple-500 via-indigo-500 to-cyan-400'
   },
   settings: {
     beam: 'linear-gradient(90deg, transparent, #64748b, #8b5cf6, transparent)',
-    glow: 'rgba(139, 92, 246, 0.4)',
-    ambient: 'rgba(139, 92, 246, 0.09)'
+    glow: 'rgba(139, 92, 246, 0.45)',
+    ambient: 'rgba(139, 92, 246, 0.12)',
+    iconBg: 'from-slate-500 via-indigo-500 to-violet-500'
   },
   security: {
     beam: 'linear-gradient(90deg, transparent, #10b981, #0ea5e9, transparent)',
     glow: 'rgba(16, 185, 129, 0.5)',
-    ambient: 'rgba(16, 185, 129, 0.11)'
+    ambient: 'rgba(16, 185, 129, 0.12)',
+    iconBg: 'from-emerald-400 via-teal-500 to-sky-500'
   },
   activity: {
     beam: 'linear-gradient(90deg, transparent, #38bdf8, #818cf8, transparent)',
     glow: 'rgba(56, 189, 248, 0.5)',
-    ambient: 'rgba(56, 189, 248, 0.12)'
+    ambient: 'rgba(56, 189, 248, 0.12)',
+    iconBg: 'from-sky-400 via-indigo-400 to-violet-500'
+  },
+  more: {
+    beam: 'linear-gradient(90deg, transparent, #8b5cf6, #ec4899, transparent)',
+    glow: 'rgba(168, 85, 247, 0.5)',
+    ambient: 'rgba(168, 85, 247, 0.12)',
+    iconBg: 'from-slate-500 via-violet-500 to-fuchsia-500'
   }
 };
+
+function renderServiceIconBadge(id, Icon, { active = false, size = 'md' } = {}) {
+  const accent = SERVICE_ACCENTS[id] || SERVICE_ACCENTS.settings;
+  const boxClass =
+    size === 'sm'
+      ? 'h-6 w-6 rounded-lg'
+      : size === 'lg'
+        ? 'h-8 w-8 rounded-xl'
+        : 'h-7 w-7 rounded-xl';
+  const iconClass =
+    size === 'sm'
+      ? 'h-3.5 w-3.5'
+      : size === 'lg'
+        ? 'h-4 w-4'
+        : 'h-4 w-4';
+  return (
+    <span
+      className={`nx-icon-badge ${boxClass} inline-flex items-center justify-center shrink-0 bg-gradient-to-br ${accent.iconBg} text-white transition-all duration-200 ${
+        active
+          ? 'ring-2 ring-white/75 scale-105'
+          : 'opacity-95 group-hover:opacity-100 group-hover:scale-110'
+      }`}
+      style={{
+        boxShadow: active
+          ? `0 4px 14px ${accent.glow}`
+          : `0 2px 8px ${accent.ambient}`
+      }}
+    >
+      <Icon className={iconClass} />
+    </span>
+  );
+}
 
 import HomePage from './components/HomePage.jsx';
 import ChatView from './components/ChatView.jsx';
@@ -1681,7 +1736,7 @@ export default function App() {
       {!isStealth && isTopBarLayout && (
         <header className="relative z-10 hidden md:flex shrink-0 items-center justify-between gap-3 border-b nx-surface px-4 py-2.5">
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="h-8 w-8 rounded-xl nx-accent-bg flex items-center justify-center shadow-sm">
+            <div className="nx-icon-badge h-8 w-8 rounded-xl bg-gradient-to-br from-emerald-400 via-sky-500 to-violet-500 text-white flex items-center justify-center shadow-md shadow-sky-500/25">
               <InfinityIcon className="h-4 w-4" />
             </div>
             <span className="font-bold text-sm tracking-tight">Nexus</span>
@@ -1695,11 +1750,11 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all ${
-                    active ? 'nx-accent-bg shadow-sm' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
+                  className={`group flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                    active ? 'nx-accent-bg shadow-sm' : 'nx-text-muted hover:text-[var(--nx-text)] hover:bg-black/5 dark:hover:bg-white/5'
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
+                  {renderServiceIconBadge(item.id, Icon, { active, size: 'sm' })}
                   <span>{item.label}</span>
                 </button>
               );
@@ -1775,13 +1830,13 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-all ${
+                    className={`group w-full flex items-center ${isRailLayout ? 'justify-center px-1.5' : 'gap-2.5 px-2.5'} py-1.5 rounded-xl text-sm font-medium transition-all ${
                       active
-                        ? 'nx-accent-bg shadow-sm'
-                        : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
+                        ? 'nx-accent-bg shadow-sm font-semibold'
+                        : 'nx-text-muted hover:text-[var(--nx-text)] hover:bg-black/5 dark:hover:bg-white/5'
                     }`}
                   >
-                    <Icon className="h-4.5 w-4.5 shrink-0" />
+                    {renderServiceIconBadge(item.id, Icon, { active, size: isRailLayout ? 'lg' : 'md' })}
                     {!isRailLayout && <span>{item.label}</span>}
                   </button>
                 </div>
@@ -2515,11 +2570,11 @@ export default function App() {
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   title={item.label}
-                  className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
-                    active ? 'nx-accent-bg shadow-sm scale-105' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/10'
+                  className={`group flex items-center gap-1.5 pl-1.5 pr-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+                    active ? 'nx-accent-bg shadow-sm scale-105' : 'nx-text-muted hover:text-[var(--nx-text)] hover:bg-black/5 dark:hover:bg-white/10'
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
+                  {renderServiceIconBadge(item.id, Icon, { active, size: 'sm' })}
                   <span>{item.label}</span>
                 </button>
               );
@@ -2573,11 +2628,11 @@ export default function App() {
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   title={item.label}
-                  className={`p-2.5 rounded-full transition-all shrink-0 ${
-                    active ? 'nx-accent-bg shadow-sm scale-105' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/10'
+                  className={`group p-1.5 rounded-full transition-all shrink-0 ${
+                    active ? 'ring-2 ring-white/40 scale-110' : 'hover:bg-black/5 dark:hover:bg-white/10'
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
+                  {renderServiceIconBadge(item.id, Icon, { active, size: 'md' })}
                 </button>
               );
             })}
@@ -2586,11 +2641,11 @@ export default function App() {
                 type="button"
                 onClick={() => setShowMobileMore(true)}
                 title="More"
-                className={`p-2.5 rounded-full transition-all shrink-0 ${
-                  showMobileMore ? 'nx-accent-bg shadow-sm scale-105' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/10'
+                className={`group p-1.5 rounded-full transition-all shrink-0 ${
+                  showMobileMore ? 'ring-2 ring-white/40 scale-110' : 'hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
-                <MoreHorizontal className="h-4 w-4" />
+                {renderServiceIconBadge('more', MoreHorizontal, { active: showMobileMore, size: 'md' })}
               </button>
             )}
             <span className="h-5 w-px bg-[var(--nx-border)] mx-0.5 shrink-0" />
@@ -2620,60 +2675,41 @@ export default function App() {
       {!isStealth && !isDockLayout && !isTopBarLayout && appLayout !== 'rail' && appLayout !== 'righthand' && (user.role === 'user' ? (
         !isFullScreenTab && (
         <nav className="relative z-10 md:hidden shrink-0 border-t nx-surface px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around">
-          <button
-            type="button"
-            onClick={() => setActiveTab('home')}
-            className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[11px] font-medium ${
-              activeTab === 'home' ? 'nx-accent-text' : 'nx-text-muted'
-            }`}
-          >
-            <Home className="h-5 w-5" />
-            <span>Home</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('chat')}
-            className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[11px] font-medium ${
-              activeTab === 'chat' ? 'nx-accent-text' : 'nx-text-muted'
-            }`}
-          >
-            <MessageSquare className="h-5 w-5" />
-            <span>Chat</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('music')}
-            className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[11px] font-medium ${
-              activeTab === 'music' ? 'nx-accent-text' : 'nx-text-muted'
-            }`}
-          >
-            <Disc3 className="h-5 w-5" />
-            <span>NexTune</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('nextube')}
-            className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[11px] font-medium ${
-              activeTab === 'nextube' ? 'nx-accent-text' : 'nx-text-muted'
-            }`}
-          >
-            <Tv className="h-5 w-5" />
-            <span>Nextube</span>
-          </button>
+          {[
+            { id: 'home', label: 'Home', icon: Home },
+            { id: 'chat', label: 'Chat', icon: MessageSquare },
+            { id: 'music', label: 'NexTune', icon: Disc3 },
+            { id: 'nextube', label: 'Nextube', icon: Tv }
+          ].map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`group flex flex-col items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold transition-all ${
+                  active ? 'text-[var(--nx-text)]' : 'nx-text-muted'
+                }`}
+              >
+                {renderServiceIconBadge(item.id, item.icon, { active, size: 'md' })}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
 
           <button
             type="button"
             onClick={() => setShowMobileMore(true)}
-            className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[11px] font-medium ${
+            className={`group flex flex-col items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold transition-all ${
               activeTab === 'nexai' || activeTab === 'calls' || activeTab === 'activity' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'nextcloud' || activeTab === 'admin-chat' || activeTab === 'security' || activeTab === 'settings' || showMobileMore
-                ? 'nx-accent-text'
+                ? 'text-[var(--nx-text)]'
                 : 'nx-text-muted'
             }`}
           >
-            <MoreHorizontal className="h-5 w-5" />
+            {renderServiceIconBadge('more', MoreHorizontal, {
+              active: activeTab === 'nexai' || activeTab === 'calls' || activeTab === 'activity' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'nextcloud' || activeTab === 'admin-chat' || activeTab === 'security' || activeTab === 'settings' || showMobileMore,
+              size: 'md'
+            })}
             <span>More</span>
           </button>
         </nav>
@@ -2687,11 +2723,11 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[11px] font-medium ${
-                  activeTab === item.id ? 'nx-accent-text' : 'nx-text-muted'
+                className={`group flex flex-col items-center gap-1 px-3 py-1 rounded-xl text-[11px] font-semibold ${
+                  activeTab === item.id ? 'text-[var(--nx-text)]' : 'nx-text-muted'
                 }`}
               >
-                <Icon className="h-4 w-4" />
+                {renderServiceIconBadge(item.id, Icon, { active: activeTab === item.id, size: 'sm' })}
                 <span>{item.label}</span>
               </button>
             );
@@ -2782,9 +2818,7 @@ export default function App() {
                         : 'nx-subtle border-[var(--nx-border)]'
                     }`}
                   >
-                    <span className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${active ? 'bg-white/15 text-white' : item.color}`}>
-                      <Icon className="h-4 w-4" />
-                    </span>
+                    {renderServiceIconBadge(item.id, Icon, { active, size: 'lg' })}
                     <span className="truncate">{item.label}</span>
                   </button>
                 );

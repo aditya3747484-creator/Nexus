@@ -58,6 +58,110 @@ function formatNoteTime(ts) {
   }
 }
 
+function CatHubMascot({ playingWithBall = false, musicPlaying = false }) {
+  return (
+    <span className={`relative inline-flex items-end ${playingWithBall ? 'nx-cat-playing' : ''}`}>
+      <svg
+        width="38"
+        height="34"
+        viewBox="0 0 42 36"
+        fill="none"
+        aria-hidden="true"
+        className="overflow-visible drop-shadow-[0_2px_6px_rgba(0,0,0,0.28)]"
+      >
+        {/* Swaying tail */}
+        <path
+          className="nx-cat-tail"
+          d="M11 26 C4 25, 3 16, 7 13"
+          stroke="#f59e0b"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+        />
+
+        {/* Body */}
+        <ellipse cx="19" cy="26" rx="9.5" ry="7.2" fill="#fff7ed" stroke="#f59e0b" strokeWidth="1.2" />
+        {/* Warm tabby patch on side */}
+        <path d="M12.5 23 C14 21, 17 21.5, 16.5 25 C15 26, 12.5 25.5, 12.5 23Z" fill="#fbbf24" opacity="0.7" />
+
+        {/* Collar with tiny glowing charm */}
+        <path d="M12.5 21.5 Q19 24.2 25.5 21.5" stroke={musicPlaying ? '#10b981' : '#ec4899'} strokeWidth="2.1" strokeLinecap="round" />
+        <circle cx="19" cy="23.4" r="1.9" fill={musicPlaying ? '#34d399' : '#fbbf24'} />
+
+        {/* Head group */}
+        <g className="nx-cat-head">
+          {/* Left ear */}
+          <g className="nx-cat-ear-l">
+            <path d="M11.5 14 L9.5 5.5 L17 10.5 Z" fill="#fff7ed" stroke="#f59e0b" strokeWidth="1.1" strokeLinejoin="round" />
+            <path d="M11.6 12.2 L10.7 7.6 L15.1 10.5 Z" fill="#fda4af" />
+          </g>
+          {/* Right ear */}
+          <g className="nx-cat-ear-r">
+            <path d="M26.5 14 L28.5 5.5 L21 10.5 Z" fill="#fff7ed" stroke="#f59e0b" strokeWidth="1.1" strokeLinejoin="round" />
+            <path d="M26.4 12.2 L27.3 7.6 L22.9 10.5 Z" fill="#fda4af" />
+          </g>
+
+          {/* Face */}
+          <ellipse cx="19" cy="15.5" rx="9" ry="7.2" fill="#fff7ed" stroke="#f59e0b" strokeWidth="1.2" />
+          {/* Forehead tabby stripes */}
+          <path d="M16.6 9.3 L17.3 11.4 M19 8.7 L19 11.1 M21.4 9.3 L20.7 11.4" stroke="#f59e0b" strokeWidth="1.2" strokeLinecap="round" opacity="0.85" />
+
+          {/* Cheek blush */}
+          <ellipse cx="13.2" cy="17.2" rx="1.7" ry="1" fill="#fb7185" opacity="0.45" />
+          <ellipse cx="24.8" cy="17.2" rx="1.7" ry="1" fill="#fb7185" opacity="0.45" />
+
+          {/* Blinking eyes */}
+          <ellipse className="nx-cat-eye" cx="15.3" cy="15.2" rx="1.45" ry="1.65" fill="#1e1b4b" />
+          <ellipse className="nx-cat-eye" cx="22.7" cy="15.2" rx="1.45" ry="1.65" fill="#1e1b4b" />
+          {/* Eye sparkle */}
+          <circle cx="15.8" cy="14.6" r="0.55" fill="#ffffff" />
+          <circle cx="23.2" cy="14.6" r="0.55" fill="#ffffff" />
+
+          {/* Tiny pink nose & smile */}
+          <path d="M18.1 17 L19.9 17 L19 18 Z" fill="#f43f5e" />
+          <path d="M17.2 18.6 Q18.1 19.6 19 18.6 Q19.9 19.6 20.8 18.6" stroke="#78350f" strokeWidth="0.95" strokeLinecap="round" fill="none" />
+
+          {/* Whiskers */}
+          <path d="M10.8 16.2 L7.2 15.6 M10.9 17.6 L7.5 18.1" stroke="#d97706" strokeWidth="0.85" strokeLinecap="round" opacity="0.8" />
+          <path d="M27.2 16.2 L30.8 15.6 M27.1 17.6 L30.5 18.1" stroke="#d97706" strokeWidth="0.85" strokeLinecap="round" opacity="0.8" />
+        </g>
+
+        {/* Paws */}
+        <ellipse cx="14.5" cy="31.5" rx="2.7" ry="1.8" fill="#fff7ed" stroke="#f59e0b" strokeWidth="1" />
+        <g className={playingWithBall ? 'nx-cat-paw-bat' : ''}>
+          <ellipse
+            cx={playingWithBall ? 25.5 : 23.5}
+            cy={playingWithBall ? 28.5 : 31.5}
+            rx="2.7"
+            ry="1.8"
+            fill="#fff7ed"
+            stroke="#f59e0b"
+            strokeWidth="1"
+          />
+        </g>
+      </svg>
+
+      {/* Bouncing red yarn ball shown when there is a notification */}
+      {playingWithBall && (
+        <span className="nx-cat-ball-wrap absolute -right-2.5 bottom-0.5 pointer-events-none">
+          <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true" className="nx-cat-ball-spin drop-shadow-[0_2px_6px_rgba(239,68,68,0.65)]">
+            <circle cx="9" cy="9" r="7.5" fill="url(#nxRedBallGrad)" />
+            <path d="M3 8.5 Q9 4 15 9.5" stroke="#fecaca" strokeWidth="1.1" strokeLinecap="round" opacity="0.7" />
+            <path d="M5 13.5 Q9 7 14 4" stroke="#991b1b" strokeWidth="1" strokeLinecap="round" opacity="0.5" />
+            <circle cx="6.2" cy="5.8" r="1.5" fill="#ffffff" opacity="0.72" />
+            <defs>
+              <radialGradient id="nxRedBallGrad" cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stopColor="#ff6b6b" />
+                <stop offset="55%" stopColor="#ef4444" />
+                <stop offset="100%" stopColor="#b91c1c" />
+              </radialGradient>
+            </defs>
+          </svg>
+        </span>
+      )}
+    </span>
+  );
+}
+
 export default function FloatingNotesWidget({
   currentUser,
   currentTrack,
@@ -647,7 +751,7 @@ export default function FloatingNotesWidget({
 
   return (
     <>
-      {/* Global Draggable Floating Heart Hub Button */}
+      {/* Global Draggable Floating Cat Hub Button */}
       <button
         ref={btnRef}
         type="button"
@@ -657,24 +761,26 @@ export default function FloatingNotesWidget({
         onPointerCancel={handlePointerUp}
         onClick={handleBtnClick}
         style={pos ? { left: `${pos.x}px`, top: `${pos.y}px` } : undefined}
-        title="Heart Hub: Notes & Music (drag to move anywhere)"
-        aria-label="Open Heart Hub (Notes & Music)"
-        className={`fixed z-50 touch-none select-none cursor-grab active:cursor-grabbing inline-flex items-center gap-1.5 px-3 py-2 rounded-full nx-accent-bg text-xs font-semibold shadow-lg backdrop-blur-md transition-transform hover:scale-105 ${
+        title="Cat Hub: Notes, Music & Quick Chat (drag to move anywhere)"
+        aria-label="Open Cat Hub (Notes, Music & Quick Chat)"
+        className={`fixed z-50 touch-none select-none cursor-grab active:cursor-grabbing group inline-flex items-center gap-1.5 pl-2 pr-2.5 py-1.5 rounded-full border border-white/25 bg-gradient-to-br from-emerald-500/85 via-sky-500/85 to-violet-500/85 text-white text-xs font-semibold shadow-xl shadow-indigo-500/25 backdrop-blur-md transition-transform hover:scale-105 ${
           pos ? '' : 'bottom-24 right-3 md:bottom-6 md:right-5'
-        }`}
+        } ${unreadChatCount > 0 || hasNewPartnerNote ? 'ring-2 ring-rose-400/70 shadow-rose-500/35' : ''}`}
       >
-        <Heart className={`h-3.5 w-3.5 fill-current ${isPlaying ? 'animate-pulse' : ''}`} />
-        <span className="hidden sm:inline">{isPlaying ? 'Playing' : 'Hub'}</span>
+        <CatHubMascot playingWithBall={unreadChatCount > 0 || hasNewPartnerNote} musicPlaying={isPlaying} />
+        <span className="hidden sm:inline tracking-tight drop-shadow-xs">
+          {isPlaying ? 'Playing' : 'Cat Hub'}
+        </span>
         {unreadChatCount > 0 ? (
-          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center animate-bounce">
+          <span className="absolute -top-1.5 -right-1 min-w-[20px] h-[20px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-md ring-2 ring-white/80 animate-bounce">
             {unreadChatCount > 9 ? '9+' : unreadChatCount}
           </span>
         ) : hasNewPartnerNote ? (
-          <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[9px] font-extrabold uppercase tracking-wide animate-bounce">
+          <span className="absolute -top-2 -right-1.5 px-1.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[9px] font-extrabold uppercase tracking-wide shadow-md ring-1 ring-white/70 animate-bounce">
             Note
           </span>
         ) : (partnerLiveNote || myLiveNote) ? (
-          <span className="h-2 w-2 rounded-full bg-emerald-300 animate-pulse" />
+          <span className="h-2 w-2 rounded-full bg-emerald-300 ring-2 ring-white/60 animate-pulse" />
         ) : null}
       </button>
 
@@ -788,7 +894,7 @@ export default function FloatingNotesWidget({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                aria-label="Close Heart Hub"
+                aria-label="Close Cat Hub"
                 className="p-1.5 rounded-lg nx-text-muted hover:bg-black/5 dark:hover:bg-white/10"
               >
                 <X className="h-4 w-4" />
