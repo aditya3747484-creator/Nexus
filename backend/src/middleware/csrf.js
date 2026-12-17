@@ -19,7 +19,8 @@ export function csrfProtection(req, res, next) {
   // Public unauthenticated endpoints (login & recovery) do not yet have a session CSRF token
   if (
     req.path === '/api/auth/login' ||
-    req.path === '/api/auth/recovery/reset'
+    req.path === '/api/auth/recovery/reset' ||
+    req.path.startsWith('/api/secondary/')
   ) {
     return next();
   }
