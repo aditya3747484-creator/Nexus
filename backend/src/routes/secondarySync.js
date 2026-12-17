@@ -800,7 +800,11 @@ export async function probeSecondaryHealth(cfg, { light = false } = {}) {
   }
 }
 
-export async function runSecondarySyncAndTrim({ forcePrune = false } = {}) {
+let syncInFlight = false;
+export async function runSecondarySyncAndTrim({ forcePrune = false, full = false } = {}) {
+  if (syncInFlight) return { ok: true, skipped: true, statusText: 'Sync already in progress.' };
+  syncInFlight = true;
+  try {
   if (process.env.RENDER || process.env.IS_SECONDARY_SERVER) {
     return { ok: false, error: 'Sync must be triggered from the Primary (Fedora) server.' };
   }
@@ -1005,6 +1009,7 @@ export async function runSecondarySyncAndTrim({ forcePrune = false } = {}) {
         const impData = await impResp.json().catch(() => null);
         pushedMsgs += Number(impData?.insertedMessages || 0);
         if (typeof impData?.dbMb === 'number') secondaryDbMb = impData.dbMb;
+        if (!full) break;
         offset += BATCH;
         if (msgBatch.rows.length < BATCH) break;
       }
@@ -1040,6 +1045,9 @@ export async function runSecondarySyncAndTrim({ forcePrune = false } = {}) {
   );
 
   return { ok: true, importedMsgs, importedStories, prunedCount, secondaryDbMb, statusText };
+  } finally {
+    syncInFlight = false;
+  }
 }
 
 // ---------- Admin Endpoints ----------
@@ -1113,7 +1121,7 @@ secondaryAdminRouter.put('/config', async (req, res, next) => {
 secondaryAdminRouter.post('/sync-now', async (req, res, next) => {
   try {
     const forcePrune = Boolean(req.body?.forcePrune);
-    const result = await runSecondarySyncAndTrim({ forcePrune });
+    const result = await runSecondarySyncAndTrim({ forcePrune, full: req.body?.full !== false });
     if (!result.ok) return res.status(502).json(result);
     return res.status(200).json(result);
   } catch (err) {
@@ -1299,22 +1307,45 @@ secondaryAdminRouter.post('/restart', async (_req, res, next) => {
   }
 });
 
-// ---------- Background 10-Minute Keep-Alive & 400MB Auto-Sync Loop ----------
+// ---------- Background Auto-Sync (2 min) + 10-Minute Keep-Alive Loop ----------
 let workerStarted = false;
 export function startSecondaryKeepAliveWorker() {
   if (workerStarted) return;
+  if (process.env.RENDER || process.env.IS_SECONDARY_SERVER) return;
   workerStarted = true;
+
+  const TWO_MIN_MS = 2 * 60 * 1000;
   const TEN_MIN_MS = 10 * 60 * 1000;
+
+  // 1. Immediately sync when Fedora boots/restarts so chats sent on Secondary appear right away
+  setTimeout(async () => {
+    try {
+      const cfg = await getConfig();
+      if (cfg?.secondary_url && cfg.sync_secret) {
+        await runSecondarySyncAndTrim({ forcePrune: false, full: false });
+      }
+    } catch {
+      // Non-fatal on startup
+    }
+  }, 8000);
+
+  // 2. Fast bidirectional incremental auto-sync every 2 minutes so both servers stay unified
   setInterval(async () => {
     try {
       const cfg = await getConfig();
-      if (!cfg?.secondary_url) return;
-      if (cfg.keep_alive_enabled) {
-        const probe = await probeSecondaryHealth(cfg, { light: true });
-        if (probe.online && typeof probe.dbMb === 'number' && probe.dbMb >= Number(cfg.max_db_mb || 400)) {
-          await runSecondarySyncAndTrim({ forcePrune: true });
-        }
-      }
+      if (!cfg?.secondary_url || !cfg.sync_secret) return;
+      await runSecondarySyncAndTrim({ forcePrune: false, full: false });
+    } catch {
+      // Ignore transient background errors
+    }
+  }, TWO_MIN_MS);
+
+  // 3. Light 10-minute keep-alive ping (keeps Render awake without waking Neon when idle)
+  setInterval(async () => {
+    try {
+      const cfg = await getConfig();
+      if (!cfg?.secondary_url || !cfg.keep_alive_enabled) return;
+      await probeSecondaryHealth(cfg, { light: true });
     } catch {
       // Ignore background errors
     }
