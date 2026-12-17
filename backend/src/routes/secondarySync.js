@@ -815,7 +815,11 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
   }
 
   const secret = getPeerSecret(cfg.sync_secret);
-  const sinceIso = cfg.last_sync_at ? new Date(cfg.last_sync_at).toISOString() : new Date(0).toISOString();
+  const sinceIso = full
+    ? new Date(0).toISOString()
+    : cfg.last_sync_at
+      ? new Date(Math.max(0, new Date(cfg.last_sync_at).getTime() - 10 * 60 * 1000)).toISOString()
+      : new Date(0).toISOString();
 
   const expResp = await fetch(`${baseUrl}/api/secondary/export?since=${encodeURIComponent(sinceIso)}`, {
     method: 'GET',
@@ -842,6 +846,7 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
   let prunedCount = 0;
   let pushedMsgs = 0;
   let pushedStories = 0;
+  let pushError = '';
   const maxMb = Number(cfg.max_db_mb || 400);
   const safeCapMb = Math.max(50, maxMb - 15);
 
@@ -959,7 +964,7 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
 
       // Batch push messages + photos/voice notes/attachments + reactions (newest first) until all synced or Secondary hits safeCapMb
       let offset = 0;
-      const BATCH = 60;
+      const BATCH = 20;
       while (secondaryDbMb === null || secondaryDbMb < safeCapMb) {
         const msgBatch = await pool.query(
           `SELECT id, sender_id, recipient_id, body, reply_to_id, client_message_id,
@@ -1005,7 +1010,12 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
           }),
           signal: AbortSignal.timeout(45000)
         });
-        if (!impResp.ok) break;
+        if (!impResp.ok) {
+          const et = await impResp.text().catch(() => '');
+          pushError = `Push HTTP ${impResp.status}: ${et.slice(0, 80)}`;
+          console.error('[secondary-sync]', pushError);
+          break;
+        }
         const impData = await impResp.json().catch(() => null);
         pushedMsgs += Number(impData?.insertedMessages || 0);
         if (typeof impData?.dbMb === 'number') secondaryDbMb = impData.dbMb;
@@ -1013,8 +1023,9 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
         offset += BATCH;
         if (msgBatch.rows.length < BATCH) break;
       }
-    } catch {
-      // Non-fatal; status reflects whatever completed
+    } catch (err) {
+      pushError = `Push failed: ${err?.message || 'unknown error'}`;
+      console.error('[secondary-sync]', pushError);
     }
   }
 
@@ -1036,7 +1047,7 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
     }
   }
 
-  const statusText = `Synced +${importedMsgs} msgs, +${importedStories} stories${prunedCount ? ` · trimmed ${prunedCount} old rows` : ''}`;
+  const statusText = `Pulled +${importedMsgs} / Pushed +${pushedMsgs} msgs, +${importedStories} stories${prunedCount ? ` · trimmed ${prunedCount}` : ''}${pushError ? ` · ERR: ${pushError}` : ''}`;
   await pool.query(
     `UPDATE secondary_server_config
      SET last_sync_at = NOW(), last_sync_status = $1, last_secondary_db_mb = COALESCE($2, last_secondary_db_mb), updated_at = NOW()
@@ -1044,7 +1055,7 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
     [statusText, secondaryDbMb]
   );
 
-  return { ok: true, importedMsgs, importedStories, prunedCount, secondaryDbMb, statusText };
+  return { ok: true, importedMsgs, pushedMsgs, importedStories, prunedCount, secondaryDbMb, pushError: pushError || null, statusText };
   } finally {
     syncInFlight = false;
   }
