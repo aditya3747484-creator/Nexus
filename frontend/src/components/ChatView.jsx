@@ -662,7 +662,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           const cachedMsgs = localStorage.getItem(`nexus_cached_msgs_${currentUser.id}`);
           if (cachedMsgs) setMessages(JSON.parse(cachedMsgs));
         }
-        setOfflineMode(true);
+        if (!getServerStatus().online) setOfflineMode(true);
         setTimeout(() => scrollToBottom('auto'), 40);
       } catch {
         setError(err.message);
@@ -715,6 +715,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           });
           setOfflineMode(false);
         } catch (fedoraErr) {
+          if (getServerStatus().online || getSecondaryConfig().secondaryUrl) break;
           const sess = relaySession || (await loadCachedRelaySession());
           const canUseRelay =
             sess?.token &&
@@ -870,7 +871,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     };
 
     const pollRelay = async () => {
-      if (cancelled || document.visibilityState === 'hidden' || getServerStatus().online) return;
+      if (cancelled || document.visibilityState === 'hidden' || getServerStatus().online || getSecondaryConfig().secondaryUrl) return;
       const sess = relaySession || (await loadCachedRelaySession());
       if (!sess?.token || !sess?.relayUrl) {
         if (!cancelled) setRelayStatus('no_token');
@@ -890,6 +891,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     };
 
     (async () => {
+      if (getServerStatus().online || getSecondaryConfig().secondaryUrl) return;
       const sess = relaySession || (await loadCachedRelaySession());
       if (cancelled) return;
       if (sess?.token && sess?.relayUrl) {
@@ -1564,7 +1566,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
         }
         const sess = relaySession || (await loadCachedRelaySession());
 
-        const serverDefinitelyDown = !getServerStatus().online;
+        const serverDefinitelyDown = !getServerStatus().online && !getSecondaryConfig().secondaryUrl;
         if (serverDefinitelyDown && !hasAttachments && sess?.token && sess?.relayUrl && (partner?.id || sess.partnerId)) {
           try {
             await submitToRelay(sess, {
@@ -1644,7 +1646,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           }
           return next;
         });
-        setOfflineMode(true);
+        if (!getServerStatus().online && !getSecondaryConfig().secondaryUrl) setOfflineMode(true);
         setTimeout(() => scrollToBottom('smooth'), 40);
       } else {
         if (!hasAttachments) {
