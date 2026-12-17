@@ -69,7 +69,7 @@ import {
   getOrCreateDeviceId
 } from '../utils/relayClient.js';
 import { saveRelayMessages, getRelayMessages, nextClientSeq } from '../utils/relayDb.js';
-import { getServerStatus, subscribeServerStatus, markServerOfflineNow } from '../utils/serverHealth.js';
+import { getServerStatus, subscribeServerStatus, markServerOfflineMaybe, checkServerHealthNow } from '../utils/serverHealth.js';
 
 const QUICK_REACTIONS = ['❤️', '😂', '😮', '😢', '🙏', '👍', '🔥'];
 
@@ -802,8 +802,13 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     const probe = async () => {
       if (document.visibilityState === 'hidden') return;
       try {
-        await apiFetch('/api/health', { timeoutMs: 5000 });
-        loadConversation();
+        const st = await checkServerHealthNow();
+        if (st?.online) {
+          setOfflineMode(false);
+          setRelayStatus('idle');
+          flushOutbox();
+          loadConversation();
+        }
       } catch {
         // Still offline
       }
@@ -865,7 +870,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     };
 
     const pollRelay = async () => {
-      if (cancelled || document.visibilityState === 'hidden') return;
+      if (cancelled || document.visibilityState === 'hidden' || getServerStatus().online) return;
       const sess = relaySession || (await loadCachedRelaySession());
       if (!sess?.token || !sess?.relayUrl) {
         if (!cancelled) setRelayStatus('no_token');
@@ -1555,11 +1560,12 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
 
       if (isNetworkOrServerDown) {
         if (err.message !== 'Server offline - routing via Relay') {
-          markServerOfflineNow();
+          markServerOfflineMaybe();
         }
         const sess = relaySession || (await loadCachedRelaySession());
 
-        if (!hasAttachments && sess?.token && sess?.relayUrl && (partner?.id || sess.partnerId)) {
+        const serverDefinitelyDown = !getServerStatus().online;
+        if (serverDefinitelyDown && !hasAttachments && sess?.token && sess?.relayUrl && (partner?.id || sess.partnerId)) {
           try {
             await submitToRelay(sess, {
               client_message_id: clientMessageId,

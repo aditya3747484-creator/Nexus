@@ -156,8 +156,9 @@ export function markServerOnline() {
 }
 
 export function markServerOfflineNow() {
-  consecutiveFailures = 2;
-  setState(false, 'relay', false);
+  // Never yank a healthy Primary or Secondary straight into Cloud Relay.
+  // Let the spaced hysteresis probe verify whether both servers are actually down.
+  markServerOfflineMaybe();
 }
 
 export function applyRoutingModeNow({ secondaryUrl, routingMode } = {}) {
