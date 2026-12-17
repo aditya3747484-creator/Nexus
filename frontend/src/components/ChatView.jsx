@@ -779,7 +779,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
         ensureRelaySession(currentUser.id).then((sess) => { if (sess) setRelaySession(sess); });
       });
     }
-  }, [socketConnected, flushOutbox]);
+  }, [socketConnected, flushOutbox, socketEpoch]);
 
   useEffect(() => {
     let wasOnline = getServerStatus().online;
@@ -1117,10 +1117,10 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
       setTimeout(() => scrollToBottom('smooth'), 50);
     };
 
-    const onMessagesRead = ({ messageIds, readAt }) => {
-      const idSet = new Set(messageIds);
+    const onMessagesRead = ({ messageIds = [], readAt }) => {
+      const idSet = new Set(messageIds.map((id) => String(id)));
       setMessages((prev) =>
-        prev.map((m) => (idSet.has(m.id) ? { ...m, readAt } : m))
+        prev.map((m) => (idSet.has(String(m.id)) ? { ...m, readAt, deliveryStatus: 'read' } : m))
       );
     };
 
@@ -1196,7 +1196,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
       socket.off('message:scheduled_sent', onScheduledSent);
       socket.off('chat:cleared', onChatCleared);
     };
-  }, [currentUser.id, scrollToBottom, markMessagesRead]);
+  }, [currentUser.id, scrollToBottom, markMessagesRead, socketEpoch]);
 
   useEffect(() => {
     if (!showSearch || searchQuery.trim().length < 2) {
@@ -3117,7 +3117,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
               )}
               <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-80">
                 <Clock className="h-3 w-3" />
-                <span>Queued · Waiting for Relay</span>
+                <span>{getSecondaryConfig().secondaryUrl ? 'Queued · Syncing to server…' : 'Queued · Waiting for Relay'}</span>
               </div>
             </div>
           </div>
