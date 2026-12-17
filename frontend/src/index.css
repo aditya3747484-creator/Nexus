@@ -838,17 +838,11 @@ html[data-layout="minimal"] .nx-card-interactive {
 @keyframes nxServiceReveal {
   0% {
     opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.985);
-    filter: blur(2px);
-  }
-  65% {
-    opacity: 1;
-    filter: blur(0);
+    transform: translate3d(0, 10px, 0) scale(0.992);
   }
   100% {
     opacity: 1;
     transform: none;
-    filter: none;
   }
 }
 
@@ -871,33 +865,23 @@ html[data-layout="minimal"] .nx-card-interactive {
 
 @keyframes nxServiceGlowPulse {
   0% {
-    opacity: 0.55;
-    transform: scale(0.92);
+    opacity: 0.45;
   }
   100% {
     opacity: 0;
-    transform: scale(1.18);
-  }
-}
-
-@keyframes nxCardFloatIn {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 12px, 0) scale(0.975);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
   }
 }
 
 .nx-service-stage {
-  position: relative;
   display: flex;
   flex: 1 1 0%;
   flex-direction: column;
   min-height: 0;
-  animation: nxServiceReveal 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  height: 100%;
+  max-height: 100%;
+  width: 100%;
+  overflow: hidden;
+  animation: nxServiceReveal 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .nx-service-stage::before {
@@ -917,19 +901,13 @@ html[data-layout="minimal"] .nx-card-interactive {
 .nx-service-stage::after {
   content: '';
   position: fixed;
-  inset: -12%;
+  inset: 0;
   z-index: 0;
   pointer-events: none;
   background: radial-gradient(circle at 50% 18%, var(--nx-service-ambient, rgba(139, 92, 246, 0.14)), transparent 58%);
-  animation: nxServiceGlowPulse 620ms ease-out both;
+  animation: nxServiceGlowPulse 550ms ease-out both;
 }
 
-.nx-service-stage > * {
-  position: relative;
-  z-index: 1;
-}
-
-/* Smooth tactile lift on cards inside every service */
 .nx-card {
   transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
               box-shadow 220ms ease,
@@ -942,10 +920,6 @@ html[data-layout="minimal"] .nx-card-interactive {
   }
 }
 
-.nx-service-stage .nx-card {
-  animation: nxCardFloatIn 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 .nx-service-stage button {
   transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
               background-color 180ms ease,
@@ -955,14 +929,13 @@ html[data-layout="minimal"] .nx-card-interactive {
 }
 
 .nx-service-stage button:active:not(:disabled) {
-  transform: scale(0.965);
+  transform: scale(0.97);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .nx-service-stage,
   .nx-service-stage::before,
-  .nx-service-stage::after,
-  .nx-service-stage .nx-card {
+  .nx-service-stage::after {
     animation: none !important;
   }
   .nx-card,
