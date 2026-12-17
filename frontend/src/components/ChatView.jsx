@@ -1,4 +1,4 @@
-import { resolveAuthMediaUrl } from '../utils/serverConfig.js';
+import { resolveAuthMediaUrl, getSecondaryConfig } from '../utils/serverConfig.js';
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { getSocket } from '../utils/socket.js';
 import {
@@ -1505,7 +1505,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           : trimmed;
       clientSequenceNumber = await nextClientSeq(currentUser.id);
 
-      if (!getServerStatus().online || !socketConnected) {
+      if (!getServerStatus().online) {
         throw new Error('Server offline - routing via Relay');
       }
 
