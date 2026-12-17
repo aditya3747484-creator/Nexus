@@ -16,7 +16,9 @@ import {
 import { apiFetch, setCsrfToken, setSessionToken } from '../api/client.js';
 import { loginViaRelay } from '../utils/relayClient.js';
 import { getApiBase, setCustomServerUrl } from '../utils/serverConfig.js';
-import { checkServerHealthNow, subscribeServerStatus } from '../utils/serverHealth.js';
+import { checkServerHealthNow, subscribeServerStatus, markServerOnline } from '../utils/serverHealth.js';
+import { getSecondaryConfig, isUsingSecondary, setActiveServerTarget } from '../utils/serverConfig.js';
+import { resetSocketForServerSwitch } from '../utils/socket.js';
 import { APP_VERSION } from '../utils/appVersion.js';
 import NexusLogoAnimated from './NexusLogoAnimated.jsx';
 
@@ -72,6 +74,34 @@ export default function LoginPage({ darkMode, onToggleTheme, onLoginSuccess }) {
         err.isNonJsonApi;
 
       if (fedoraUnreachable) {
+        const secCfg = getSecondaryConfig();
+        if (secCfg?.secondaryUrl && secCfg.routingMode !== 'primary' && !isUsingSecondary()) {
+          try {
+            const secResp = await fetch(`${secCfg.secondaryUrl}/api/auth/login`, {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username, password }),
+              signal: AbortSignal.timeout(25000)
+            });
+            const secData = await secResp.json().catch(() => ({}));
+            if (secResp.ok && secData?.user) {
+              setActiveServerTarget('secondary');
+              resetSocketForServerSwitch();
+              markServerOnline();
+              setCsrfToken(secData.csrfToken);
+              if (secData.sessionToken) setSessionToken(secData.sessionToken);
+              onLoginSuccess(secData.user);
+              return;
+            }
+            if (secResp.status >= 400 && secResp.status < 500 && secData?.error) {
+              setError(secData.error);
+              return;
+            }
+          } catch {
+            // Secondary unreachable too — fall through to Cloud Relay
+          }
+        }
         try {
           const relayData = await loginViaRelay(username, password);
           onLoginSuccess(relayData.user);

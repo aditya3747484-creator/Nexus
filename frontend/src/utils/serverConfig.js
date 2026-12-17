@@ -1,4 +1,5 @@
 const DEFAULT_FEDORA_URL = 'https://fedora.tailb01a30.ts.net:8443';
+const DEFAULT_SECONDARY_URL = 'https://nexus-secondary.onrender.com';
 const STORAGE_KEY = 'nexus_server_url';
 const SECONDARY_CONFIG_KEY = 'nexus_secondary_config';
 const ACTIVE_TARGET_KEY = 'nexus_active_target';
@@ -36,14 +37,14 @@ export function getPrimaryApiBase() {
 export function getSecondaryConfig() {
   try {
     const raw = localStorage.getItem(SECONDARY_CONFIG_KEY);
-    if (!raw) return { secondaryUrl: '', routingMode: 'auto' };
+    if (!raw) return { secondaryUrl: DEFAULT_SECONDARY_URL, routingMode: 'auto' };
     const parsed = JSON.parse(raw);
     return {
-      secondaryUrl: String(parsed?.secondaryUrl || '').trim().replace(/\/+$/, ''),
+      secondaryUrl: String(parsed?.secondaryUrl || '').trim().replace(/\/+$/, '') || DEFAULT_SECONDARY_URL,
       routingMode: ['auto', 'primary', 'secondary'].includes(parsed?.routingMode) ? parsed.routingMode : 'auto'
     };
   } catch {
-    return { secondaryUrl: '', routingMode: 'auto' };
+    return { secondaryUrl: DEFAULT_SECONDARY_URL, routingMode: 'auto' };
   }
 }
 
