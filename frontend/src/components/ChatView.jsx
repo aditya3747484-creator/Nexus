@@ -1518,7 +1518,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
 
       const sentRes = await apiFetch('/api/messages', {
         method: 'POST',
-        timeoutMs: hasAttachments ? 14000 : (getServerStatus().isSecondary ? 8000 : 3500),
+        timeoutMs: hasAttachments ? 15000 : 8000,
         body: JSON.stringify({
           body: outboundBody,
           replyToId: prevReplyTo ? prevReplyTo.id : null,

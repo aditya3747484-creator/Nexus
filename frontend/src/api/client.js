@@ -103,7 +103,7 @@ export async function apiFetch(path, options = {}) {
     res = await singleFetch(path, options, method, buildHeaders(), timeoutMs, usePrimary);
   } catch (err) {
     // Automatic 1-retry on transient GET network/Tailscale blips on mobile
-    markServerOfflineMaybe();
+    if (!(err?.name === 'AbortError' && options.signal?.aborted)) markServerOfflineMaybe();
     if (method === 'GET' && knownOnline && !options.signal) {
       await new Promise((r) => setTimeout(r, 600));
       res = await singleFetch(path, options, method, buildHeaders(), timeoutMs, usePrimary);
@@ -144,7 +144,7 @@ export async function apiFetch(path, options = {}) {
   }
 
   if (path.startsWith('/api/') && !isJson) {
-    markServerOfflineMaybe();
+    if (!(err?.name === 'AbortError' && options.signal?.aborted)) markServerOfflineMaybe();
     const err = new Error('API backend unavailable on this host');
     err.status = 502;
     err.isNonJsonApi = true;

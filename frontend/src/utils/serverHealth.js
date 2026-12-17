@@ -8,8 +8,13 @@ import {
 import { getSocket, resetSocketForServerSwitch } from './socket.js';
 
 const DEFAULT_RELAY_URL = 'https://nexus-relay.aditya-nexus-2026.workers.dev';
-const PRIMARY_PROBE_TIMEOUT_MS = 6000;
+const PRIMARY_PROBE_TIMEOUT_MS = 6500;
 const PRIMARY_FAILURES_BEFORE_FAILOVER = 3;
+const PRIMARY_FAILURE_SPACING_MS = 3500;
+const PRIMARY_SUCCESSES_TO_RETURN = 2;
+const PRIMARY_SUCCESS_SPACING_MS = 3000;
+const SWITCH_COOLDOWN_MS = 6000;
+const SOFT_PROBE_DEBOUNCE_MS = 4000;
 
 async function probeRelayHealth() {
   const controller = new AbortController();
@@ -61,9 +66,33 @@ let currentState = {
 const listeners = new Set();
 let inFlightProbe = null;
 let monitorStarted = false;
+let isSwitching = false;
 let consecutiveFailures = 0;
 let primaryConsecutiveFailures = 0;
+let primaryConsecutiveSuccesses = 0;
+let lastPrimaryFailureAt = 0;
+let lastPrimarySuccessAt = 0;
+let lastSwitchAt = 0;
+let lastSoftProbeAt = 0;
 let lastPrimaryPolicyCheckAt = 0;
+let pendingRetryTimer = null;
+
+function clearRetryTimer() {
+  if (pendingRetryTimer) {
+    clearTimeout(pendingRetryTimer);
+    pendingRetryTimer = null;
+  }
+}
+
+function scheduleRetry(delayMs, opts = {}) {
+  clearRetryTimer();
+  pendingRetryTimer = setTimeout(() => {
+    pendingRetryTimer = null;
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      checkServerHealthNow(opts);
+    }
+  }, delayMs);
+}
 
 function notify() {
   for (const fn of listeners) {
@@ -87,6 +116,21 @@ function setState(nextOnline, nextMode, nextIsSecondary = isUsingSecondary()) {
     checkedAt: Date.now()
   };
   if (changed) notify();
+}
+
+function performSwitch(target) {
+  const switched = setActiveServerTarget(target);
+  if (!switched) return false;
+  isSwitching = true;
+  lastSwitchAt = Date.now();
+  try {
+    resetSocketForServerSwitch();
+  } finally {
+    setTimeout(() => {
+      isSwitching = false;
+    }, 800);
+  }
+  return true;
 }
 
 export function getServerStatus() {
@@ -117,99 +161,120 @@ export function markServerOfflineNow() {
 }
 
 export function applyRoutingModeNow({ secondaryUrl, routingMode } = {}) {
+  clearRetryTimer();
   const next = saveSecondaryConfig({
     secondaryUrl: secondaryUrl ?? getSecondaryConfig().secondaryUrl,
     routingMode: routingMode ?? getSecondaryConfig().routingMode
   });
   primaryConsecutiveFailures = 0;
+  primaryConsecutiveSuccesses = 0;
+  consecutiveFailures = 0;
   lastPrimaryPolicyCheckAt = 0;
+  lastSwitchAt = 0;
 
-  if (next.routingMode === 'primary') {
-    const switched = setActiveServerTarget('primary');
-    if (switched) resetSocketForServerSwitch();
-    setState(true, 'online', false);
-  } else if (next.routingMode === 'secondary' && next.secondaryUrl) {
-    const switched = setActiveServerTarget('secondary');
-    if (switched) resetSocketForServerSwitch();
+  if (next.routingMode === 'secondary' && next.secondaryUrl) {
+    performSwitch('secondary');
     setState(true, 'online', true);
   } else {
-    const switched = setActiveServerTarget('primary');
-    if (switched) resetSocketForServerSwitch();
+    performSwitch('primary');
     setState(true, 'online', false);
   }
 
-  checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS, forcePrimaryCheck: true });
+  checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS, forcePrimaryCheck: true, bypassCooldown: true });
   return next;
 }
 
 export async function checkServerHealthNow({
   timeoutMs = PRIMARY_PROBE_TIMEOUT_MS,
   forceImmediateOffline = false,
-  forcePrimaryCheck = false
+  forcePrimaryCheck = false,
+  bypassCooldown = false
 } = {}) {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    clearRetryTimer();
     consecutiveFailures = 2;
     setState(false, 'offline', false);
     return currentState;
   }
 
   if (inFlightProbe) return inFlightProbe;
+  if (!bypassCooldown && (isSwitching || Date.now() - lastSwitchAt < SWITCH_COOLDOWN_MS)) {
+    return currentState;
+  }
 
-  const effectivePrimaryTimeout = Math.max(5000, timeoutMs);
+  const effectivePrimaryTimeout = Math.max(5500, timeoutMs);
 
   inFlightProbe = (async () => {
     const primaryHealthUrl = resolvePrimaryApiUrl('/api/health');
     let secCfg = getSecondaryConfig();
 
-    // Always check Fedora primary in 'auto' or 'primary' mode; periodically in forced 'secondary' mode
     const shouldCheckPrimaryPolicy =
       forcePrimaryCheck ||
       secCfg.routingMode !== 'secondary' ||
-      Date.now() - lastPrimaryPolicyCheckAt > 20000;
+      Date.now() - lastPrimaryPolicyCheckAt > 25000;
 
     if (shouldCheckPrimaryPolicy) {
       lastPrimaryPolicyCheckAt = Date.now();
       const primary = await probeHealthEndpoint(primaryHealthUrl, effectivePrimaryTimeout);
+
       if (primary.ok) {
         primaryConsecutiveFailures = 0;
         consecutiveFailures = 0;
 
         // Only trust routing policy from the real Primary (Fedora) instance
-        if (!primary.data?.isSecondaryInstance && primary.data?.secondaryRouting?.secondaryUrl) {
+        if (!primary.data?.isSecondaryInstance && primary.data?.secondaryRouting) {
           secCfg = saveSecondaryConfig(primary.data.secondaryRouting);
         }
 
-        const wantSecondary =
-          secCfg.routingMode === 'secondary' && Boolean(secCfg.secondaryUrl);
-        if (wantSecondary) {
+        // Forced Secondary mode by Admin
+        if (secCfg.routingMode === 'secondary' && secCfg.secondaryUrl) {
           const sec = await probeHealthEndpoint(`${secCfg.secondaryUrl}/api/health`, 8000);
           if (sec.ok) {
-            const switched = setActiveServerTarget('secondary');
-            if (switched) resetSocketForServerSwitch();
+            performSwitch('secondary');
             setState(true, 'online', true);
             return currentState;
           }
         }
 
-        const switched = setActiveServerTarget('primary');
-        if (switched) resetSocketForServerSwitch();
+        // If currently on Secondary in 'auto' mode, require 2 spaced healthy Primary checks before switching back
+        if (secCfg.routingMode === 'auto' && isUsingSecondary() && !bypassCooldown) {
+          const now = Date.now();
+          if (now - lastPrimarySuccessAt >= PRIMARY_SUCCESS_SPACING_MS) {
+            primaryConsecutiveSuccesses += 1;
+            lastPrimarySuccessAt = now;
+          }
+          if (primaryConsecutiveSuccesses < PRIMARY_SUCCESSES_TO_RETURN) {
+            scheduleRetry(PRIMARY_SUCCESS_SPACING_MS + 200, {
+              timeoutMs: PRIMARY_PROBE_TIMEOUT_MS,
+              forcePrimaryCheck: true
+            });
+            return currentState;
+          }
+        }
+
+        primaryConsecutiveSuccesses = 0;
+        performSwitch('primary');
         setState(true, 'online', Boolean(primary.data?.isSecondaryInstance));
         return currentState;
       } else {
-        primaryConsecutiveFailures += 1;
+        primaryConsecutiveSuccesses = 0;
+        const now = Date.now();
+        if (now - lastPrimaryFailureAt >= PRIMARY_FAILURE_SPACING_MS) {
+          primaryConsecutiveFailures += 1;
+          lastPrimaryFailureAt = now;
+        }
       }
     }
 
     // Never switch to Secondary when Admin locked Routing to 'primary'
     if (secCfg.routingMode === 'primary') {
-      setActiveServerTarget('primary');
+      performSwitch('primary');
       consecutiveFailures += 1;
       if (currentState.online && !forceImmediateOffline && consecutiveFailures < 3) {
-        setTimeout(() => {
-          if (document.visibilityState === 'visible') {
-            checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS, forcePrimaryCheck: true });
-          }
-        }, 2500);
+        scheduleRetry(PRIMARY_FAILURE_SPACING_MS, {
+          timeoutMs: PRIMARY_PROBE_TIMEOUT_MS,
+          forcePrimaryCheck: true
+        });
         return currentState;
       }
       const relay = await probeRelayHealth();
@@ -217,30 +282,24 @@ export async function checkServerHealthNow({
       return currentState;
     }
 
-    // Hysteresis before switching Primary -> Secondary in 'auto' mode:
-    // Require 3 consecutive failed Primary probes so Tailscale/mobile blips never flip to Secondary.
+    // Strict hysteresis before switching Primary -> Secondary in 'auto' mode
     const canFailoverToSecondary =
       secCfg.routingMode === 'secondary' ||
       (secCfg.routingMode === 'auto' &&
         (isUsingSecondary() || primaryConsecutiveFailures >= PRIMARY_FAILURES_BEFORE_FAILOVER));
 
     if (!canFailoverToSecondary) {
-      if (document.visibilityState === 'visible') {
-        setTimeout(() => {
-          if (document.visibilityState === 'visible') {
-            checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS, forcePrimaryCheck: true });
-          }
-        }, 2500);
-      }
+      scheduleRetry(PRIMARY_FAILURE_SPACING_MS, {
+        timeoutMs: PRIMARY_PROBE_TIMEOUT_MS,
+        forcePrimaryCheck: true
+      });
       return currentState;
     }
 
-    // Try Secondary Server when explicitly selected OR Fedora failed 3 consecutive checks
     if (secCfg.secondaryUrl) {
       const sec = await probeHealthEndpoint(`${secCfg.secondaryUrl}/api/health`, 8000);
       if (sec.ok) {
-        const switched = setActiveServerTarget('secondary');
-        if (switched) resetSocketForServerSwitch();
+        performSwitch('secondary');
         consecutiveFailures = 0;
         setState(true, 'online', true);
         return currentState;
@@ -248,17 +307,12 @@ export async function checkServerHealthNow({
     }
 
     consecutiveFailures += 1;
-
     if (currentState.online && !forceImmediateOffline && consecutiveFailures < 2) {
-      setTimeout(() => {
-        if (currentState.online && document.visibilityState === 'visible') {
-          checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS });
-        }
-      }, 2000);
+      scheduleRetry(PRIMARY_FAILURE_SPACING_MS, { timeoutMs: PRIMARY_PROBE_TIMEOUT_MS });
       return currentState;
     }
 
-    setActiveServerTarget('primary');
+    performSwitch('primary');
     const relay = await probeRelayHealth();
     setState(false, relay?.ok || relay?.relay === 'online' ? 'relay' : 'offline', false);
     return currentState;
@@ -270,6 +324,10 @@ export async function checkServerHealthNow({
 }
 
 export function markServerOfflineMaybe() {
+  const now = Date.now();
+  if (isSwitching || now - lastSwitchAt < SWITCH_COOLDOWN_MS) return;
+  if (now - lastSoftProbeAt < SOFT_PROBE_DEBOUNCE_MS) return;
+  lastSoftProbeAt = now;
   checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS });
 }
 
@@ -279,7 +337,15 @@ export function startServerHealthMonitor() {
 
   let boundSocket = null;
   const onSockConnect = () => markServerOnline();
-  const onSockDisconnect = () => checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS });
+  const onSockDisconnect = (reason) => {
+    // Never trigger a failover probe when WE intentionally disconnected the socket to switch servers
+    if (reason === 'io client disconnect' || isSwitching) return;
+    markServerOfflineMaybe();
+  };
+  const onSockConnectError = () => {
+    if (isSwitching) return;
+    markServerOfflineMaybe();
+  };
   const onRoutingUpdated = (payload) => {
     if (payload && typeof payload === 'object') {
       applyRoutingModeNow({
@@ -292,14 +358,14 @@ export function startServerHealthMonitor() {
     if (boundSocket && boundSocket !== sock) {
       boundSocket.off('connect', onSockConnect);
       boundSocket.off('disconnect', onSockDisconnect);
-      boundSocket.off('connect_error', onSockDisconnect);
+      boundSocket.off('connect_error', onSockConnectError);
       boundSocket.off('server:routing_updated', onRoutingUpdated);
     }
     boundSocket = sock;
     if (!sock) return;
     sock.on('connect', onSockConnect);
     sock.on('disconnect', onSockDisconnect);
-    sock.on('connect_error', onSockDisconnect);
+    sock.on('connect_error', onSockConnectError);
     sock.on('server:routing_updated', onRoutingUpdated);
   };
 
@@ -308,36 +374,38 @@ export function startServerHealthMonitor() {
   if (socket.connected) {
     markServerOnline();
   } else {
-    checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS });
+    checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS, bypassCooldown: true });
   }
 
   window.addEventListener('nexus-server-switched', () => {
     attachSocket(getSocket());
   });
 
-  window.addEventListener('online', () => checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS, forcePrimaryCheck: true }));
+  window.addEventListener('online', () => {
+    checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS, forcePrimaryCheck: true, bypassCooldown: true });
+  });
   window.addEventListener('offline', () => {
+    clearRetryTimer();
     consecutiveFailures = 2;
     setState(false, 'offline', false);
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS });
+      markServerOfflineMaybe();
     }
   });
 
-  // Poll rapidly (5s) when offline to catch Fedora or Secondary coming up; gently (15s) when online
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     if (!currentState.online) {
       checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS, forcePrimaryCheck: true });
     }
-  }, 5000);
+  }, 6000);
 
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     if (currentState.online) {
       checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS });
     }
-  }, 15000);
+  }, 20000);
 }
