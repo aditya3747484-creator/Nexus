@@ -8,9 +8,9 @@ import {
 import { getSocket, resetSocketForServerSwitch } from './socket.js';
 
 const DEFAULT_RELAY_URL = 'https://nexus-relay.aditya-nexus-2026.workers.dev';
-const PRIMARY_PROBE_TIMEOUT_MS = 6500;
-const PRIMARY_FAILURES_BEFORE_FAILOVER = 3;
-const PRIMARY_FAILURE_SPACING_MS = 3500;
+const PRIMARY_PROBE_TIMEOUT_MS = 3800;
+const PRIMARY_FAILURES_BEFORE_FAILOVER = 2;
+const PRIMARY_FAILURE_SPACING_MS = 1800;
 const PRIMARY_SUCCESSES_TO_RETURN = 2;
 const PRIMARY_SUCCESS_SPACING_MS = 3000;
 const SWITCH_COOLDOWN_MS = 6000;
@@ -43,7 +43,10 @@ async function probeHealthEndpoint(url, timeoutMs) {
       cache: 'no-store',
       signal: controller.signal
     });
-    if (!res.ok) return { ok: false, data: null };
+    if (!res.ok) {
+      const errData = res.status === 503 ? await res.json().catch(() => null) : null;
+      return { ok: false, status: res.status, data: errData };
+    }
     const data = await res.json().catch(() => null);
     if (data?.status === 'ok') {
       return { ok: true, data };
@@ -203,7 +206,7 @@ export async function checkServerHealthNow({
     return currentState;
   }
 
-  const effectivePrimaryTimeout = Math.max(5500, timeoutMs);
+  const effectivePrimaryTimeout = Math.max(3500, timeoutMs);
 
   inFlightProbe = (async () => {
     const primaryHealthUrl = resolvePrimaryApiUrl('/api/health');
@@ -259,10 +262,14 @@ export async function checkServerHealthNow({
         return currentState;
       } else {
         primaryConsecutiveSuccesses = 0;
-        const now = Date.now();
-        if (now - lastPrimaryFailureAt >= PRIMARY_FAILURE_SPACING_MS) {
-          primaryConsecutiveFailures += 1;
-          lastPrimaryFailureAt = now;
+        if (primary.status === 503 && primary.data?.status === 'shutdown') {
+          primaryConsecutiveFailures = PRIMARY_FAILURES_BEFORE_FAILOVER;
+        } else {
+          const now = Date.now();
+          if (now - lastPrimaryFailureAt >= PRIMARY_FAILURE_SPACING_MS) {
+            primaryConsecutiveFailures += 1;
+            lastPrimaryFailureAt = now;
+          }
         }
       }
     }

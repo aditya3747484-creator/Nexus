@@ -144,6 +144,7 @@ async function importParityBundle(body) {
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   const attachments = Array.isArray(body?.attachments) ? body.attachments : [];
   const reactions = Array.isArray(body?.reactions) ? body.reactions : [];
+  const receipts = Array.isArray(body?.receipts) ? body.receipts : [];
   const stories = Array.isArray(body?.stories) ? body.stories : [];
   const activityEvents = Array.isArray(body?.activityEvents) ? body.activityEvents : [];
   const favouriteMessages = Array.isArray(body?.favouriteMessages) ? body.favouriteMessages : [];
@@ -524,6 +525,16 @@ async function importParityBundle(body) {
       [rc.message_id, rc.user_id, rc.emoji, rc.created_at || null]
     ).catch(() => {});
   }
+  for (const rr of receipts) {
+    await pool.query(
+      `INSERT INTO message_read_receipts (message_id, user_id, delivered_at, read_at)
+       VALUES ($1, $2, COALESCE($3, NOW()), $4)
+       ON CONFLICT (message_id, user_id) DO UPDATE SET
+         delivered_at = LEAST(message_read_receipts.delivered_at, EXCLUDED.delivered_at),
+         read_at = COALESCE(message_read_receipts.read_at, EXCLUDED.read_at)`,
+      [rr.message_id, rr.user_id, rr.delivered_at || null, rr.read_at || null]
+    ).catch(() => {});
+  }
   for (const fm of favouriteMessages) {
     await pool.query(
       `INSERT INTO favourite_messages (id, user_id, message_id, text, sender_label, created_at)
@@ -640,8 +651,9 @@ secondaryPeerRouter.get('/export', verifyPeerSecret, async (req, res, next) => {
     const msgIds = msgsRes.rows.map((m) => m.id);
     let attachments = [];
     let reactions = [];
+    let receipts = [];
     if (msgIds.length > 0) {
-      const [attRes, reactRes] = await Promise.all([
+      const [attRes, reactRes, recRes] = await Promise.all([
         pool.query(
           `SELECT id, message_id, attachment_type, mime_type, file_name, size_bytes, duration_seconds,
                   encode(data, 'base64') AS data_base64, created_at
@@ -652,10 +664,16 @@ secondaryPeerRouter.get('/export', verifyPeerSecret, async (req, res, next) => {
           `SELECT message_id, user_id, emoji, created_at
            FROM message_reactions WHERE message_id = ANY($1::uuid[])`,
           [msgIds]
+        ).catch(() => ({ rows: [] })),
+        pool.query(
+          `SELECT message_id, user_id, delivered_at, read_at
+           FROM message_read_receipts WHERE message_id = ANY($1::uuid[])`,
+          [msgIds]
         ).catch(() => ({ rows: [] }))
       ]);
       attachments = attRes.rows;
       reactions = reactRes.rows;
+      receipts = recRes.rows;
     }
 
     const size = await getLocalDbSizeMb();
@@ -690,6 +708,7 @@ secondaryPeerRouter.get('/export', verifyPeerSecret, async (req, res, next) => {
       messages: msgsRes.rows,
       attachments,
       reactions,
+      receipts,
       stories: storiesRes.rows,
       activityEvents: actRes.rows
     });
@@ -949,7 +968,7 @@ export async function runSecondarySyncAndTrim({ forcePrune = false } = {}) {
         if (msgBatch.rows.length === 0) break;
 
         const batchIds = msgBatch.rows.map((r) => r.id);
-        const [attBatch, reactBatch] = await Promise.all([
+        const [attBatch, reactBatch, recBatch] = await Promise.all([
           pool.query(
             `SELECT id, message_id, attachment_type, mime_type, file_name, size_bytes, duration_seconds,
                     encode(data, 'base64') AS data_base64, created_at
@@ -962,6 +981,12 @@ export async function runSecondarySyncAndTrim({ forcePrune = false } = {}) {
              FROM message_reactions
              WHERE message_id = ANY($1::uuid[])`,
             [batchIds]
+          ).catch(() => ({ rows: [] })),
+          pool.query(
+            `SELECT message_id, user_id, delivered_at, read_at
+             FROM message_read_receipts
+             WHERE message_id = ANY($1::uuid[])`,
+            [batchIds]
           ).catch(() => ({ rows: [] }))
         ]);
 
@@ -971,7 +996,8 @@ export async function runSecondarySyncAndTrim({ forcePrune = false } = {}) {
           body: JSON.stringify({
             messages: msgBatch.rows,
             attachments: attBatch.rows,
-            reactions: reactBatch.rows
+            reactions: reactBatch.rows,
+            receipts: recBatch.rows
           }),
           signal: AbortSignal.timeout(45000)
         });
