@@ -1,5 +1,5 @@
 import { io } from 'socket.io-client';
-import { getApiBase } from './serverConfig.js';
+import { getApiBase, getActiveServerTarget } from './serverConfig.js';
 import { getSessionToken } from '../api/client.js';
 
 let sharedSocket = null;
@@ -39,7 +39,7 @@ export function resetSocketForServerSwitch() {
   disconnectSharedSocket();
   const next = getSocket();
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('nexus-server-switched'));
+    window.dispatchEvent(new CustomEvent('nexus-server-switched', { detail: { target: getActiveServerTarget() } }));
   }
   return next;
 }

@@ -47,6 +47,7 @@ import {
 } from './utils/themes.js';
 import LoginPage from './components/LoginPage.jsx';
 import NexusLogoAnimated from './components/NexusLogoAnimated.jsx';
+import ServerSwitchOverlay from './components/ServerSwitchOverlay.jsx';
 import HomePage from './components/HomePage.jsx';
 import ChatView from './components/ChatView.jsx';
 import TogetherView from './components/TogetherView.jsx';
@@ -2307,6 +2308,8 @@ export default function App() {
           setStealthLocked(true);
         }} />
       )}
+
+      <ServerSwitchOverlay />
 
       {/* Draggable Floating Picture-in-Picture Nextube Window */}
       {user.role === 'user' && !isStealth && activeNextubeVideo && (activeTab !== 'nextube' || nextubePipMinimized) && (
