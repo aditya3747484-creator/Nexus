@@ -48,6 +48,95 @@ import {
 import LoginPage from './components/LoginPage.jsx';
 import NexusLogoAnimated from './components/NexusLogoAnimated.jsx';
 import ServerSwitchOverlay from './components/ServerSwitchOverlay.jsx';
+
+const SERVICE_ACCENTS = {
+  home: {
+    beam: 'linear-gradient(90deg, transparent, #34d399, #38bdf8, transparent)',
+    glow: 'rgba(52, 211, 153, 0.55)',
+    ambient: 'rgba(52, 211, 153, 0.13)'
+  },
+  chat: {
+    beam: 'linear-gradient(90deg, transparent, #6366f1, #8b5cf6, #ec4899, transparent)',
+    glow: 'rgba(99, 102, 241, 0.6)',
+    ambient: 'rgba(99, 102, 241, 0.15)'
+  },
+  calls: {
+    beam: 'linear-gradient(90deg, transparent, #10b981, #22d3ee, transparent)',
+    glow: 'rgba(16, 185, 129, 0.55)',
+    ambient: 'rgba(16, 185, 129, 0.13)'
+  },
+  music: {
+    beam: 'linear-gradient(90deg, transparent, #ec4899, #a855f7, #38bdf8, transparent)',
+    glow: 'rgba(236, 72, 153, 0.6)',
+    ambient: 'rgba(168, 85, 247, 0.16)'
+  },
+  nextube: {
+    beam: 'linear-gradient(90deg, transparent, #ef4444, #f97316, transparent)',
+    glow: 'rgba(239, 68, 68, 0.6)',
+    ambient: 'rgba(239, 68, 68, 0.14)'
+  },
+  jellyfin: {
+    beam: 'linear-gradient(90deg, transparent, #06b6d4, #8b5cf6, transparent)',
+    glow: 'rgba(6, 182, 212, 0.55)',
+    ambient: 'rgba(139, 92, 246, 0.14)'
+  },
+  nextcloud: {
+    beam: 'linear-gradient(90deg, transparent, #0ea5e9, #38bdf8, transparent)',
+    glow: 'rgba(14, 165, 233, 0.55)',
+    ambient: 'rgba(14, 165, 233, 0.13)'
+  },
+  nexai: {
+    beam: 'linear-gradient(90deg, transparent, #8b5cf6, #06b6d4, #34d399, transparent)',
+    glow: 'rgba(139, 92, 246, 0.6)',
+    ambient: 'rgba(6, 182, 212, 0.15)'
+  },
+  games: {
+    beam: 'linear-gradient(90deg, transparent, #f59e0b, #ec4899, transparent)',
+    glow: 'rgba(245, 158, 11, 0.55)',
+    ambient: 'rgba(245, 158, 11, 0.13)'
+  },
+  plans: {
+    beam: 'linear-gradient(90deg, transparent, #f43f5e, #fb923c, transparent)',
+    glow: 'rgba(244, 63, 94, 0.5)',
+    ambient: 'rgba(244, 63, 94, 0.12)'
+  },
+  collections: {
+    beam: 'linear-gradient(90deg, transparent, #a855f7, #f472b6, transparent)',
+    glow: 'rgba(168, 85, 247, 0.55)',
+    ambient: 'rgba(168, 85, 247, 0.13)'
+  },
+  together: {
+    beam: 'linear-gradient(90deg, transparent, #ec4899, #f43f5e, transparent)',
+    glow: 'rgba(236, 72, 153, 0.55)',
+    ambient: 'rgba(236, 72, 153, 0.14)'
+  },
+  admin: {
+    beam: 'linear-gradient(90deg, transparent, #8b5cf6, #6366f1, #38bdf8, transparent)',
+    glow: 'rgba(139, 92, 246, 0.6)',
+    ambient: 'rgba(139, 92, 246, 0.14)'
+  },
+  'admin-chat': {
+    beam: 'linear-gradient(90deg, transparent, #a855f7, #38bdf8, transparent)',
+    glow: 'rgba(168, 85, 247, 0.55)',
+    ambient: 'rgba(168, 85, 247, 0.13)'
+  },
+  settings: {
+    beam: 'linear-gradient(90deg, transparent, #64748b, #8b5cf6, transparent)',
+    glow: 'rgba(139, 92, 246, 0.4)',
+    ambient: 'rgba(139, 92, 246, 0.09)'
+  },
+  security: {
+    beam: 'linear-gradient(90deg, transparent, #10b981, #0ea5e9, transparent)',
+    glow: 'rgba(16, 185, 129, 0.5)',
+    ambient: 'rgba(16, 185, 129, 0.11)'
+  },
+  activity: {
+    beam: 'linear-gradient(90deg, transparent, #38bdf8, #818cf8, transparent)',
+    glow: 'rgba(56, 189, 248, 0.5)',
+    ambient: 'rgba(56, 189, 248, 0.12)'
+  }
+};
+
 import HomePage from './components/HomePage.jsx';
 import ChatView from './components/ChatView.jsx';
 import TogetherView from './components/TogetherView.jsx';
@@ -1959,7 +2048,15 @@ export default function App() {
             }}
           />
         ) : (
-          <>
+          <div
+            key={activeTab}
+            className="nx-service-stage"
+            style={{
+              '--nx-service-beam': (SERVICE_ACCENTS[activeTab] || SERVICE_ACCENTS.home).beam,
+              '--nx-service-glow': (SERVICE_ACCENTS[activeTab] || SERVICE_ACCENTS.home).glow,
+              '--nx-service-ambient': (SERVICE_ACCENTS[activeTab] || SERVICE_ACCENTS.home).ambient
+            }}
+          >
         {user.role === 'user' && activeTab === 'home' && (
           <HomePage currentUser={user} onNavigate={setActiveTab} newJellyfinItem={newJellyfinItem} layout={appLayout} />
         )}
@@ -2126,7 +2223,7 @@ export default function App() {
             onLogout={handleLogout}
           />
         )}
-          </>
+          </div>
         )}
         {user.role === 'user' && (
           <MusicPlayerBar

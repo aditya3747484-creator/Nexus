@@ -833,3 +833,140 @@ html[data-layout="minimal"] .nx-card-interactive {
 .nx-aurora-drift {
   animation: nxAuroraDrift 9s ease-in-out infinite;
 }
+
+/* ---------- Global Service Launch & Micro-Interaction Animations ---------- */
+@keyframes nxServiceReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+    filter: blur(2px);
+  }
+  65% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes nxServiceSweep {
+  0% {
+    transform: translateX(-100%) scaleX(0.35);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(100%) scaleX(0.9);
+    opacity: 0;
+  }
+}
+
+@keyframes nxServiceGlowPulse {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes nxCardFloatIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.nx-service-stage {
+  position: relative;
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  min-height: 0;
+  animation: nxServiceReveal 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nx-service-stage::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  z-index: 90;
+  pointer-events: none;
+  background: var(--nx-service-beam, linear-gradient(90deg, transparent, #6366f1, #a855f7, #ec4899, transparent));
+  box-shadow: 0 0 12px var(--nx-service-glow, rgba(139, 92, 246, 0.55));
+  animation: nxServiceSweep 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nx-service-stage::after {
+  content: '';
+  position: fixed;
+  inset: -12%;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 18%, var(--nx-service-ambient, rgba(139, 92, 246, 0.14)), transparent 58%);
+  animation: nxServiceGlowPulse 620ms ease-out both;
+}
+
+.nx-service-stage > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Smooth tactile lift on cards inside every service */
+.nx-card {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 220ms ease,
+              border-color 220ms ease;
+}
+
+@media (hover: hover) {
+  .nx-card:hover {
+    transform: translate3d(0, -1.5px, 0);
+  }
+}
+
+.nx-service-stage .nx-card {
+  animation: nxCardFloatIn 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nx-service-stage button {
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 180ms ease,
+              border-color 180ms ease,
+              color 180ms ease,
+              opacity 180ms ease;
+}
+
+.nx-service-stage button:active:not(:disabled) {
+  transform: scale(0.965);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-service-stage,
+  .nx-service-stage::before,
+  .nx-service-stage::after,
+  .nx-service-stage .nx-card {
+    animation: none !important;
+  }
+  .nx-card,
+  .nx-service-stage button {
+    transition: none !important;
+  }
+}
