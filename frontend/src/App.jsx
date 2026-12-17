@@ -34,7 +34,7 @@ import { ensureRelaySession } from './utils/relayClient.js';
 import { startSyncEngine, runSyncCycle, recordActivity } from './utils/syncEngine.js';
 import { resolveApiUrl } from './utils/serverConfig.js';
 import { loadCustomWallpaper, saveCustomWallpaper } from './utils/wallpaper.js';
-import { loadDisguiseSettings } from './utils/disguise.js';
+import { loadDisguiseSettings, saveDisguiseSettings } from './utils/disguise.js';
 import { NEXUS_LAYOUTS, normalizeLayout } from './utils/layouts.js';
 import { subscribeToWebPush } from './utils/pushClient.js';
 import { getSocket, reconnectSharedSocket } from './utils/socket.js';
@@ -194,6 +194,7 @@ export default function App() {
     }
   });
   const [stealthLocked, setStealthLocked] = useState(false);
+  const [disguiseVersion, setDisguiseVersion] = useState(0);
   const isStealthRef = useRef(false);
   const [highPriorityToast, setHighPriorityToast] = useState(null);
   const [newJellyfinItem, setNewJellyfinItem] = useState(null);
@@ -240,7 +241,7 @@ export default function App() {
     }
   }, []);
 
-  const applyAccountPreferences = useCallback((prefs) => {
+  const applyAccountPreferences = useCallback((prefs, targetUserId) => {
     if (!prefs || typeof prefs !== 'object') return;
     if (prefs.themeMode) {
       const normalized = normalizeThemeMode(prefs.themeMode);
@@ -265,6 +266,9 @@ export default function App() {
     }
     if (typeof prefs.chatEffect === 'string') {
       localStorage.setItem('nexus_chat_effect', prefs.chatEffect);
+    }
+    if (prefs.disguise && typeof prefs.disguise === 'object' && targetUserId) {
+      saveDisguiseSettings(targetUserId, prefs.disguise, { syncRemote: false });
     }
   }, []);
 
@@ -361,6 +365,11 @@ export default function App() {
 
   const activeTabRef = useRef(activeTab);
   const disguiseCfgRef = useRef(null);
+  useEffect(() => {
+    const onDisguiseChange = () => setDisguiseVersion((v) => v + 1);
+    window.addEventListener('nexus-disguise-changed', onDisguiseChange);
+    return () => window.removeEventListener('nexus-disguise-changed', onDisguiseChange);
+  }, []);
   const navigatingFromPopRef = useRef(false);
 
   useEffect(() => {
@@ -416,7 +425,7 @@ export default function App() {
         if (data.sessionToken) setSessionToken(data.sessionToken);
         setUser(data.user);
         localStorage.setItem('nexus_cached_user', JSON.stringify(data.user));
-        if (data.user.preferences) applyAccountPreferences(data.user.preferences);
+        if (data.user.preferences) applyAccountPreferences(data.user.preferences, data.user.id);
         if (data.user.role === 'user') {
           ensureRelaySession(data.user.id);
           apiFetch('/api/nextube/preferences')
@@ -1471,7 +1480,7 @@ export default function App() {
             setStealthLocked(false);
           }
           setUser(loggedInUser);
-          if (loggedInUser.preferences) applyAccountPreferences(loggedInUser.preferences);
+          if (loggedInUser.preferences) applyAccountPreferences(loggedInUser.preferences, loggedInUser.id);
           setActiveTab(loggedInUser.role === 'admin' ? 'admin' : 'home');
           try {
             if (localStorage.getItem(WELCOME_TOUR_HIDE_KEY) !== 'true') {
@@ -1521,7 +1530,7 @@ export default function App() {
   const isDockLayout = appLayout === 'macos' || appLayout === 'minimal' || appLayout === 'pocket';
   const isRailLayout = appLayout === 'rail';
   const activeLayoutInfo = NEXUS_LAYOUTS.find((l) => l.id === appLayout) || NEXUS_LAYOUTS[0];
-  const disguiseCfg = user?.id ? loadDisguiseSettings(user.id) : null;
+  const disguiseCfg = user?.id ? (void disguiseVersion, loadDisguiseSettings(user.id)) : null;
   disguiseCfgRef.current = disguiseCfg;
 
   const desktopNav =

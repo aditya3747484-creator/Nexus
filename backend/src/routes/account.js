@@ -110,6 +110,54 @@ accountRouter.patch('/profile', async (req, res, next) => {
   }
 });
 
+
+accountRouter.put('/preferences', async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const patch = {};
+    if (typeof body.themeMode === 'string') patch.themeMode = body.themeMode.slice(0, 32);
+    if (typeof body.appEffect === 'string') patch.appEffect = body.appEffect.slice(0, 40);
+    if (typeof body.appLayout === 'string') patch.appLayout = body.appLayout.slice(0, 40);
+    if (Object.prototype.hasOwnProperty.call(body, 'customWallpaper')) {
+      patch.customWallpaper = body.customWallpaper || null;
+    }
+    if (typeof body.chatTheme === 'string') patch.chatTheme = body.chatTheme.slice(0, 40);
+    if (typeof body.chatEffect === 'string') patch.chatEffect = body.chatEffect.slice(0, 40);
+    if (body.disguise && typeof body.disguise === 'object') {
+      const d = body.disguise;
+      const num = Number.parseInt(d.code, 10);
+      const pinStr = String(d.secretChatPin || '').replace(/\D/g, '');
+      patch.disguise = {
+        enabled: Boolean(d.enabled),
+        app: 'music',
+        code: Number.isFinite(num) && num >= 1 && num <= 20 ? num : 7,
+        secretChatPin: /^\d{6}$/.test(pinStr) ? pinStr : '',
+        disguisedNotifications: Boolean(d.disguisedNotifications),
+        notifText: typeof d.notifText === 'string' && d.notifText.trim()
+          ? d.notifText.trim().slice(0, 100)
+          : 'A new song was added'
+      };
+    }
+
+    if (Object.keys(patch).length === 0) {
+      return res.status(200).json({ ok: true });
+    }
+
+    const { rows } = await pool.query(
+      `UPDATE users
+       SET preferences = COALESCE(preferences, '{}'::jsonb) || $1::jsonb,
+           updated_at = NOW()
+       WHERE id = $2
+       RETURNING COALESCE(preferences, '{}'::jsonb) AS preferences`,
+      [JSON.stringify(patch), req.user.id]
+    );
+
+    return res.status(200).json({ ok: true, preferences: rows[0]?.preferences || {} });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 accountRouter.patch('/preferences', async (req, res, next) => {
   const body = req.body || {};
   const theme = typeof body.theme === 'string' && ALLOWED_THEMES.has(body.theme) ? body.theme : 'system';

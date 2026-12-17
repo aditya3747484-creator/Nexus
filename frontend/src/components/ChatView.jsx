@@ -1,3 +1,4 @@
+import { resolveAuthMediaUrl } from '../utils/serverConfig.js';
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { getSocket } from '../utils/socket.js';
 import {
@@ -2794,7 +2795,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                       {imageAttachments.map((att) => (
                         <img
                           key={att.id}
-                          src={`/api/messages/attachments/${att.id}`}
+                          src={resolveAuthMediaUrl(`/api/messages/attachments/${att.id}`)}
                           alt="Shared photo"
                           loading="lazy"
                           onLoad={() => {
@@ -2804,7 +2805,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                           }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            setLightboxUrl(`/api/messages/attachments/${att.id}`);
+                            setLightboxUrl(resolveAuthMediaUrl(`/api/messages/attachments/${att.id}`));
                           }}
                           className={`w-full rounded-xl object-cover cursor-zoom-in ${
                             imageAttachments.length > 1 ? 'h-36' : 'max-h-72'
@@ -2821,7 +2822,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                         <audio
                           controls
                           preload="metadata"
-                          src={`/api/messages/attachments/${att.id}`}
+                          src={resolveAuthMediaUrl(`/api/messages/attachments/${att.id}`)}
                           onClick={(e) => e.stopPropagation()}
                           className="h-8 w-52 sm:w-60"
                         />
@@ -2835,8 +2836,8 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                         key={att.id}
                         href={
                           att.mimeType === 'application/pdf'
-                            ? `/api/messages/attachments/${att.id}`
-                            : `/api/messages/attachments/${att.id}?download=1`
+                            ? resolveAuthMediaUrl(`/api/messages/attachments/${att.id}`)
+                            : resolveAuthMediaUrl(`/api/messages/attachments/${att.id}?download=1`)
                         }
                         target="_blank"
                         rel="noopener noreferrer"

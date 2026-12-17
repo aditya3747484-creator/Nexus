@@ -1,3 +1,5 @@
+import { apiFetch } from '../api/client.js';
+
 export function getDisguiseStorageKey(userId) {
   return `nexus_disguise_${userId || 'default'}`;
 }
@@ -43,7 +45,7 @@ export function loadDisguiseSettings(userId) {
   }
 }
 
-export function saveDisguiseSettings(userId, next) {
+export function saveDisguiseSettings(userId, next, { syncRemote = true } = {}) {
   const num = Number.parseInt(next?.code, 10);
   const pinStr = String(next?.secretChatPin || '').replace(/\D/g, '');
   const payload = {
@@ -59,5 +61,11 @@ export function saveDisguiseSettings(userId, next) {
   };
   localStorage.setItem(getDisguiseStorageKey(userId), JSON.stringify(payload));
   window.dispatchEvent(new CustomEvent('nexus-disguise-changed', { detail: payload }));
+  if (syncRemote && userId) {
+    apiFetch('/api/account/preferences', {
+      method: 'PUT',
+      body: JSON.stringify({ disguise: payload })
+    }).catch(() => {});
+  }
   return payload;
 }

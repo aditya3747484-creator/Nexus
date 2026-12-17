@@ -1,4 +1,4 @@
-import { resolveApiUrl } from '../utils/serverConfig.js';
+import { resolveApiUrl, resolvePrimaryApiUrl } from '../utils/serverConfig.js';
 import { getServerStatus, markServerOnline, markServerOfflineMaybe } from '../utils/serverHealth.js';
 
 let csrfToken = null;
@@ -55,11 +55,11 @@ export async function refreshCsrfToken() {
   return csrfRefreshPromise;
 }
 
-async function singleFetch(path, options, method, headers, timeoutMs) {
+async function singleFetch(path, options, method, headers, timeoutMs, usePrimary = false) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(resolveApiUrl(path), {
+    return await fetch(usePrimary ? resolvePrimaryApiUrl(path) : resolveApiUrl(path), {
       ...options,
       method,
       headers,
@@ -95,17 +95,18 @@ export async function apiFetch(path, options = {}) {
   };
 
   const knownOnline = getServerStatus().online;
-  const timeoutMs = options.timeoutMs ?? (knownOnline ? (method === 'GET' ? 9000 : 14000) : 2500);
+  const usePrimary = Boolean(options.usePrimary);
+  const timeoutMs = options.timeoutMs ?? (knownOnline ? (method === 'GET' ? 9000 : 14000) : 4500);
 
   let res;
   try {
-    res = await singleFetch(path, options, method, buildHeaders(), timeoutMs);
+    res = await singleFetch(path, options, method, buildHeaders(), timeoutMs, usePrimary);
   } catch (err) {
     // Automatic 1-retry on transient GET network/Tailscale blips on mobile
     markServerOfflineMaybe();
     if (method === 'GET' && knownOnline && !options.signal) {
       await new Promise((r) => setTimeout(r, 600));
-      res = await singleFetch(path, options, method, buildHeaders(), timeoutMs);
+      res = await singleFetch(path, options, method, buildHeaders(), timeoutMs, usePrimary);
     } else {
       throw err;
     }
@@ -125,7 +126,7 @@ export async function apiFetch(path, options = {}) {
   ) {
     const fresh = await refreshCsrfToken();
     if (fresh) {
-      res = await singleFetch(path, options, method, buildHeaders(), timeoutMs);
+      res = await singleFetch(path, options, method, buildHeaders(), timeoutMs, usePrimary);
       contentType = res.headers.get('content-type') || '';
       isJson = contentType.includes('application/json');
       data = isJson ? await res.json() : null;
@@ -155,4 +156,8 @@ export async function apiFetch(path, options = {}) {
   }
 
   return data;
+}
+
+export function apiFetchPrimary(path, options = {}) {
+  return apiFetch(path, { ...options, usePrimary: true });
 }

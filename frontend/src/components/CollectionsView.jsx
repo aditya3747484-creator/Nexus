@@ -1,3 +1,4 @@
+import { resolveAuthMediaUrl } from '../utils/serverConfig.js';
 import { useEffect, useState } from 'react';
 import {
   Image as ImageIcon,
@@ -486,7 +487,7 @@ export default function CollectionsView({ currentUser }) {
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                     {photos.map((p) => {
-                      const url = `/api/messages/attachments/${p.id}`;
+                      const url = resolveAuthMediaUrl(`/api/messages/attachments/${p.id}`);
                       const isDeleting = deletingAttachmentId === p.id;
                       return (
                         <div
@@ -543,7 +544,7 @@ export default function CollectionsView({ currentUser }) {
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
                             <a
-                              href={`/api/messages/attachments/${d.id}?download=1`}
+                              href={resolveAuthMediaUrl(`/api/messages/attachments/${d.id}?download=1`)}
                               download={d.fileName || 'document'}
                               title="Download file"
                               className="p-2 rounded-full text-zinc-500 hover:nx-accent-text hover:bg-violet-500/10"

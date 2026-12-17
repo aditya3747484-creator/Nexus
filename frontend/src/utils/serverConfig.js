@@ -116,3 +116,16 @@ export function resolveApiUrl(path) {
   if (!base) return path;
   return `${base}${path.startsWith('/') ? '' : '/'}${path}`;
 }
+
+export function resolveAuthMediaUrl(path) {
+  const full = resolveApiUrl(path);
+  if (!full || typeof full !== 'string') return full;
+  try {
+    const token = localStorage.getItem('nexus_session_token');
+    if (token && !/[?&]st=/.test(full)) {
+      const sep = full.includes('?') ? '&' : '?';
+      return `${full}${sep}st=${encodeURIComponent(token)}`;
+    }
+  } catch {}
+  return full;
+}

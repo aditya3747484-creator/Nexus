@@ -41,10 +41,10 @@ import {
   BookmarkPlus,
   BookmarkCheck
 } from 'lucide-react';
-import { apiFetch } from '../api/client.js';
+import { apiFetch, apiFetchPrimary } from '../api/client.js';
 import { getSocket } from '../utils/socket.js';
 import { saveSecondaryConfig } from '../utils/serverConfig.js';
-import { checkServerHealthNow } from '../utils/serverHealth.js';
+import { applyRoutingModeNow, checkServerHealthNow } from '../utils/serverHealth.js';
 import { APP_VERSION } from '../utils/appVersion.js';
 import AdminDiagnosisPanel from './AdminDiagnosisPanel.jsx';
 
@@ -160,7 +160,7 @@ export default function AdminDashboard() {
         apiFetch(`/api/admin/login-events?status=${encodeURIComponent(filter)}&limit=100`),
         apiFetch('/api/admin/database'),
         apiFetch('/api/admin/activity').catch(() => ({ users: [], logs: [] })),
-        apiFetch('/api/admin/secondary/status').catch(() => null),
+        apiFetchPrimary('/api/admin/secondary/status').catch(() => null),
         apiFetch('/api/admin/announcements').catch(() => ({ announcements: [] })),
         apiFetch('/api/admin/nextcloud/config').catch(() => null),
         apiFetch('/api/admin-chat/threads').catch(() => ({ threads: [] })),
@@ -825,7 +825,7 @@ export default function AdminDashboard() {
                   onClick={async () => {
                     setShuttingDownSec(true);
                     try {
-                      const r = await apiFetch('/api/admin/secondary/shutdown', { method: 'POST' });
+                      const r = await apiFetchPrimary('/api/admin/secondary/shutdown', { method: 'POST' });
                       setFeedback({ type: 'success', text: r.message || 'Secondary server shut down.' });
                       loadAll();
                     } catch (err) {
@@ -845,7 +845,7 @@ export default function AdminDashboard() {
                   onClick={async () => {
                     setRestartingSec(true);
                     try {
-                      const r = await apiFetch('/api/admin/secondary/restart', { method: 'POST' });
+                      const r = await apiFetchPrimary('/api/admin/secondary/restart', { method: 'POST' });
                       setFeedback({ type: 'success', text: r.message || 'Secondary server restarting...' });
                       setTimeout(() => loadAll(), 3500);
                     } catch (err) {
@@ -978,7 +978,7 @@ export default function AdminDashboard() {
                   onClick={async () => {
                     setSavingSec(true);
                     try {
-                      await apiFetch('/api/admin/secondary/config', {
+                      await apiFetchPrimary('/api/admin/secondary/config', {
                         method: 'PUT',
                         body: JSON.stringify({
                           secondaryUrl: secUrlInput,
@@ -989,11 +989,10 @@ export default function AdminDashboard() {
                         })
                       });
                       setSecSecretInput('');
-                      saveSecondaryConfig({
+                      applyRoutingModeNow({
                         secondaryUrl: secUrlInput,
                         routingMode: secModeInput
                       });
-                      checkServerHealthNow({ timeoutMs: 3500 });
                       setFeedback({ type: 'success', text: 'Secondary server settings saved.' });
                       loadAll();
                     } catch (err) {
@@ -1013,7 +1012,7 @@ export default function AdminDashboard() {
                     setTestingSecPing(true);
                     setSecPingResult(null);
                     try {
-                      const r = await apiFetch('/api/admin/secondary/test-ping', { method: 'POST' });
+                      const r = await apiFetchPrimary('/api/admin/secondary/test-ping', { method: 'POST' });
                       setSecPingResult(r);
                       loadAll();
                     } catch (err) {
@@ -1034,7 +1033,7 @@ export default function AdminDashboard() {
                     setTestingSecFull(true);
                     setSecFullResult(null);
                     try {
-                      const r = await apiFetch('/api/admin/secondary/test-full', { method: 'POST' });
+                      const r = await apiFetchPrimary('/api/admin/secondary/test-full', { method: 'POST' });
                       setSecFullResult(r);
                     } catch (err) {
                       setSecFullResult({ ok: false, error: err.message });
@@ -1053,7 +1052,7 @@ export default function AdminDashboard() {
                   onClick={async () => {
                     setSyncingSec(true);
                     try {
-                      const r = await apiFetch('/api/admin/secondary/sync-now', {
+                      const r = await apiFetchPrimary('/api/admin/secondary/sync-now', {
                         method: 'POST',
                         body: JSON.stringify({ forcePrune: true })
                       });

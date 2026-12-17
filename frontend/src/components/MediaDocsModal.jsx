@@ -1,3 +1,4 @@
+import { resolveAuthMediaUrl } from '../utils/serverConfig.js';
 import { useEffect, useState } from 'react';
 import { X, Image as ImageIcon, FileText, Download, ExternalLink, Loader2 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
@@ -121,7 +122,7 @@ export default function MediaDocsModal({ currentUserId, partnerName, onOpenPhoto
             ) : (
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                 {photos.map((photo) => {
-                  const url = `/api/messages/attachments/${photo.id}`;
+                  const url = resolveAuthMediaUrl(`/api/messages/attachments/${photo.id}`);
                   return (
                     <button
                       key={photo.id}
@@ -156,8 +157,8 @@ export default function MediaDocsModal({ currentUserId, partnerName, onOpenPhoto
               {documents.map((doc) => {
                 const ext = getFileExt(doc.fileName, doc.mimeType);
                 const isPdf = doc.mimeType === 'application/pdf';
-                const viewUrl = `/api/messages/attachments/${doc.id}`;
-                const downloadUrl = `/api/messages/attachments/${doc.id}?download=1`;
+                const viewUrl = resolveAuthMediaUrl(`/api/messages/attachments/${doc.id}`);
+                const downloadUrl = resolveAuthMediaUrl(`/api/messages/attachments/${doc.id}?download=1`);
                 return (
                   <div
                     key={doc.id}
