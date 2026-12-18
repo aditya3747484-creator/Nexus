@@ -285,6 +285,20 @@ function HighlightText({ text, query }) {
   );
 }
 
+function getPasswordStrength(pw) {
+  const s = String(pw || '');
+  if (!s) return { label: '', pct: 0, cls: 'bg-zinc-600' };
+  let score = 0;
+  if (s.length >= 8) score += 1;
+  if (s.length >= 14) score += 1;
+  if (/[A-Z]/.test(s) && /[a-z]/.test(s)) score += 1;
+  if (/\d/.test(s)) score += 1;
+  if (/[^A-Za-z0-9]/.test(s)) score += 1;
+  if (score <= 2) return { label: 'Weak', pct: 33, cls: 'bg-rose-500' };
+  if (score <= 4) return { label: 'Strong', pct: 70, cls: 'bg-amber-400' };
+  return { label: 'Beast', pct: 100, cls: 'bg-emerald-400' };
+}
+
 export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) {
   const [activeMod, setActiveMod] = useState(initialModule);
   const [statusTick, setStatusTick] = useState(0);
@@ -321,6 +335,23 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
   const [vaultPlainMap, setVaultPlainMap] = useState({});
   const [vaultMsg, setVaultMsg] = useState('');
   const [copiedId, setCopiedId] = useState('');
+  const [vaultSearch, setVaultSearch] = useState('');
+  const [vaultAutoLockMin, setVaultAutoLockMin] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('nexeco_vault_autolock_min'));
+      return [0, 2, 5, 15].includes(saved) ? saved : 5;
+    } catch {
+      return 5;
+    }
+  });
+  const [vaultwardenUrl, setVaultwardenUrl] = useState(() => {
+    try {
+      return localStorage.getItem('nexeco_vaultwarden_url') || 'https://fedora.tailb01a30.ts.net:8443/vault/';
+    } catch {
+      return 'https://fedora.tailb01a30.ts.net:8443/vault/';
+    }
+  });
+  const [showVwConfig, setShowVwConfig] = useState(false);
 
   // NexBackups state
   const [backups, setBackups] = useState([]);
@@ -438,13 +469,45 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
   }, [flushPendingNotes]);
 
   const loadVault = useCallback(async () => {
+    // Instant offline read of encrypted blobs
+    try {
+      const cached = JSON.parse(localStorage.getItem('nexeco_vault_cache_v1') || '[]');
+      if (Array.isArray(cached) && cached.length > 0) setVaultItems(cached);
+    } catch {}
     try {
       const res = await apiFetch('/api/nexeco/vault');
-      setVaultItems(res.items || []);
+      const items = res.items || [];
+      setVaultItems(items);
+      try {
+        localStorage.setItem('nexeco_vault_cache_v1', JSON.stringify(items));
+      } catch {}
     } catch {
-      setVaultMsg('Could not load vault.');
+      setVaultMsg('Offline — showing locally cached encrypted vault.');
     }
   }, []);
+
+  // Auto-lock timer when Vault is unlocked
+  useEffect(() => {
+    if (!vaultUnlocked || !vaultAutoLockMin) return;
+    let timer;
+    const reset = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        setVaultUnlocked(false);
+        setVaultPassphrase('');
+        setVaultPlainMap({});
+        setVaultEditing(null);
+        setVaultMsg(`Auto-locked after ${vaultAutoLockMin} min idle.`);
+      }, vaultAutoLockMin * 60 * 1000);
+    };
+    reset();
+    const events = ['pointerdown', 'keydown'];
+    events.forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
+    return () => {
+      if (timer) clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, reset));
+    };
+  }, [vaultUnlocked, vaultAutoLockMin]);
 
   const loadBackups = useCallback(async () => {
     try {
@@ -920,6 +983,10 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
       }
       setVaultEditing(null);
       setVaultPlainMap({});
+      setVaultItems((curr) => {
+        try { localStorage.setItem('nexeco_vault_cache_v1', JSON.stringify(curr)); } catch {}
+        return curr;
+      });
       setVaultMsg('Encrypted & saved');
       setTimeout(() => setVaultMsg(''), 2000);
     } catch {
@@ -930,7 +997,11 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
   const deleteVaultItem = async (id) => {
     try {
       await apiFetch(`/api/nexeco/vault/${id}`, { method: 'DELETE' });
-      setVaultItems((prev) => prev.filter((x) => x.id !== id));
+      setVaultItems((prev) => {
+        const next = prev.filter((x) => x.id !== id);
+        try { localStorage.setItem('nexeco_vault_cache_v1', JSON.stringify(next)); } catch {}
+        return next;
+      });
     } catch {
       setVaultMsg('Could not delete.');
     }
@@ -1571,18 +1642,65 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
             </div>
           )}
 
-          {/* === NEXVAULT (Zero-Knowledge AES-256-GCM Secrets) === */}
+          {/* === NEXVAULT (Part 3: Offline E2EE Vault + Vaultwarden Integration) === */}
           {activeMod === 'vault' && (
             <div className="max-w-3xl mx-auto space-y-4">
+              {/* Vaultwarden Self-Hosted Integration Banner */}
+              <div className="rounded-2xl border border-indigo-400/30 bg-gradient-to-r from-indigo-500/12 via-sky-500/10 to-violet-500/12 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="nx-icon-luxe is-active h-8 w-8 rounded-xl">
+                      <ShieldCheck className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold">Vaultwarden (Bitwarden-compatible)</div>
+                      <div className="text-[11px] nx-text-muted truncate">
+                        Full autofill, passkeys, TOTP & Android app via your Fedora container.
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowVwConfig((s) => !s)}
+                      className="px-2.5 py-1.5 rounded-xl border border-[var(--nx-border)] text-[11px] font-semibold hover:bg-white/5"
+                    >
+                      {showVwConfig ? 'Hide URL' : 'Config'}
+                    </button>
+                    <a
+                      href={vaultwardenUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-xl nx-accent-bg text-[11px] font-semibold"
+                    >
+                      Open Vaultwarden ↗
+                    </a>
+                  </div>
+                </div>
+                {showVwConfig && (
+                  <div className="flex gap-2">
+                    <input
+                      value={vaultwardenUrl}
+                      onChange={(e) => {
+                        setVaultwardenUrl(e.target.value);
+                        try { localStorage.setItem('nexeco_vaultwarden_url', e.target.value); } catch {}
+                      }}
+                      placeholder="https://fedora.tailb01a30.ts.net:8443/vault/"
+                      className="flex-1 rounded-xl border border-[var(--nx-border)] nx-subtle px-3 py-1.5 text-xs outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+
               {!vaultUnlocked ? (
                 <form onSubmit={unlockVault} className="rounded-3xl border border-[var(--nx-border)] nx-surface p-6 max-w-md mx-auto space-y-4 text-center">
                   <span className="nx-icon-luxe is-active h-12 w-12 rounded-2xl mx-auto">
-                    <ShieldCheck className="h-6 w-6" />
+                    <Lock className="h-6 w-6" />
                   </span>
                   <div>
-                    <h2 className="text-lg font-bold">Unlock NexVault</h2>
+                    <h2 className="text-lg font-bold">Unlock Offline E2EE NexVault</h2>
                     <p className="text-xs nx-text-muted mt-1">
-                      Secrets are encrypted in your browser with AES-256-GCM. Your passphrase never leaves this device.
+                      Encrypted blobs stay cached locally (AES-256-GCM). Works even when Fedora & Wi-Fi are offline.
                     </p>
                   </div>
                   <input
@@ -1616,6 +1734,21 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
                         <option value="all">All Categories</option>
                         {VAULT_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                       </select>
+                      <select
+                        value={vaultAutoLockMin}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setVaultAutoLockMin(v);
+                          try { localStorage.setItem('nexeco_vault_autolock_min', String(v)); } catch {}
+                        }}
+                        className="rounded-xl border border-[var(--nx-border)] nx-surface px-2.5 py-2 text-xs outline-none"
+                        title="Auto-lock idle timeout"
+                      >
+                        <option value={2}>Auto-lock: 2m</option>
+                        <option value={5}>Auto-lock: 5m</option>
+                        <option value={15}>Auto-lock: 15m</option>
+                        <option value={0}>Auto-lock: Off</option>
+                      </select>
                     </div>
                     <button
                       type="button"
@@ -1625,6 +1758,13 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
                       <Unlock className="h-3.5 w-3.5 text-emerald-400" /> Lock
                     </button>
                   </div>
+
+                  <input
+                    value={vaultSearch}
+                    onChange={(e) => setVaultSearch(e.target.value)}
+                    placeholder="Filter secrets by label, username, or URL…"
+                    className="w-full rounded-xl border border-[var(--nx-border)] nx-surface px-3.5 py-2 text-xs outline-none focus:border-sky-400"
+                  />
 
                   {vaultMsg && <div className="text-xs font-semibold text-sky-400">{vaultMsg}</div>}
 
@@ -1666,13 +1806,24 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
                         />
                         <button
                           type="button"
-                          onClick={() => setVaultEditing((v) => ({ ...v, secret: generatePassword(20) }))}
+                          onClick={() => setVaultEditing((v) => ({ ...v, secret: generatePassword(22) }))}
                           className="px-3 py-2 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:bg-white/5"
                           title="Generate strong password"
                         >
                           <KeyRound className="h-3.5 w-3.5" />
                         </button>
                       </div>
+                      {vaultEditing.secret && (() => {
+                        const st = getPasswordStrength(vaultEditing.secret);
+                        return (
+                          <div className="space-y-1">
+                            <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                              <div className={`h-full transition-all ${st.cls}`} style={{ width: `${st.pct}%` }} />
+                            </div>
+                            <div className="text-[10px] nx-text-muted">Strength: <strong>{st.label}</strong></div>
+                          </div>
+                        );
+                      })()}
                       <div className="flex justify-end gap-2">
                         <button type="button" onClick={() => setVaultEditing(null)} className="px-3 py-1.5 rounded-xl text-xs nx-text-muted">Cancel</button>
                         <button type="button" onClick={saveVaultItem} className="px-3.5 py-1.5 rounded-xl nx-accent-bg text-xs font-semibold">Encrypt & Save</button>
@@ -1683,6 +1834,15 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
                   <div className="space-y-2">
                     {vaultItems
                       .filter((i) => vaultCatFilter === 'all' || i.category === vaultCatFilter)
+                      .filter((i) => {
+                        const q = vaultSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          String(i.label || '').toLowerCase().includes(q) ||
+                          String(i.username || '').toLowerCase().includes(q) ||
+                          String(i.url || '').toLowerCase().includes(q)
+                        );
+                      })
                       .map((item) => {
                         const revealed = vaultPlainMap[item.id] !== undefined;
                         return (
@@ -1706,6 +1866,28 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
                             <div className="flex items-center gap-1 shrink-0">
                               <button type="button" onClick={() => revealVaultItem(item)} className="p-2 rounded-xl border border-[var(--nx-border)] hover:bg-white/5" title={revealed ? 'Hide' : 'Reveal'}>
                                 {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    const plain = vaultPlainMap[item.id] !== undefined ? vaultPlainMap[item.id] : await decryptSecret(item, vaultPassphrase);
+                                    setVaultEditing({
+                                      id: item.id,
+                                      label: item.label || '',
+                                      category: item.category || 'password',
+                                      username: item.username || '',
+                                      url: item.url || '',
+                                      secret: plain
+                                    });
+                                  } catch {
+                                    setVaultMsg('Wrong passphrase — cannot edit.');
+                                  }
+                                }}
+                                className="px-2 py-2 rounded-xl border border-[var(--nx-border)] text-[10px] font-semibold hover:bg-white/5"
+                                title="Edit secret"
+                              >
+                                Edit
                               </button>
                               <button type="button" onClick={() => copySecretWithAutoClear(item)} className="p-2 rounded-xl border border-[var(--nx-border)] hover:bg-white/5" title="Copy secret (auto-clears in 15s)">
                                 {copiedId === item.id ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}

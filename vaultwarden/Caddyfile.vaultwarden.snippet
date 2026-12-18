@@ -1,0 +1,9 @@
+# Add this block inside your Caddyfile site block (e.g. for https://fedora.tailb01a30.ts.net:8443)
+# Then run: podman restart nexus-caddy
+#
+# After creating your Bitwarden/Vaultwarden account, flip SIGNUPS_ALLOWED=false in
+# vaultwarden/podman-compose.vaultwarden.yml and recreate nexus-vaultwarden!
+
+handle_path /vault/* {
+    reverse_proxy host.containers.internal:8222
+}
