@@ -1,0 +1,6 @@
+# Add this inside your caddy/Caddyfile right above the final `handle {` block:
+# Then run: podman restart nexus-caddy
+
+handle_path /backups/* {
+    reverse_proxy host.containers.internal:9898
+}

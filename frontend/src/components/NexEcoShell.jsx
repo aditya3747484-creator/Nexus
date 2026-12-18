@@ -358,6 +358,13 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
   const [backupLabel, setBackupLabel] = useState('');
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState('');
+  const [backrestUrl, setBackrestUrl] = useState(() => {
+    try {
+      return localStorage.getItem('nexeco_backrest_url') || 'https://fedora.tailb01a30.ts.net:8443/backups/';
+    } catch {
+      return 'https://fedora.tailb01a30.ts.net:8443/backups/';
+    }
+  });
 
   // NexCache state
   const [cacheInfo, setCacheInfo] = useState({ quota: 0, usage: 0, buckets: [], localBytes: 0, localKeys: 0 });
@@ -1042,6 +1049,45 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
   const deleteBackup = async (id) => {
     await apiFetch(`/api/nexeco/backups/${id}`, { method: 'DELETE' }).catch(() => {});
     setBackups((prev) => prev.filter((b) => b.id !== id));
+  };
+
+  const pruneBackups = async (keep = 5) => {
+    setBackupBusy(true);
+    try {
+      const res = await apiFetch('/api/nexeco/backups/prune', {
+        method: 'POST',
+        body: JSON.stringify({ keep })
+      });
+      setBackupMsg(`Pruned ${res.prunedCount} old snapshot(s), kept latest ${res.kept}.`);
+      loadBackups();
+    } catch {
+      setBackupMsg('Prune failed.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleImportBackupJson = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBackupBusy(true);
+    setBackupMsg('');
+    try {
+      const raw = await file.text();
+      const parsed = JSON.parse(raw);
+      const res = await apiFetch('/api/nexeco/backups/import', {
+        method: 'POST',
+        body: JSON.stringify({ payload: parsed })
+      });
+      setBackupMsg(`Imported & restored ${res.restoredNotes} notes and ${res.restoredVault} vault items.`);
+      loadNotes();
+      loadVault();
+    } catch (err) {
+      setBackupMsg(err.message || 'Invalid backup JSON file.');
+    } finally {
+      setBackupBusy(false);
+    }
   };
 
   // ---------- NexCache actions ----------
@@ -1905,9 +1951,43 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
             </div>
           )}
 
-          {/* === NEXBACKUPS === */}
+          {/* === NEXBACKUPS (Part 4: SHA-256 Snapshots, JSON Restore, Prune & Backrest/Restic) === */}
           {activeMod === 'backups' && (
             <div className="max-w-3xl mx-auto space-y-4">
+              {/* Backrest (Restic Web UI) Launcher Card */}
+              <div className="rounded-2xl border border-emerald-400/30 bg-gradient-to-r from-emerald-500/12 via-sky-500/10 to-indigo-500/12 p-3.5 flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="nx-icon-luxe is-active h-8 w-8 rounded-xl">
+                    <Archive className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">Backrest (Restic Web UI & Scheduler)</div>
+                    <div className="text-[11px] nx-text-muted truncate">
+                      Encrypted, deduplicated scheduled backups of Fedora & databases.
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <input
+                    value={backrestUrl}
+                    onChange={(e) => {
+                      setBackrestUrl(e.target.value);
+                      try { localStorage.setItem('nexeco_backrest_url', e.target.value); } catch {}
+                    }}
+                    className="hidden sm:block w-48 rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1.5 text-[11px] outline-none"
+                    title="Backrest URL"
+                  />
+                  <a
+                    href={backrestUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-xl nx-accent-bg text-[11px] font-semibold"
+                  >
+                    Open Backrest ↗
+                  </a>
+                </div>
+              </div>
+
               <div className="rounded-2xl border border-[var(--nx-border)] nx-surface p-4 flex flex-col sm:flex-row gap-2">
                 <input
                   value={backupLabel}
@@ -1924,7 +2004,27 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
                   {backupBusy ? 'Working…' : 'Create Snapshot'}
                 </button>
               </div>
+
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:bg-white/5">
+                  <Download className="h-3.5 w-3.5 rotate-180 text-sky-400" />
+                  <span>Upload & Restore .json</span>
+                  <input type="file" accept="application/json,.json" onChange={handleImportBackupJson} className="hidden" />
+                </label>
+                {backups.length > 5 && (
+                  <button
+                    type="button"
+                    onClick={() => pruneBackups(5)}
+                    disabled={backupBusy}
+                    className="px-3 py-1.5 rounded-xl border border-amber-500/35 text-amber-300 text-xs font-semibold hover:bg-amber-500/10"
+                  >
+                    Keep Latest 5 (Prune)
+                  </button>
+                )}
+              </div>
+
               {backupMsg && <div className="text-xs font-semibold text-emerald-400">{backupMsg}</div>}
+
               <div className="space-y-2">
                 {backups.length === 0 && (
                   <div className="text-center text-xs nx-text-muted py-10">No backups saved yet.</div>
@@ -1932,8 +2032,18 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
                 {backups.map((b) => (
                   <div key={b.id} className="rounded-2xl border border-[var(--nx-border)] nx-card p-3.5 flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="text-sm font-bold truncate">{b.label}</div>
-                      <div className="text-[11px] nx-text-muted flex items-center gap-2 mt-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold truncate">{b.label}</span>
+                        {b.checksumSha256 && (
+                          <span
+                            title={`SHA-256: ${b.checksumSha256}`}
+                            className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/25"
+                          >
+                            sha256:{String(b.checksumSha256).slice(0, 8)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] nx-text-muted flex items-center gap-2 mt-0.5 flex-wrap">
                         <Clock className="h-3 w-3" />
                         <span>{new Date(b.createdAt).toLocaleString()}</span>
                         <span>•</span>

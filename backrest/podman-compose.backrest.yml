@@ -1,0 +1,25 @@
+# Optional lightweight Backrest (Restic Web UI & Scheduler) container for Fedora
+# Usage:
+#   mkdir -p /srv/server/projects/nexus-chat/backrest-data /srv/server/projects/nexus-chat/restic-repo
+#   podman compose -f backrest/podman-compose.backrest.yml up -d
+#
+# Access locally on http://127.0.0.1:9898 (recommended: proxy behind Caddy HTTPS at /backups/)
+
+services:
+  backrest:
+    image: docker.io/garethgeorge/backrest:latest
+    container_name: nexus-backrest
+    restart: unless-stopped
+    environment:
+      - BACKREST_DATA=/data
+      - BACKREST_CONFIG=/config/config.json
+      - XDG_CACHE_HOME=/cache
+      - TZ=Asia/Kolkata
+    volumes:
+      - ../backrest-data/data:/data:Z
+      - ../backrest-data/config:/config:Z
+      - ../backrest-data/cache:/cache:Z
+      - ../restic-repo:/repos/nexus:Z
+      - ..:/userdata/nexus-chat:ro,Z
+    ports:
+      - "127.0.0.1:9898:9898"

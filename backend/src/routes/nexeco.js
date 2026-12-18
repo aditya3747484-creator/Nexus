@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireAuth } from '../middleware/session.js';
@@ -282,7 +283,8 @@ nexecoRouter.delete('/vault/:id', async (req, res, next) => {
 nexecoRouter.get('/backups', async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id, label, note_count AS "noteCount", vault_count AS "vaultCount", size_bytes AS "sizeBytes", created_at AS "createdAt"
+      `SELECT id, label, note_count AS "noteCount", vault_count AS "vaultCount", size_bytes AS "sizeBytes",
+              payload_json->>'checksumSha256' AS "checksumSha256", created_at AS "createdAt"
        FROM eco_backups
        WHERE user_id = $1
        ORDER BY created_at DESC
@@ -306,12 +308,17 @@ nexecoRouter.post('/backups', async (req, res, next) => {
       pool.query(`SELECT id, title, content, mood_tag, entry_date, created_at, updated_at FROM journal_entries WHERE author_id = $1`, [uid]).catch(() => ({ rows: [] }))
     ]);
 
-    const payload = {
-      version: 1,
-      exportedAt: new Date().toISOString(),
+    const coreData = {
       notes: notesRes.rows,
       vaultItems: vaultRes.rows,
       journalEntries: journalRes.rows
+    };
+    const checksumSha256 = crypto.createHash('sha256').update(JSON.stringify(coreData)).digest('hex');
+    const payload = {
+      version: 2,
+      checksumSha256,
+      exportedAt: new Date().toISOString(),
+      ...coreData
     };
     const jsonStr = JSON.stringify(payload);
     const sizeBytes = Buffer.byteLength(jsonStr, 'utf8');
@@ -319,7 +326,8 @@ nexecoRouter.post('/backups', async (req, res, next) => {
     const { rows } = await pool.query(
       `INSERT INTO eco_backups (user_id, label, note_count, vault_count, size_bytes, payload_json)
        VALUES ($1, $2, $3, $4, $5, $6::jsonb)
-       RETURNING id, label, note_count AS "noteCount", vault_count AS "vaultCount", size_bytes AS "sizeBytes", created_at AS "createdAt"`,
+       RETURNING id, label, note_count AS "noteCount", vault_count AS "vaultCount", size_bytes AS "sizeBytes",
+                 payload_json->>'checksumSha256' AS "checksumSha256", created_at AS "createdAt"`,
       [uid, label, notesRes.rows.length, vaultRes.rows.length, sizeBytes, jsonStr]
     );
 
@@ -391,6 +399,77 @@ nexecoRouter.delete('/backups/:id', async (req, res, next) => {
   try {
     await pool.query('DELETE FROM eco_backups WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
     return res.status(200).json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
+nexecoRouter.post('/backups/import', async (req, res, next) => {
+  const uid = req.user.id;
+  try {
+    const payload = req.body?.payload || req.body || {};
+    const notes = Array.isArray(payload.notes) ? payload.notes : [];
+    const vaultItems = Array.isArray(payload.vaultItems)
+      ? payload.vaultItems
+      : Array.isArray(payload.vaultEncrypted)
+        ? payload.vaultEncrypted
+        : [];
+
+    if (!notes.length && !vaultItems.length) {
+      return res.status(400).json({ error: 'No notes or vault items found in backup JSON.' });
+    }
+
+    let restoredNotes = 0;
+    let restoredVault = 0;
+
+    for (const n of notes) {
+      if (!n?.id || !n?.title) continue;
+      await pool.query(
+        `INSERT INTO eco_notes (id, user_id, app_name, folder, title, content, tags, status, pinned, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, NOW()), COALESCE($11, NOW()))
+         ON CONFLICT (id) DO UPDATE SET
+           app_name = EXCLUDED.app_name, folder = EXCLUDED.folder, title = EXCLUDED.title,
+           content = EXCLUDED.content, tags = EXCLUDED.tags, status = EXCLUDED.status,
+           pinned = EXCLUDED.pinned, updated_at = EXCLUDED.updated_at`,
+        [n.id, uid, n.app_name || 'Nexus', n.folder || 'Planning', n.title, n.content || '', n.tags || [], n.status || 'idea', Boolean(n.pinned), n.created_at || null, n.updated_at || null]
+      ).catch(() => {});
+      restoredNotes += 1;
+    }
+
+    for (const v of vaultItems) {
+      if (!v?.id || !v?.label || !v?.ciphertext || !v?.iv || !v?.salt) continue;
+      await pool.query(
+        `INSERT INTO eco_vault_items (id, user_id, category, label, username, url, ciphertext, iv, salt, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, NOW()), COALESCE($11, NOW()))
+         ON CONFLICT (id) DO UPDATE SET
+           category = EXCLUDED.category, label = EXCLUDED.label, username = EXCLUDED.username,
+           url = EXCLUDED.url, ciphertext = EXCLUDED.ciphertext, iv = EXCLUDED.iv,
+           salt = EXCLUDED.salt, updated_at = EXCLUDED.updated_at`,
+        [v.id, uid, v.category || 'password', v.label, v.username || null, v.url || null, v.ciphertext, v.iv, v.salt, v.created_at || null, v.updated_at || null]
+      ).catch(() => {});
+      restoredVault += 1;
+    }
+
+    return res.status(200).json({ ok: true, restoredNotes, restoredVault });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+nexecoRouter.post('/backups/prune', async (req, res, next) => {
+  const uid = req.user.id;
+  const keep = Math.max(1, Math.min(50, Number.parseInt(String(req.body?.keep || '5'), 10) || 5));
+  try {
+    const result = await pool.query(
+      `DELETE FROM eco_backups
+       WHERE user_id = $1
+         AND id NOT IN (
+           SELECT id FROM eco_backups WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2
+         )`,
+      [uid, keep]
+    );
+    return res.status(200).json({ ok: true, prunedCount: result.rowCount || 0, kept: keep });
   } catch (err) {
     return next(err);
   }
