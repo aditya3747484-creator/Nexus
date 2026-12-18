@@ -44,7 +44,8 @@ import {
   removeSearchDoc,
   searchLocalDocs,
   normalizeServerResults,
-  tokenize
+  tokenize,
+  clearSearchIndex
 } from '../utils/nexSearchEngine.js';
 
 const MODULES = [
@@ -366,9 +367,24 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
     }
   });
 
-  // NexCache state
-  const [cacheInfo, setCacheInfo] = useState({ quota: 0, usage: 0, buckets: [], localBytes: 0, localKeys: 0 });
+  // NexCache state (Part 5: Deep IndexedDB Inspector, Safe Trim & Offline Pinning)
+  const [cacheInfo, setCacheInfo] = useState({ quota: 0, usage: 0, buckets: [], localBytes: 0, localKeys: 0, idbs: [] });
   const [cacheMsg, setCacheMsg] = useState('');
+  const [cachePrefs, setCachePrefs] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('nexeco_cache_prefs_v1') || 'null');
+      return saved || { pinSearch: true, pinNotes: true, pinVault: true, capMb: 250 };
+    } catch {
+      return { pinSearch: true, pinNotes: true, pinVault: true, capMb: 250 };
+    }
+  });
+  const updateCachePref = (patch) => {
+    setCachePrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try { localStorage.setItem('nexeco_cache_prefs_v1', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
 
   // NexExpo state
   const [exportMsg, setExportMsg] = useState('');
@@ -553,7 +569,18 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
           localBytes += (k.length + v.length) * 2;
         }
       } catch {}
-      setCacheInfo({ quota, usage, buckets, localBytes, localKeys });
+      const idbs = [];
+      if (indexedDB?.databases) {
+        try {
+          const list = await indexedDB.databases();
+          for (const d of list) {
+            if (d?.name) {
+              idbs.push({ name: d.name, version: d.version || 1 });
+            }
+          }
+        } catch {}
+      }
+      setCacheInfo({ quota, usage, buckets, localBytes, localKeys, idbs });
     } catch {
       setCacheMsg('Could not inspect browser storage.');
     }
@@ -1105,6 +1132,41 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
       await Promise.all(names.map((n) => caches.delete(n)));
       setCacheMsg('All Service Worker caches cleared.');
       scanCache();
+    }
+  };
+
+  const safeTrimCache = async () => {
+    try {
+      if ('caches' in window) {
+        const names = await caches.keys();
+        await Promise.all(names.map((n) => caches.delete(n)));
+      }
+      await clearSearchIndex();
+      setSearchMeta({ docCount: 0, indexedAt: null });
+      setCacheMsg('Safe trim complete — SW caches & search index cleared. Pending notes & Vault kept safe.');
+      scanCache();
+    } catch {
+      setCacheMsg('Safe trim failed.');
+    }
+  };
+
+  const clearIndexedDbByName = async (dbName) => {
+    if (dbName === 'nexeco_notes_v1' && pendingNoteCount > 0) {
+      setCacheMsg(`Skipped "${dbName}" — you have ${pendingNoteCount} unsynced note(s). Sync first!`);
+      return;
+    }
+    try {
+      await new Promise((resolve, reject) => {
+        const req = indexedDB.deleteDatabase(dbName);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+        req.onblocked = () => resolve();
+      });
+      if (dbName === 'nexeco_search_v1') setSearchMeta({ docCount: 0, indexedAt: null });
+      setCacheMsg(`Deleted IndexedDB "${dbName}".`);
+      scanCache();
+    } catch {
+      setCacheMsg(`Could not delete "${dbName}".`);
     }
   };
 
@@ -2071,7 +2133,7 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
             </div>
           )}
 
-          {/* === NEXCACHE === */}
+          {/* === NEXCACHE (Part 5: Deep IndexedDB Inspector, Offline Pinning & Safe Trim) === */}
           {activeMod === 'cache' && (
             <div className="max-w-3xl mx-auto space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2081,9 +2143,9 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
                   <div className="text-[11px] nx-text-muted">of {formatBytes(cacheInfo.quota)} quota</div>
                 </div>
                 <div className="rounded-2xl border border-[var(--nx-border)] nx-card p-4">
-                  <div className="text-[11px] nx-text-muted">LocalStorage</div>
-                  <div className="text-xl font-bold mt-1">{formatBytes(cacheInfo.localBytes)}</div>
-                  <div className="text-[11px] nx-text-muted">{cacheInfo.localKeys} saved keys</div>
+                  <div className="text-[11px] nx-text-muted">IndexedDB / LocalStorage</div>
+                  <div className="text-xl font-bold mt-1">{cacheInfo.idbs.length} DBs</div>
+                  <div className="text-[11px] nx-text-muted">{formatBytes(cacheInfo.localBytes)} across {cacheInfo.localKeys} keys</div>
                 </div>
                 <div className="rounded-2xl border border-[var(--nx-border)] nx-card p-4">
                   <div className="text-[11px] nx-text-muted">Service Worker Caches</div>
@@ -2092,17 +2154,84 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
                 </div>
               </div>
 
-              <div className="flex items-center justify-between">
+              {/* Offline Pinning & Cap Preferences */}
+              <div className="rounded-2xl border border-[var(--nx-border)] nx-surface p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="text-xs font-bold uppercase tracking-wider nx-text-muted">Offline Pinning & Cap</div>
+                  <select
+                    value={cachePrefs.capMb}
+                    onChange={(e) => updateCachePref({ capMb: Number(e.target.value) })}
+                    className="rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1 text-[11px] outline-none"
+                  >
+                    <option value={150}>Cap: 150 MB</option>
+                    <option value={250}>Cap: 250 MB</option>
+                    <option value={400}>Cap: 400 MB</option>
+                    <option value={0}>Cap: Unlimited</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {[
+                    ['pinSearch', 'Pin NexSearch Index'],
+                    ['pinNotes', 'Pin NexNote Offline'],
+                    ['pinVault', 'Pin Encrypted Vault']
+                  ].map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => updateCachePref({ [key]: !cachePrefs[key] })}
+                      className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all ${
+                        cachePrefs[key]
+                          ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300'
+                          : 'border-[var(--nx-border)] nx-text-muted'
+                      }`}
+                    >
+                      <span>{label}</span>
+                      <span>{cachePrefs[key] ? 'ON' : 'OFF'}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <button type="button" onClick={scanCache} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--nx-border)] text-xs font-semibold">
                   <RefreshCw className="h-3.5 w-3.5" /> Rescan
                 </button>
-                <button type="button" onClick={clearAllCaches} className="px-3 py-2 rounded-xl bg-rose-500/15 text-rose-400 border border-rose-500/30 text-xs font-semibold">
-                  Clear All SW Caches
-                </button>
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={safeTrimCache} className="px-3 py-2 rounded-xl border border-amber-400/40 bg-amber-500/12 text-amber-300 text-xs font-semibold">
+                    Safe Trim
+                  </button>
+                  <button type="button" onClick={clearAllCaches} className="px-3 py-2 rounded-xl bg-rose-500/15 text-rose-400 border border-rose-500/30 text-xs font-semibold">
+                    Clear All SW Caches
+                  </button>
+                </div>
               </div>
               {cacheMsg && <div className="text-xs font-semibold text-emerald-400">{cacheMsg}</div>}
 
+              {/* IndexedDB Inspector */}
+              {cacheInfo.idbs.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider nx-text-muted px-1">IndexedDB Databases</div>
+                  {cacheInfo.idbs.map((db) => (
+                    <div key={db.name} className="rounded-2xl border border-[var(--nx-border)] nx-card p-3.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold truncate">{db.name}</div>
+                        <div className="text-[11px] nx-text-muted">schema v{db.version}{db.name === 'nexeco_notes_v1' && pendingNoteCount > 0 ? ` · ${pendingNoteCount} pending` : ''}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => clearIndexedDbByName(db.name)}
+                        className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs hover:border-rose-400 hover:text-rose-400"
+                      >
+                        Delete DB
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Service Worker Buckets */}
               <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider nx-text-muted px-1">Service Worker Cache Buckets</div>
                 {cacheInfo.buckets.map((b) => (
                   <div key={b.name} className="rounded-2xl border border-[var(--nx-border)] nx-card p-3.5 flex items-center justify-between gap-2">
                     <div className="min-w-0">
