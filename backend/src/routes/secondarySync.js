@@ -126,6 +126,8 @@ async function importParityBundle(body) {
   const gameStates = Array.isArray(body?.gameStates) ? body.gameStates : [];
   const journalEntries = Array.isArray(body?.journalEntries) ? body.journalEntries : [];
   const memories = Array.isArray(body?.memories) ? body.memories : [];
+  const ecoNotes = Array.isArray(body?.ecoNotes) ? body.ecoNotes : [];
+  const ecoVaultItems = Array.isArray(body?.ecoVaultItems) ? body.ecoVaultItems : [];
   const soundboardClips = Array.isArray(body?.soundboardClips) ? body.soundboardClips : [];
   const callLogs = Array.isArray(body?.callLogs) ? body.callLogs : [];
   const musicPlaylists = Array.isArray(body?.musicPlaylists) ? body.musicPlaylists : [];
@@ -332,6 +334,34 @@ async function importParityBundle(body) {
          updated_at = EXCLUDED.updated_at
        WHERE EXCLUDED.updated_at >= journal_entries.updated_at`,
       [je.id, je.author_id, je.title, je.content, je.mood_tag || null, je.entry_date || null, je.created_at || null, je.updated_at || null]
+    ).catch(() => {});
+  }
+
+  for (const en of ecoNotes) {
+    if (!en?.id || !en?.user_id || !en?.title) continue;
+    await pool.query(
+      `INSERT INTO eco_notes (id, user_id, app_name, folder, title, content, tags, status, pinned, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, NOW()), COALESCE($11, NOW()))
+       ON CONFLICT (id) DO UPDATE SET
+         app_name = EXCLUDED.app_name, folder = EXCLUDED.folder, title = EXCLUDED.title,
+         content = EXCLUDED.content, tags = EXCLUDED.tags, status = EXCLUDED.status,
+         pinned = EXCLUDED.pinned, updated_at = EXCLUDED.updated_at
+       WHERE EXCLUDED.updated_at >= eco_notes.updated_at`,
+      [en.id, en.user_id, en.app_name || 'Nexus', en.folder || 'Planning', en.title, en.content || '', en.tags || [], en.status || 'idea', Boolean(en.pinned), en.created_at || null, en.updated_at || null]
+    ).catch(() => {});
+  }
+
+  for (const ev of ecoVaultItems) {
+    if (!ev?.id || !ev?.user_id || !ev?.label || !ev?.ciphertext) continue;
+    await pool.query(
+      `INSERT INTO eco_vault_items (id, user_id, category, label, username, url, ciphertext, iv, salt, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, NOW()), COALESCE($11, NOW()))
+       ON CONFLICT (id) DO UPDATE SET
+         category = EXCLUDED.category, label = EXCLUDED.label, username = EXCLUDED.username,
+         url = EXCLUDED.url, ciphertext = EXCLUDED.ciphertext, iv = EXCLUDED.iv,
+         salt = EXCLUDED.salt, updated_at = EXCLUDED.updated_at
+       WHERE EXCLUDED.updated_at >= eco_vault_items.updated_at`,
+      [ev.id, ev.user_id, ev.category || 'password', ev.label, ev.username || null, ev.url || null, ev.ciphertext, ev.iv, ev.salt, ev.created_at || null, ev.updated_at || null]
     ).catch(() => {});
   }
   for (const mem of memories) {
@@ -591,7 +621,7 @@ secondaryPeerRouter.get('/export', verifyPeerSecret, async (req, res, next) => {
 
     const [
       msgsRes, storiesRes, actRes, usersRes, settingsRes, pushRes,
-      annRes, notesRes, adminChatRes, liveRes, gameRes, journalRes,
+      annRes, notesRes, adminChatRes, liveRes, gameRes, journalRes, ecoNotesRes, ecoVaultRes,
       callRes, favRes, schedRes, mplRes, mpiRes,
       ntPrefRes, ntPlRes, ntPliRes, ntLikeRes, ntHistRes,
       nuVidRes, nuIntRes, nuFolRes, nuHistRes, nuSavRes, nuPrefRes
@@ -630,6 +660,8 @@ secondaryPeerRouter.get('/export', verifyPeerSecret, async (req, res, next) => {
       pool.query(`SELECT user_id, mood_emoji, mood_label, floating_note, floating_expires_at, updated_at FROM user_live_status WHERE updated_at > $1`, [sinceIso]).catch(() => ({ rows: [] })),
       pool.query(`SELECT game_key, state_json, updated_by, updated_at FROM couple_game_state WHERE updated_at > $1`, [sinceIso]).catch(() => ({ rows: [] })),
       pool.query(`SELECT id, author_id, title, content, mood_tag, entry_date, created_at, updated_at FROM journal_entries WHERE updated_at > $1`, [sinceIso]).catch(() => ({ rows: [] })),
+      pool.query(`SELECT id, user_id, app_name, folder, title, content, tags, status, pinned, created_at, updated_at FROM eco_notes WHERE updated_at > $1`, [sinceIso]).catch(() => ({ rows: [] })),
+      pool.query(`SELECT id, user_id, category, label, username, url, ciphertext, iv, salt, created_at, updated_at FROM eco_vault_items WHERE updated_at > $1`, [sinceIso]).catch(() => ({ rows: [] })),
       pool.query(`SELECT id, call_id, conversation_id, caller_id, callee_id, call_type, room_name, status, end_reason, started_at, answered_at, ended_at, duration_sec, relay_synced_at, created_at FROM call_logs WHERE created_at > $1`, [sinceIso]).catch(() => ({ rows: [] })),
       pool.query(`SELECT id, user_id, message_id, text, sender_label, created_at FROM favourite_messages WHERE created_at > $1`, [sinceIso]).catch(() => ({ rows: [] })),
       pool.query(`SELECT id, sender_id, recipient_id, reply_to_id, body, scheduled_for, status, created_at, sent_at FROM scheduled_messages WHERE created_at > $1`, [sinceIso]).catch(() => ({ rows: [] })),
@@ -689,6 +721,8 @@ secondaryPeerRouter.get('/export', verifyPeerSecret, async (req, res, next) => {
       liveStatuses: liveRes.rows,
       gameStates: gameRes.rows,
       journalEntries: journalRes.rows,
+      ecoNotes: ecoNotesRes.rows,
+      ecoVaultItems: ecoVaultRes.rows,
       callLogs: callRes.rows,
       favouriteMessages: favRes.rows,
       scheduledMessages: schedRes.rows,
@@ -855,7 +889,7 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
     try {
       const [
         usersRes, settingsRes, appCfgRes, pushRes,
-        annRes, notesRes, adminChatRes, liveRes, gameRes, journalRes,
+        annRes, notesRes, adminChatRes, liveRes, gameRes, journalRes, ecoNotesRes, ecoVaultRes,
         callRes, favRes, schedRes, mplRes, mpiRes,
         ntPrefRes, ntPlRes, ntPliRes, ntLikeRes, ntHistRes,
         nuVidRes, nuIntRes, nuFolRes, nuHistRes, nuSavRes, nuPrefRes,
@@ -877,6 +911,8 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
         pool.query(`SELECT user_id, mood_emoji, mood_label, floating_note, floating_expires_at, updated_at FROM user_live_status`).catch(() => ({ rows: [] })),
         pool.query(`SELECT game_key, state_json, updated_by, updated_at FROM couple_game_state`).catch(() => ({ rows: [] })),
         pool.query(`SELECT id, author_id, title, content, mood_tag, entry_date, created_at, updated_at FROM journal_entries ORDER BY entry_date DESC LIMIT 200`).catch(() => ({ rows: [] })),
+        pool.query(`SELECT id, user_id, app_name, folder, title, content, tags, status, pinned, created_at, updated_at FROM eco_notes ORDER BY updated_at DESC LIMIT 300`).catch(() => ({ rows: [] })),
+        pool.query(`SELECT id, user_id, category, label, username, url, ciphertext, iv, salt, created_at, updated_at FROM eco_vault_items ORDER BY updated_at DESC LIMIT 300`).catch(() => ({ rows: [] })),
         pool.query(`SELECT id, call_id, conversation_id, caller_id, callee_id, call_type, room_name, status, end_reason, started_at, answered_at, ended_at, duration_sec, relay_synced_at, created_at FROM call_logs ORDER BY created_at DESC LIMIT 200`).catch(() => ({ rows: [] })),
         pool.query(`SELECT id, user_id, message_id, text, sender_label, created_at FROM favourite_messages ORDER BY created_at DESC LIMIT 300`).catch(() => ({ rows: [] })),
         pool.query(`SELECT id, sender_id, recipient_id, reply_to_id, body, scheduled_for, status, created_at, sent_at FROM scheduled_messages ORDER BY created_at DESC LIMIT 100`).catch(() => ({ rows: [] })),
@@ -916,6 +952,8 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
           liveStatuses: liveRes.rows,
           gameStates: gameRes.rows,
           journalEntries: journalRes.rows,
+          ecoNotes: ecoNotesRes.rows,
+          ecoVaultItems: ecoVaultRes.rows,
           callLogs: callRes.rows,
           favouriteMessages: favRes.rows,
           scheduledMessages: schedRes.rows,

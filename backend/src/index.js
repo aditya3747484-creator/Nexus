@@ -10,7 +10,7 @@ import { csrfProtection } from './middleware/csrf.js';
 import { healthRouter, isServerShutDown } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
-import { messagesRouter, processDueScheduledMessages } from './routes/messages.js';
+import { messagesRouter, processDueScheduledMessages, purgeExpiredMessages } from './routes/messages.js';
 import { statusRouter } from './routes/status.js';
 import { spaceRouter } from './routes/space.js';
 import { musicRouter } from './routes/music.js';
@@ -21,6 +21,7 @@ import { jellyfinRouter } from './routes/jellyfin.js';
 import { nextcloudRouter } from './routes/nextcloud.js';
 import { adminChatRouter } from './routes/adminChat.js';
 import { soundboardRouter } from './routes/soundboard.js';
+import { nexecoRouter } from './routes/nexeco.js';
 import { securityRouter } from './routes/security.js';
 import { accountRouter } from './routes/account.js';
 import { syncRouter } from './routes/sync.js';
@@ -91,6 +92,7 @@ app.use('/api/music', express.json({ limit: '25mb' }));
 app.use('/api/nextcloud', express.json({ limit: '25mb' }));
 app.use('/api/soundboard', express.json({ limit: '8mb' }));
 app.use('/api/secondary', express.json({ limit: '25mb' }));
+app.use('/api/nexeco', express.json({ limit: '15mb' }));
 app.use(express.json({ limit: '512kb' }));
 app.use(sessionMiddleware);
 app.use(hydrateSessionUser);
@@ -172,6 +174,7 @@ app.use('/api/admin-chat', adminChatRouter);
 app.use('/api/soundboard', soundboardRouter);
 app.use('/api/admin/secondary', secondaryAdminRouter);
 app.use('/api/secondary', secondaryPeerRouter);
+app.use('/api/nexeco', nexecoRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });
@@ -255,6 +258,10 @@ const scheduledTimer = setInterval(() => {
   processDueScheduledMessages(io);
 }, 10000);
 
+const disappearingTimer = setInterval(() => {
+  purgeExpiredMessages(io);
+}, 15000);
+
 setTimeout(() => ensureWeeklyReportSchedule(io), 15000);
 const weeklyReportTimer = setInterval(() => {
   ensureWeeklyReportSchedule(io);
@@ -278,6 +285,7 @@ server.listen(env.port, '0.0.0.0', () => {
 async function shutdown(signal) {
   console.log(`Received ${signal}, shutting down gracefully...`);
   clearInterval(scheduledTimer);
+  clearInterval(disappearingTimer);
   clearInterval(weeklyReportTimer);
   io.close();
   server.close(async () => {

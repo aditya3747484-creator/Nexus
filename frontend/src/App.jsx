@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { lazy, Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import {
   Infinity as InfinityIcon,
   LogOut,
@@ -14,6 +14,7 @@ import {
   Home,
   Calendar,
   LayoutGrid,
+  Layers,
   Disc3,
   Gamepad2,
   Film,
@@ -48,6 +49,7 @@ import {
 import LoginPage from './components/LoginPage.jsx';
 import NexusLogoAnimated from './components/NexusLogoAnimated.jsx';
 import ServerSwitchOverlay from './components/ServerSwitchOverlay.jsx';
+const NexEcoShell = lazy(() => import('./components/NexEcoShell.jsx'));
 
 const SERVICE_ACCENTS = {
   home: {
@@ -152,6 +154,12 @@ const SERVICE_ACCENTS = {
     ambient: 'rgba(56, 189, 248, 0.12)',
     iconBg: 'from-sky-400 via-indigo-400 to-violet-500'
   },
+  nexeco: {
+    beam: 'linear-gradient(90deg, transparent, #10b981, #0ea5e9, #7c3aed, transparent)',
+    glow: 'rgba(14, 165, 233, 0.65)',
+    ambient: 'rgba(14, 165, 233, 0.16)',
+    iconBg: 'from-emerald-400 via-sky-500 to-violet-600'
+  },
   more: {
     beam: 'linear-gradient(90deg, transparent, #8b5cf6, #ec4899, transparent)',
     glow: 'rgba(168, 85, 247, 0.5)',
@@ -212,6 +220,7 @@ import EmojiBurstOverlay from './components/EmojiBurstOverlay.jsx';
 import { triggerEmojiBurst } from './utils/emojiBurst.js';
 
 export default function App() {
+  const [nexEcoInitialMod, setNexEcoInitialMod] = useState('notes');
   const [themeMode, setThemeMode] = useState(() =>
     normalizeThemeMode(localStorage.getItem('nexus_theme') || 'midnight')
   );
@@ -225,6 +234,21 @@ export default function App() {
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return sessionStorage.getItem('nexus_active_tab') || 'home';
+  useEffect(() => {
+    const onGlobalKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setNexEcoInitialMod('search');
+        setActiveTab('nexeco');
+      } else if (e.altKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        setNexEcoInitialMod('notes');
+        setActiveTab('nexeco');
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
     } catch {
       return 'home';
     }
@@ -1680,14 +1704,27 @@ export default function App() {
           { id: 'together', label: 'Together', icon: Heart },
           { id: 'plans', label: 'Plans', icon: Calendar },
           { id: 'collections', label: 'Collections', icon: LayoutGrid },
+          { id: 'nexeco', label: 'NexEco', icon: Layers },
           ...(user.activityAllowed ? [{ id: 'activity', label: 'Activity', icon: Eye }] : []),
           { id: 'settings', label: 'Settings', icon: Settings }
         ]
       : [
           { id: 'admin', label: 'Admin', icon: Shield },
+          { id: 'nexeco', label: 'NexEco', icon: Layers },
           { id: 'security', label: 'Security', icon: ShieldCheck },
           { id: 'settings', label: 'Settings', icon: Settings }
         ];
+
+  if (activeTab === 'nexeco') {
+    return (
+      <Suspense fallback={<div className="h-[100dvh] w-full flex items-center justify-center nx-bg text-sm nx-text-muted">Opening NexEco…</div>}>
+        <NexEcoShell
+          initialModule={nexEcoInitialMod}
+          onBackToNexus={() => setActiveTab(user.role === 'user' ? 'home' : 'admin')}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <div className={`h-[100dvh] flex ${
@@ -2785,6 +2822,7 @@ export default function App() {
                 { id: 'jellyfin', label: 'Jellyfin', icon: Film, color: 'text-indigo-400 bg-indigo-500/10' },
                 { id: 'games', label: 'Games', icon: Gamepad2, color: 'text-pink-500 bg-pink-500/10' },
                 { id: 'collections', label: 'Collections', icon: LayoutGrid, color: 'text-sky-500 bg-sky-500/10' },
+                { id: 'nexeco', label: 'NexEco', icon: Layers, color: 'text-sky-400 bg-sky-500/10' },
                 { id: 'nextcloud', label: 'Nextcloud', icon: Cloud, color: 'text-cyan-500 bg-cyan-500/10' },
                 { id: 'admin-chat', label: 'Admin Chat', icon: Shield, color: 'text-violet-400 bg-violet-500/10' },
                 { id: 'security', label: 'Security', icon: ShieldCheck, color: 'text-emerald-500 bg-emerald-500/10' },

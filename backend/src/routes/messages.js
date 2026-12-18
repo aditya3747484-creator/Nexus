@@ -77,6 +77,7 @@ function formatMessageRow(row) {
     isDeleted: Boolean(row.is_deleted),
     deletedAt: row.deleted_at,
     createdAt: row.created_at,
+    expiresAt: row.expires_at || null,
     relayReceivedAt: row.relay_received_at || null,
     fedoraSyncedAt: row.fedora_synced_at || row.created_at,
     deliveredAt: row.delivered_at || null,
@@ -89,7 +90,7 @@ function formatMessageRow(row) {
 const MESSAGE_SELECT_SQL = `
   SELECT
     m.id, m.sender_id, m.recipient_id, m.reply_to_id, m.body,
-    m.is_edited, m.edited_at, m.is_deleted, m.deleted_at, m.created_at,
+    m.is_edited, m.edited_at, m.is_deleted, m.deleted_at, m.created_at, m.expires_at,
     m.client_message_id, m.relay_received_at, m.fedora_synced_at,
     r.sender_id AS reply_sender_id, r.body AS reply_body, r.is_deleted AS reply_is_deleted,
     rec.delivered_at, rec.read_at,
@@ -159,6 +160,7 @@ messagesRouter.get('/search', async (req, res, next) => {
       `SELECT id, sender_id, body, created_at
        FROM messages
        WHERE is_deleted = FALSE
+         AND (expires_at IS NULL OR expires_at > NOW())
          AND body ILIKE $3
          AND created_at > COALESCE(
            (SELECT chat_cleared_at FROM user_settings WHERE user_id = $1),
@@ -261,7 +263,8 @@ messagesRouter.get('/links', async (req, res, next) => {
            (m.sender_id = $1 AND m.recipient_id = $2) OR
            (m.sender_id = $2 AND m.recipient_id = $1)
          )
-         AND m.created_at > COALESCE(
+         AND (m.expires_at IS NULL OR m.expires_at > NOW())
+       AND m.created_at > COALESCE(
            (SELECT chat_cleared_at FROM user_settings WHERE user_id = $1),
            '1970-01-01'::timestamptz
          )
@@ -652,11 +655,15 @@ messagesRouter.post('/', async (req, res, next) => {
       }
     }
 
+    const ALLOWED_TTL = new Set([30, 300, 3600, 86400, 604800]);
+    const rawTtl = Number.parseInt(String(req.body?.disappearAfterSeconds || ''), 10);
+    const expiresAt = ALLOWED_TTL.has(rawTtl) ? new Date(Date.now() + rawTtl * 1000).toISOString() : null;
+
     const { rows: inserted } = await client.query(
-      `INSERT INTO messages (sender_id, recipient_id, reply_to_id, body, client_message_id, sender_device_id, client_sequence_number, fedora_synced_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+      `INSERT INTO messages (sender_id, recipient_id, reply_to_id, body, client_message_id, sender_device_id, client_sequence_number, fedora_synced_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8)
        RETURNING id`,
-      [req.user.id, partner.id, replyToId, rawBody, clientMessageId, senderDeviceId, clientSeq]
+      [req.user.id, partner.id, replyToId, rawBody, clientMessageId, senderDeviceId, clientSeq, expiresAt]
     );
     const messageId = inserted[0].id;
 
@@ -1021,3 +1028,28 @@ messagesRouter.post('/sync-batch', async (req, res, next) => {
 
   return res.status(200).json({ syncedIds });
 });
+
+export async function purgeExpiredMessages(io) {
+  try {
+    const { rows } = await pool.query(
+      `UPDATE messages
+       SET is_deleted = TRUE, deleted_at = NOW(), body = ''
+       WHERE is_deleted = FALSE
+         AND expires_at IS NOT NULL
+         AND expires_at <= NOW()
+       RETURNING id, sender_id, recipient_id`
+    );
+    if (!rows.length) return 0;
+    const ids = rows.map((r) => r.id);
+    await pool.query('DELETE FROM message_attachments WHERE message_id = ANY($1::uuid[])', [ids]).catch(() => {});
+    if (io) {
+      for (const r of rows) {
+        const payload = { id: r.id, isDeleted: true, expired: true };
+        io.to(`user:${r.sender_id}`).to(`user:${r.recipient_id}`).emit('message:deleted', payload);
+      }
+    }
+    return rows.length;
+  } catch {
+    return 0;
+  }
+}

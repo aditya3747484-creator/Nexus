@@ -901,9 +901,9 @@ export default function FloatingNotesWidget({
           }
         }}
         style={pos ? { left: `${pos.x}px`, top: `${pos.y}px` } : undefined}
-        title="Click to open Cat Hub · Drag to move anywhere"
-        aria-label="Open Cat Hub (Notes, Music & Quick Chat)"
-        className={`fixed z-50 touch-none select-none cursor-grab active:cursor-grabbing bg-transparent border-0 p-0 outline-none transition-transform hover:scale-105 focus-visible:scale-105 ${
+        title="miss Nat · Click to open Cat Hub · Drag to move anywhere"
+        aria-label="miss Nat — Open Cat Hub (Notes, Music & Quick Chat)"
+        className={`group fixed z-50 touch-none select-none cursor-grab active:cursor-grabbing bg-transparent border-0 p-0 outline-none transition-transform hover:scale-105 focus-visible:scale-105 ${
           pos ? '' : 'bottom-20 right-3 md:bottom-5 md:right-6'
         }`}
       >
@@ -912,6 +912,9 @@ export default function FloatingNotesWidget({
           musicPlaying={isPlaying}
           anchorRef={btnRef}
         />
+        <span className="pointer-events-none absolute -bottom-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-0.5 rounded-full bg-black/70 text-[9px] font-semibold tracking-wide text-amber-200 opacity-0 group-hover:opacity-100 transition-opacity duration-200 backdrop-blur-xs">
+          miss Nat
+        </span>
         {unreadChatCount > 0 ? (
           <span className="pointer-events-none absolute -top-1 -right-0.5 min-w-[20px] h-[20px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-lg ring-2 ring-white/85 animate-bounce">
             {unreadChatCount > 9 ? '9+' : unreadChatCount}
@@ -1033,7 +1036,7 @@ export default function FloatingNotesWidget({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                aria-label="Close Cat Hub"
+                aria-label="Close miss Nat Cat Hub"
                 className="p-1.5 rounded-lg nx-text-muted hover:bg-black/5 dark:hover:bg-white/10"
               >
                 <X className="h-4 w-4" />

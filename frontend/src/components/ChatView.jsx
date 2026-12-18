@@ -388,6 +388,53 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   const [soundError, setSoundError] = useState('');
   const chatSoundAudioRef = useRef(null);
   const [showSchedule, setShowSchedule] = useState(false);
+  const DISAPPEAR_OPTIONS = [
+    { label: 'Off', seconds: 0 },
+    { label: '30s', seconds: 30 },
+    { label: '5m', seconds: 300 },
+    { label: '1h', seconds: 3600 },
+    { label: '24h', seconds: 86400 },
+    { label: '7d', seconds: 604800 }
+  ];
+  const [disappearSeconds, setDisappearSeconds] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem(`nexus_disappear_sec_${currentUser.id}`));
+      return [0, 30, 300, 3600, 86400, 604800].includes(saved) ? saved : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const setDisappearTimer = (sec) => {
+    setDisappearSeconds(sec);
+    try {
+      localStorage.setItem(`nexus_disappear_sec_${currentUser.id}`, String(sec));
+    } catch {}
+  };
+  const formatRemaining = (iso) => {
+    if (!iso) return '';
+    const ms = new Date(iso).getTime() - Date.now();
+    if (ms <= 0) return 'expiring';
+    const s = Math.ceil(ms / 1000);
+    if (s < 60) return `${s}s`;
+    if (s < 3600) return `${Math.ceil(s / 60)}m`;
+    if (s < 86400) return `${Math.ceil(s / 3600)}h`;
+    return `${Math.ceil(s / 86400)}d`;
+  };
+  useEffect(() => {
+    const t = setInterval(() => {
+      const now = Date.now();
+      setMessages((prev) =>
+        prev.some((m) => !m.isDeleted && m.expiresAt && new Date(m.expiresAt).getTime() <= now)
+          ? prev.map((m) =>
+              !m.isDeleted && m.expiresAt && new Date(m.expiresAt).getTime() <= now
+                ? { ...m, isDeleted: true, body: '', attachments: [] }
+                : m
+            )
+          : prev
+      );
+    }, 5000);
+    return () => clearInterval(t);
+  }, []);
   const [scheduledMessages, setScheduledMessages] = useState([]);
   const [showLockSettings, setShowLockSettings] = useState(false);
   const [showE2eeModal, setShowE2eeModal] = useState(false);
@@ -1532,7 +1579,8 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           attachments: attachmentsPayload,
           clientMessageId,
           senderDeviceId,
-          clientSequenceNumber
+          clientSequenceNumber,
+          disappearAfterSeconds: disappearSeconds > 0 ? disappearSeconds : null
         })
       });
       if (sentRes?.message) {
@@ -1807,7 +1855,8 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
       body: JSON.stringify({
         body: outboundCaption,
         replyToId: replyTo ? replyTo.id : null,
-        attachments: [photoAttachment]
+        attachments: [photoAttachment],
+        disappearAfterSeconds: disappearSeconds > 0 ? disappearSeconds : null
       })
     });
     setMessages((prev) => {
@@ -2992,6 +3041,15 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                         : 'text-zinc-500 dark:text-zinc-400'
                     }`}
                   >
+                    {msg.expiresAt && !msg.isDeleted && (
+                      <span
+                        title={`Disappears at ${new Date(msg.expiresAt).toLocaleString()}`}
+                        className="inline-flex items-center gap-0.5 text-[10px] text-amber-300/95 font-medium"
+                      >
+                        <Clock className="h-2.5 w-2.5" />
+                        {formatRemaining(msg.expiresAt)}
+                      </span>
+                    )}
                     {msg.isEdited && !msg.isDeleted && <span>edited</span>}
                     <span title={msg.createdAt ? new Date(msg.createdAt).toLocaleString() : ''}>
                       {formatTime(msg.createdAt, isSelected)}
@@ -3390,6 +3448,28 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                   <Volume2 className="h-4 w-4 text-violet-500 shrink-0" />
                   <span>Soundboard</span>
                 </button>
+                <div className="mt-1 pt-1.5 px-2.5 pb-1 border-t border-white/10">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-400 mb-1.5">
+                    <Clock className="h-3 w-3" />
+                    <span>Disappearing timer</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {DISAPPEAR_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.seconds}
+                        type="button"
+                        onClick={() => setDisappearTimer(opt.seconds)}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
+                          disappearSeconds === opt.seconds
+                            ? 'bg-amber-500 text-zinc-950 shadow-xs'
+                            : 'bg-white/5 hover:bg-white/15 nx-text-muted'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </>
           )}

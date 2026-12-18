@@ -1,0 +1,1216 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Search,
+  Lock,
+  Unlock,
+  FileText,
+  Archive,
+  HardDrive,
+  Download,
+  Plus,
+  Trash2,
+  Pin,
+  Copy,
+  Check,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  KeyRound,
+  Layers,
+  Sparkles,
+  RotateCcw,
+  ShieldCheck,
+  Clock,
+  Tag
+} from 'lucide-react';
+import { apiFetch } from '../api/client.js';
+import { getActiveServerTarget, resolveApiUrl } from '../utils/serverConfig.js';
+import { getServerStatus } from '../utils/serverHealth.js';
+
+const MODULES = [
+  { id: 'search', label: 'NexSearch', desc: 'Universal search', icon: Search },
+  { id: 'notes', label: 'NexNote', desc: 'Update plans & research', icon: FileText },
+  { id: 'vault', label: 'NexVault', desc: 'Encrypted secrets', icon: Lock },
+  { id: 'backups', label: 'NexBackups', desc: 'Snapshots & restore', icon: Archive },
+  { id: 'cache', label: 'NexCache', desc: 'Storage & cache', icon: HardDrive },
+  { id: 'export', label: 'NexExpo', desc: 'Portable data export', icon: Download }
+];
+
+const NOTE_STATUSES = [
+  { id: 'idea', label: 'Idea', cls: 'bg-sky-500/15 text-sky-400 border-sky-500/30' },
+  { id: 'researching', label: 'Researching', cls: 'bg-violet-500/15 text-violet-400 border-violet-500/30' },
+  { id: 'planned', label: 'Planned', cls: 'bg-amber-500/15 text-amber-400 border-amber-500/30' },
+  { id: 'in_progress', label: 'In Progress', cls: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30' },
+  { id: 'shipped', label: 'Shipped', cls: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' }
+];
+
+const APP_OPTIONS = ['Nexus', 'NexEco', 'NexTune', 'Nextube', 'Android APK', 'Jellyfin', 'Other'];
+
+const NOTE_TEMPLATES = {
+  update: `# Update Plan\n\n## Goal\n- \n\n## Scope & Changes\n- [ ] Backend / DB\n- [ ] Frontend UI\n- [ ] Secondary Sync\n\n## Risks / Rollback\n- \n\n## Release Notes\n- `,
+  research: `# Research Brief\n\n## Question\nWhat are we solving?\n\n## Options Compared\n- **Option A**: \n- **Option B**: \n\n## Recommendation\n\n## Links & References\n- `,
+  spec: `# Feature Spec\n\n## Summary\n\n## User Flow\n1. \n2. \n\n## Edge Cases\n- \n\n## Tasks\n- [ ] Design\n- [ ] Implement\n- [ ] Test on Primary + Secondary`,
+  changelog: `# Changelog\n\n## Version\n\n### Added\n- \n\n### Fixed\n- \n\n### Notes\n- `
+};
+
+const VAULT_CATEGORIES = [
+  { id: 'password', label: 'Password' },
+  { id: 'api_key', label: 'API Key' },
+  { id: 'recovery', label: 'Recovery Code' },
+  { id: 'secret_note', label: 'Secret Note' }
+];
+
+// ---------- Client-side AES-256-GCM helpers for NexVault ----------
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+function bufToB64(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 1) s += String.fromCharCode(bytes[i]);
+  return btoa(s);
+}
+
+function b64ToBuf(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+async function deriveVaultKey(passphrase, saltBytes) {
+  const baseKey = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: saltBytes, iterations: 100000, hash: 'SHA-256' },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function encryptSecret(plaintext, passphrase) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveVaultKey(passphrase, salt);
+  const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(plaintext));
+  return {
+    ciphertext: bufToB64(cipher),
+    iv: bufToB64(iv),
+    salt: bufToB64(salt)
+  };
+}
+
+async function decryptSecret(item, passphrase) {
+  const salt = b64ToBuf(item.salt);
+  const iv = b64ToBuf(item.iv);
+  const cipher = b64ToBuf(item.ciphertext);
+  const key = await deriveVaultKey(passphrase, salt);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+  return dec.decode(plain);
+}
+
+function generatePassword(len = 20) {
+  const chars = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%^&*-_=+';
+  const arr = new Uint32Array(len);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (n) => chars[n % chars.length]).join('');
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+// Lightweight safe Markdown preview renderer (no dangerouslySetInnerHTML)
+function MarkdownPreview({ text }) {
+  const lines = String(text || '').split('\n');
+  return (
+    <div className="space-y-1.5 text-sm leading-relaxed break-words">
+      {lines.map((line, i) => {
+        if (line.startsWith('### ')) {
+          return <h4 key={i} className="text-sm font-bold pt-2">{line.slice(4)}</h4>;
+        }
+        if (line.startsWith('## ')) {
+          return <h3 key={i} className="text-base font-bold pt-2.5 text-sky-400">{line.slice(3)}</h3>;
+        }
+        if (line.startsWith('# ')) {
+          return <h2 key={i} className="text-lg font-extrabold pt-1">{line.slice(2)}</h2>;
+        }
+        if (/^- \[x\] /i.test(line)) {
+          return (
+            <div key={i} className="flex items-start gap-2 text-emerald-400 line-through opacity-80">
+              <span>☑</span><span>{line.slice(6)}</span>
+            </div>
+          );
+        }
+        if (/^- \[ \] /.test(line)) {
+          return (
+            <div key={i} className="flex items-start gap-2">
+              <span className="opacity-60">☐</span><span>{line.slice(6)}</span>
+            </div>
+          );
+        }
+        if (line.startsWith('- ')) {
+          return (
+            <div key={i} className="flex items-start gap-2 pl-1">
+              <span className="text-sky-400">•</span><span>{line.slice(2)}</span>
+            </div>
+          );
+        }
+        if (!line.trim()) return <div key={i} className="h-2" />;
+        return <p key={i} className="opacity-90">{line}</p>;
+      })}
+    </div>
+  );
+}
+
+export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) {
+  const [activeMod, setActiveMod] = useState(initialModule);
+  const [statusTick, setStatusTick] = useState(0);
+
+  // NexSearch state
+  const [searchQ, setSearchQ] = useState('');
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchResults, setSearchResults] = useState(null);
+
+  // NexNote state
+  const [notes, setNotes] = useState([]);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [noteStatusFilter, setNoteStatusFilter] = useState('all');
+  const [noteAppFilter, setNoteAppFilter] = useState('all');
+  const [selectedNoteId, setSelectedNoteId] = useState(null);
+  const [noteDraft, setNoteDraft] = useState(null);
+  const [notePreview, setNotePreview] = useState(false);
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteMsg, setNoteMsg] = useState('');
+
+  // NexVault state
+  const [vaultPassphrase, setVaultPassphrase] = useState('');
+  const [vaultUnlocked, setVaultUnlocked] = useState(false);
+  const [vaultInputPass, setVaultInputPass] = useState('');
+  const [vaultItems, setVaultItems] = useState([]);
+  const [vaultCatFilter, setVaultCatFilter] = useState('all');
+  const [vaultEditing, setVaultEditing] = useState(null);
+  const [vaultPlainMap, setVaultPlainMap] = useState({});
+  const [vaultMsg, setVaultMsg] = useState('');
+  const [copiedId, setCopiedId] = useState('');
+
+  // NexBackups state
+  const [backups, setBackups] = useState([]);
+  const [backupLabel, setBackupLabel] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMsg, setBackupMsg] = useState('');
+
+  // NexCache state
+  const [cacheInfo, setCacheInfo] = useState({ quota: 0, usage: 0, buckets: [], localBytes: 0, localKeys: 0 });
+  const [cacheMsg, setCacheMsg] = useState('');
+
+  // NexExpo state
+  const [exportMsg, setExportMsg] = useState('');
+
+  useEffect(() => {
+    const t = setInterval(() => setStatusTick((x) => x + 1), 8000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setActiveMod('search');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const serverOnline = getServerStatus().online;
+  const serverTarget = getActiveServerTarget();
+  void statusTick;
+
+  // ---------- Loaders ----------
+  const loadNotes = useCallback(async () => {
+    setNotesLoading(true);
+    try {
+      const res = await apiFetch('/api/nexeco/notes');
+      setNotes(res.notes || []);
+    } catch {
+      setNoteMsg('Could not load notes.');
+    } finally {
+      setNotesLoading(false);
+    }
+  }, []);
+
+  const loadVault = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/nexeco/vault');
+      setVaultItems(res.items || []);
+    } catch {
+      setVaultMsg('Could not load vault.');
+    }
+  }, []);
+
+  const loadBackups = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/nexeco/backups');
+      setBackups(res.backups || []);
+    } catch {
+      setBackupMsg('Could not load backups.');
+    }
+  }, []);
+
+  const scanCache = useCallback(async () => {
+    try {
+      let quota = 0;
+      let usage = 0;
+      if (navigator.storage?.estimate) {
+        const est = await navigator.storage.estimate();
+        quota = est.quota || 0;
+        usage = est.usage || 0;
+      }
+      const buckets = [];
+      if ('caches' in window) {
+        const names = await caches.keys();
+        for (const name of names) {
+          const cache = await caches.open(name);
+          const keys = await cache.keys();
+          buckets.push({ name, count: keys.length });
+        }
+      }
+      let localBytes = 0;
+      let localKeys = 0;
+      try {
+        localKeys = localStorage.length;
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i) || '';
+          const v = localStorage.getItem(k) || '';
+          localBytes += (k.length + v.length) * 2;
+        }
+      } catch {}
+      setCacheInfo({ quota, usage, buckets, localBytes, localKeys });
+    } catch {
+      setCacheMsg('Could not inspect browser storage.');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeMod === 'notes') loadNotes();
+    if (activeMod === 'vault') loadVault();
+    if (activeMod === 'backups') loadBackups();
+    if (activeMod === 'cache') scanCache();
+  }, [activeMod, loadNotes, loadVault, loadBackups, scanCache]);
+
+  // ---------- NexSearch ----------
+  const runSearch = async (q) => {
+    const trimmed = q.trim();
+    if (trimmed.length < 2) {
+      setSearchResults(null);
+      return;
+    }
+    setSearchLoading(true);
+    try {
+      const res = await apiFetch(`/api/nexeco/search?q=${encodeURIComponent(trimmed)}`);
+      setSearchResults(res.results || {});
+    } catch {
+      setSearchResults({});
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeMod !== 'search') return;
+    const t = setTimeout(() => runSearch(searchQ), 260);
+    return () => clearTimeout(t);
+  }, [searchQ, activeMod]);
+
+  // ---------- NexNote actions ----------
+  const filteredNotes = useMemo(() => {
+    return notes.filter((n) => {
+      if (noteStatusFilter !== 'all' && n.status !== noteStatusFilter) return false;
+      if (noteAppFilter !== 'all' && n.appName !== noteAppFilter) return false;
+      return true;
+    });
+  }, [notes, noteStatusFilter, noteAppFilter]);
+
+  const startNewNote = (templateKey = null) => {
+    setSelectedNoteId('__new__');
+    setNotePreview(false);
+    setNoteMsg('');
+    setNoteDraft({
+      title: templateKey === 'update' ? 'New Update Plan' : templateKey === 'research' ? 'New Research Brief' : templateKey === 'spec' ? 'New Feature Spec' : 'Untitled Note',
+      appName: noteAppFilter !== 'all' ? noteAppFilter : 'Nexus',
+      folder: templateKey === 'research' ? 'Research' : 'Planning',
+      status: templateKey === 'research' ? 'researching' : 'idea',
+      tags: '',
+      pinned: false,
+      content: templateKey ? NOTE_TEMPLATES[templateKey] : ''
+    });
+  };
+
+  const openNote = (n) => {
+    setSelectedNoteId(n.id);
+    setNotePreview(false);
+    setNoteMsg('');
+    setNoteDraft({
+      title: n.title,
+      appName: n.appName || 'Nexus',
+      folder: n.folder || 'Planning',
+      status: n.status || 'idea',
+      tags: Array.isArray(n.tags) ? n.tags.join(', ') : '',
+      pinned: Boolean(n.pinned),
+      content: n.content || ''
+    });
+  };
+
+  const saveNote = async () => {
+    if (!noteDraft?.title?.trim()) {
+      setNoteMsg('Title is required.');
+      return;
+    }
+    setSavingNote(true);
+    setNoteMsg('');
+    try {
+      const payload = {
+        ...noteDraft,
+        tags: noteDraft.tags.split(',').map((t) => t.trim()).filter(Boolean)
+      };
+      if (selectedNoteId === '__new__') {
+        const res = await apiFetch('/api/nexeco/notes', { method: 'POST', body: JSON.stringify(payload) });
+        setNotes((prev) => [res.note, ...prev]);
+        setSelectedNoteId(res.note.id);
+        setNoteMsg('Saved');
+      } else {
+        const res = await apiFetch(`/api/nexeco/notes/${selectedNoteId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        setNotes((prev) => prev.map((x) => (x.id === res.note.id ? res.note : x)));
+        setNoteMsg('Saved');
+      }
+      setTimeout(() => setNoteMsg(''), 2000);
+    } catch (err) {
+      setNoteMsg(err.message || 'Save failed.');
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const deleteNote = async (id) => {
+    try {
+      await apiFetch(`/api/nexeco/notes/${id}`, { method: 'DELETE' });
+      setNotes((prev) => prev.filter((x) => x.id !== id));
+      if (selectedNoteId === id) {
+        setSelectedNoteId(null);
+        setNoteDraft(null);
+      }
+    } catch {
+      setNoteMsg('Delete failed.');
+    }
+  };
+
+  // ---------- NexVault actions ----------
+  const unlockVault = (e) => {
+    e?.preventDefault();
+    if (vaultInputPass.trim().length < 4) {
+      setVaultMsg('Enter at least 4 characters for your Vault passphrase.');
+      return;
+    }
+    setVaultPassphrase(vaultInputPass);
+    setVaultInputPass('');
+    setVaultUnlocked(true);
+    setVaultPlainMap({});
+    setVaultMsg('');
+  };
+
+  const lockVault = () => {
+    setVaultUnlocked(false);
+    setVaultPassphrase('');
+    setVaultPlainMap({});
+    setVaultEditing(null);
+  };
+
+  const revealVaultItem = async (item) => {
+    if (vaultPlainMap[item.id] !== undefined) {
+      setVaultPlainMap((prev) => {
+        const copy = { ...prev };
+        delete copy[item.id];
+        return copy;
+      });
+      return;
+    }
+    try {
+      const plain = await decryptSecret(item, vaultPassphrase);
+      setVaultPlainMap((prev) => ({ ...prev, [item.id]: plain }));
+      setVaultMsg('');
+    } catch {
+      setVaultMsg('Wrong passphrase for this item — could not decrypt.');
+    }
+  };
+
+  const copySecretWithAutoClear = async (item) => {
+    try {
+      const plain = vaultPlainMap[item.id] !== undefined ? vaultPlainMap[item.id] : await decryptSecret(item, vaultPassphrase);
+      await navigator.clipboard.writeText(plain);
+      setCopiedId(item.id);
+      setVaultMsg('Copied — clipboard clears in 15s');
+      setTimeout(() => {
+        setCopiedId('');
+        navigator.clipboard.writeText('').catch(() => {});
+      }, 15000);
+    } catch {
+      setVaultMsg('Could not decrypt or copy.');
+    }
+  };
+
+  const saveVaultItem = async () => {
+    if (!vaultEditing?.label?.trim() || !vaultEditing?.secret?.trim()) {
+      setVaultMsg('Label and secret value are required.');
+      return;
+    }
+    try {
+      const encPayload = await encryptSecret(vaultEditing.secret, vaultPassphrase);
+      const body = {
+        label: vaultEditing.label.trim(),
+        category: vaultEditing.category || 'password',
+        username: vaultEditing.username?.trim() || null,
+        url: vaultEditing.url?.trim() || null,
+        ...encPayload
+      };
+      if (vaultEditing.id) {
+        const res = await apiFetch(`/api/nexeco/vault/${vaultEditing.id}`, { method: 'PUT', body: JSON.stringify(body) });
+        setVaultItems((prev) => prev.map((x) => (x.id === res.item.id ? res.item : x)));
+      } else {
+        const res = await apiFetch('/api/nexeco/vault', { method: 'POST', body: JSON.stringify(body) });
+        setVaultItems((prev) => [res.item, ...prev]);
+      }
+      setVaultEditing(null);
+      setVaultPlainMap({});
+      setVaultMsg('Encrypted & saved');
+      setTimeout(() => setVaultMsg(''), 2000);
+    } catch {
+      setVaultMsg('Could not save secret.');
+    }
+  };
+
+  const deleteVaultItem = async (id) => {
+    try {
+      await apiFetch(`/api/nexeco/vault/${id}`, { method: 'DELETE' });
+      setVaultItems((prev) => prev.filter((x) => x.id !== id));
+    } catch {
+      setVaultMsg('Could not delete.');
+    }
+  };
+
+  // ---------- NexBackups actions ----------
+  const createBackup = async () => {
+    setBackupBusy(true);
+    setBackupMsg('');
+    try {
+      const res = await apiFetch('/api/nexeco/backups', {
+        method: 'POST',
+        body: JSON.stringify({ label: backupLabel.trim() || undefined })
+      });
+      setBackups((prev) => [res.backup, ...prev]);
+      setBackupLabel('');
+      setBackupMsg('Snapshot created.');
+    } catch {
+      setBackupMsg('Failed to create backup.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const restoreBackup = async (id) => {
+    setBackupBusy(true);
+    try {
+      const res = await apiFetch(`/api/nexeco/backups/${id}/restore`, { method: 'POST' });
+      setBackupMsg(`Restored ${res.restoredNotes} notes & ${res.restoredVault} vault items.`);
+      loadNotes();
+    } catch {
+      setBackupMsg('Restore failed.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const deleteBackup = async (id) => {
+    await apiFetch(`/api/nexeco/backups/${id}`, { method: 'DELETE' }).catch(() => {});
+    setBackups((prev) => prev.filter((b) => b.id !== id));
+  };
+
+  // ---------- NexCache actions ----------
+  const clearCacheBucket = async (name) => {
+    if ('caches' in window) {
+      await caches.delete(name);
+      setCacheMsg(`Cleared cache "${name}".`);
+      scanCache();
+    }
+  };
+
+  const clearAllCaches = async () => {
+    if ('caches' in window) {
+      const names = await caches.keys();
+      await Promise.all(names.map((n) => caches.delete(n)));
+      setCacheMsg('All Service Worker caches cleared.');
+      scanCache();
+    }
+  };
+
+  // ---------- NexExpo actions ----------
+  const downloadExport = async (scope) => {
+    try {
+      setExportMsg(`Preparing ${scope} export…`);
+      const url = resolveApiUrl(`/api/nexeco/export?scope=${encodeURIComponent(scope)}`);
+      const res = await fetch(url, { credentials: 'include' });
+      if (!res.ok) throw new Error('Export failed');
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `nexeco-export-${scope}-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      setExportMsg(`Downloaded ${scope} export.`);
+    } catch {
+      setExportMsg('Export failed — check server connection.');
+    }
+  };
+
+  return (
+    <div className="h-[100dvh] w-full flex flex-col md:flex-row nx-bg overflow-hidden">
+      {/* NexEco Workspace Sidebar */}
+      <aside className="shrink-0 md:w-64 border-b md:border-b-0 md:border-r border-[var(--nx-border)] nx-surface flex flex-col">
+        <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-[var(--nx-border)]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="nx-icon-luxe is-active h-8 w-8 rounded-xl">
+              <Layers className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="font-bold text-sm tracking-tight truncate">NexEco</div>
+              <div className="text-[10px] nx-text-muted truncate">Private Planning & Utility Suite</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onBackToNexus}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--nx-border)] text-[11px] font-semibold hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+            title="Return to Nexus"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Nexus</span>
+          </button>
+        </div>
+
+        <nav className="p-2 flex md:flex-col gap-1 overflow-x-auto md:overflow-y-auto no-scrollbar">
+          {MODULES.map((m) => {
+            const Icon = m.icon;
+            const active = activeMod === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setActiveMod(m.id)}
+                className={`group flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left shrink-0 transition-all ${
+                  active ? 'nx-accent-bg shadow-sm' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-[var(--nx-text)]'
+                }`}
+              >
+                <span className={`nx-icon-luxe h-7 w-7 rounded-lg ${active ? 'is-active' : ''}`}>
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold truncate">{m.label}</div>
+                  <div className={`hidden md:block text-[10px] truncate ${active ? 'text-white/80' : 'opacity-70'}`}>
+                    {m.desc}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="hidden md:flex mt-auto p-3 border-t border-[var(--nx-border)] items-center justify-between text-[11px] nx-text-muted">
+          <span className="inline-flex items-center gap-1.5">
+            <span className={`h-2 w-2 rounded-full ${serverOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+            {serverTarget === 'secondary' ? 'Secondary Sync' : 'Fedora Primary'}
+          </span>
+          <span className="text-[10px] opacity-70">Ctrl+K</span>
+        </div>
+      </aside>
+
+      {/* Main Workspace Area */}
+      <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+        {/* Top bar */}
+        <header className="shrink-0 px-4 py-3 border-b border-[var(--nx-border)] nx-surface flex items-center justify-between gap-3">
+          <div className="font-bold text-sm">
+            {MODULES.find((m) => m.id === activeMod)?.label}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveMod('search')}
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs nx-text-muted hover:text-[var(--nx-text)]"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Search ecosystem…</span>
+              <kbd className="hidden sm:inline px-1.5 py-0.5 text-[10px] rounded bg-black/10 dark:bg-white/10">⌘K</kbd>
+            </button>
+          </div>
+        </header>
+
+        {/* Module Content */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
+          {/* === NEXSEARCH === */}
+          {activeMod === 'search' && (
+            <div className="max-w-3xl mx-auto space-y-4">
+              <div className="relative">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 nx-text-muted" />
+                <input
+                  autoFocus
+                  value={searchQ}
+                  onChange={(e) => setSearchQ(e.target.value)}
+                  placeholder="Search notes, vault labels, chat messages, journal, memories, playlists…"
+                  className="w-full pl-10 pr-4 py-3 rounded-2xl border border-[var(--nx-border)] nx-surface text-sm outline-none focus:border-sky-400"
+                />
+              </div>
+
+              {searchLoading && <div className="text-xs nx-text-muted px-1">Searching…</div>}
+
+              {searchResults && (
+                <div className="space-y-4">
+                  {[
+                    ['notes', 'NexNote', searchResults.notes || []],
+                    ['vault', 'NexVault', searchResults.vault || []],
+                    ['messages', 'Nexus Chat', searchResults.messages || []],
+                    ['journal', 'Journal', searchResults.journal || []],
+                    ['memories', 'Memories', searchResults.memories || []],
+                    ['playlists', 'Playlists', searchResults.playlists || []]
+                  ].map(([key, title, rows]) =>
+                    rows.length > 0 ? (
+                      <div key={key} className="space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider nx-text-muted px-1">
+                          {title} ({rows.length})
+                        </div>
+                        <div className="space-y-1.5">
+                          {rows.map((r) => (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() => {
+                                if (key === 'notes') {
+                                  setActiveMod('notes');
+                                  loadNotes().then(() => openNote(r));
+                                } else if (key === 'vault') {
+                                  setActiveMod('vault');
+                                } else {
+                                  onBackToNexus();
+                                }
+                              }}
+                              className="w-full text-left rounded-2xl border border-[var(--nx-border)] nx-card p-3 hover:border-sky-400/50 transition-colors"
+                            >
+                              <div className="text-sm font-semibold truncate">{r.title || r.label || r.name || 'Chat message'}</div>
+                              <div className="text-xs nx-text-muted truncate mt-0.5">{r.snippet || r.category || ''}</div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null
+                  )}
+                  {Object.values(searchResults).every((arr) => !arr || arr.length === 0) && (
+                    <div className="text-center text-sm nx-text-muted py-10">No matches found for “{searchQ}”.</div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* === NEXNOTE (Private App Update Planning & Research) === */}
+          {activeMod === 'notes' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-full min-h-[520px]">
+              {/* Note List */}
+              <div className="lg:col-span-4 flex flex-col gap-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => startNewNote(null)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl nx-accent-bg text-xs font-semibold"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> New Note
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startNewNote('update')}
+                    className="px-2.5 py-2 rounded-xl border border-[var(--nx-border)] text-[11px] font-semibold hover:bg-white/5"
+                  >
+                    + Update Plan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startNewNote('research')}
+                    className="px-2.5 py-2 rounded-xl border border-[var(--nx-border)] text-[11px] font-semibold hover:bg-white/5"
+                  >
+                    + Research
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={noteAppFilter}
+                    onChange={(e) => setNoteAppFilter(e.target.value)}
+                    className="rounded-xl border border-[var(--nx-border)] nx-surface px-2.5 py-1.5 text-xs outline-none"
+                  >
+                    <option value="all">All Apps</option>
+                    {APP_OPTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
+                  </select>
+                  <select
+                    value={noteStatusFilter}
+                    onChange={(e) => setNoteStatusFilter(e.target.value)}
+                    className="rounded-xl border border-[var(--nx-border)] nx-surface px-2.5 py-1.5 text-xs outline-none"
+                  >
+                    <option value="all">All Statuses</option>
+                    {NOTE_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5 overflow-y-auto max-h-[62vh] pr-1">
+                  {notesLoading && <div className="text-xs nx-text-muted p-2">Loading notes…</div>}
+                  {!notesLoading && filteredNotes.length === 0 && (
+                    <div className="text-xs nx-text-muted p-4 rounded-2xl border border-dashed border-[var(--nx-border)] text-center">
+                      No notes yet. Click <strong>+ Update Plan</strong> or <strong>+ Research</strong> to start planning privately.
+                    </div>
+                  )}
+                  {filteredNotes.map((n) => {
+                    const st = NOTE_STATUSES.find((s) => s.id === n.status) || NOTE_STATUSES[0];
+                    const selected = selectedNoteId === n.id;
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => openNote(n)}
+                        className={`w-full text-left p-3 rounded-2xl border transition-all ${
+                          selected ? 'border-sky-400 bg-sky-500/10' : 'border-[var(--nx-border)] nx-card'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold truncate flex items-center gap-1">
+                            {n.pinned && <Pin className="h-3 w-3 text-amber-400 shrink-0" />}
+                            {n.title}
+                          </span>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded-full border shrink-0 ${st.cls}`}>{st.label}</span>
+                        </div>
+                        <div className="text-[11px] nx-text-muted mt-1 flex items-center gap-2">
+                          <span>{n.appName}</span>
+                          <span>•</span>
+                          <span>{n.folder}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Editor */}
+              <div className="lg:col-span-8 flex flex-col rounded-3xl border border-[var(--nx-border)] nx-surface p-4 space-y-3 min-h-[460px]">
+                {!noteDraft ? (
+                  <div className="flex-1 flex flex-col items-center justify-center text-center gap-2 nx-text-muted">
+                    <Sparkles className="h-7 w-7 opacity-60" />
+                    <div className="text-sm font-semibold">Private Planning & Research Desk</div>
+                    <div className="text-xs max-w-sm">
+                      Select a note on the left or pick a quick template below.
+                    </div>
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      <button type="button" onClick={() => startNewNote('update')} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:border-sky-400">Update Plan</button>
+                      <button type="button" onClick={() => startNewNote('research')} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:border-sky-400">Research Brief</button>
+                      <button type="button" onClick={() => startNewNote('spec')} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:border-sky-400">Feature Spec</button>
+                      <button type="button" onClick={() => startNewNote('changelog')} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:border-sky-400">Changelog</button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <input
+                        value={noteDraft.title}
+                        onChange={(e) => setNoteDraft((d) => ({ ...d, title: e.target.value }))}
+                        placeholder="Note title…"
+                        className="flex-1 min-w-[180px] text-base font-bold bg-transparent border-b border-[var(--nx-border)] pb-1 outline-none focus:border-sky-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setNoteDraft((d) => ({ ...d, pinned: !d.pinned }))}
+                        className={`p-2 rounded-xl border ${noteDraft.pinned ? 'border-amber-400 text-amber-400 bg-amber-400/10' : 'border-[var(--nx-border)] nx-text-muted'}`}
+                        title="Pin note"
+                      >
+                        <Pin className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNotePreview((p) => !p)}
+                        className="px-2.5 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold"
+                      >
+                        {notePreview ? 'Edit' : 'Preview'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={saveNote}
+                        disabled={savingNote}
+                        className="px-3 py-1.5 rounded-xl nx-accent-bg text-xs font-semibold disabled:opacity-50"
+                      >
+                        {savingNote ? 'Saving…' : 'Save'}
+                      </button>
+                      {selectedNoteId && selectedNoteId !== '__new__' && (
+                        <button
+                          type="button"
+                          onClick={() => deleteNote(selectedNoteId)}
+                          className="p-2 rounded-xl border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
+                          title="Delete note"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <select
+                        value={noteDraft.appName}
+                        onChange={(e) => setNoteDraft((d) => ({ ...d, appName: e.target.value }))}
+                        className="rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1.5 text-xs outline-none"
+                      >
+                        {APP_OPTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
+                      </select>
+                      <input
+                        value={noteDraft.folder}
+                        onChange={(e) => setNoteDraft((d) => ({ ...d, folder: e.target.value }))}
+                        placeholder="Folder (e.g. Planning)"
+                        className="rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1.5 text-xs outline-none"
+                      />
+                      <select
+                        value={noteDraft.status}
+                        onChange={(e) => setNoteDraft((d) => ({ ...d, status: e.target.value }))}
+                        className="rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1.5 text-xs outline-none"
+                      >
+                        {NOTE_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                      </select>
+                      <div className="relative">
+                        <Tag className="h-3 w-3 absolute left-2.5 top-1/2 -translate-y-1/2 nx-text-muted" />
+                        <input
+                          value={noteDraft.tags}
+                          onChange={(e) => setNoteDraft((d) => ({ ...d, tags: e.target.value }))}
+                          placeholder="tags, comma"
+                          className="w-full rounded-xl border border-[var(--nx-border)] nx-subtle pl-7 pr-2 py-1.5 text-xs outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {noteMsg && <div className="text-[11px] font-semibold text-emerald-400">{noteMsg}</div>}
+
+                    <div className="flex-1 min-h-[300px] overflow-y-auto rounded-2xl border border-[var(--nx-border)] nx-subtle p-3">
+                      {notePreview ? (
+                        <MarkdownPreview text={noteDraft.content} />
+                      ) : (
+                        <textarea
+                          value={noteDraft.content}
+                          onChange={(e) => setNoteDraft((d) => ({ ...d, content: e.target.value }))}
+                          placeholder="Write Markdown notes, plans, checklists (- [ ] task), or research…"
+                          className="w-full h-full min-h-[290px] bg-transparent text-sm font-mono outline-none resize-none leading-relaxed"
+                        />
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* === NEXVAULT (Zero-Knowledge AES-256-GCM Secrets) === */}
+          {activeMod === 'vault' && (
+            <div className="max-w-3xl mx-auto space-y-4">
+              {!vaultUnlocked ? (
+                <form onSubmit={unlockVault} className="rounded-3xl border border-[var(--nx-border)] nx-surface p-6 max-w-md mx-auto space-y-4 text-center">
+                  <span className="nx-icon-luxe is-active h-12 w-12 rounded-2xl mx-auto">
+                    <ShieldCheck className="h-6 w-6" />
+                  </span>
+                  <div>
+                    <h2 className="text-lg font-bold">Unlock NexVault</h2>
+                    <p className="text-xs nx-text-muted mt-1">
+                      Secrets are encrypted in your browser with AES-256-GCM. Your passphrase never leaves this device.
+                    </p>
+                  </div>
+                  <input
+                    type="password"
+                    value={vaultInputPass}
+                    onChange={(e) => setVaultInputPass(e.target.value)}
+                    placeholder="Vault master passphrase"
+                    className="w-full px-4 py-2.5 rounded-xl border border-[var(--nx-border)] nx-subtle text-sm outline-none focus:border-sky-400"
+                  />
+                  {vaultMsg && <div className="text-xs text-rose-400">{vaultMsg}</div>}
+                  <button type="submit" className="w-full py-2.5 rounded-xl nx-accent-bg text-sm font-bold">
+                    Unlock Vault
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setVaultEditing({ category: 'password', label: '', username: '', url: '', secret: '' })}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl nx-accent-bg text-xs font-semibold"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add Secret
+                      </button>
+                      <select
+                        value={vaultCatFilter}
+                        onChange={(e) => setVaultCatFilter(e.target.value)}
+                        className="rounded-xl border border-[var(--nx-border)] nx-surface px-2.5 py-2 text-xs outline-none"
+                      >
+                        <option value="all">All Categories</option>
+                        {VAULT_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={lockVault}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:bg-white/5"
+                    >
+                      <Unlock className="h-3.5 w-3.5 text-emerald-400" /> Lock
+                    </button>
+                  </div>
+
+                  {vaultMsg && <div className="text-xs font-semibold text-sky-400">{vaultMsg}</div>}
+
+                  {vaultEditing && (
+                    <div className="rounded-2xl border border-sky-400/40 nx-surface p-4 space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          value={vaultEditing.label}
+                          onChange={(e) => setVaultEditing((v) => ({ ...v, label: e.target.value }))}
+                          placeholder="Label (e.g. Render API Key)"
+                          className="rounded-xl border border-[var(--nx-border)] nx-subtle px-3 py-2 text-xs outline-none"
+                        />
+                        <select
+                          value={vaultEditing.category}
+                          onChange={(e) => setVaultEditing((v) => ({ ...v, category: e.target.value }))}
+                          className="rounded-xl border border-[var(--nx-border)] nx-subtle px-3 py-2 text-xs outline-none"
+                        >
+                          {VAULT_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                        </select>
+                        <input
+                          value={vaultEditing.username}
+                          onChange={(e) => setVaultEditing((v) => ({ ...v, username: e.target.value }))}
+                          placeholder="Username / Email (optional)"
+                          className="rounded-xl border border-[var(--nx-border)] nx-subtle px-3 py-2 text-xs outline-none"
+                        />
+                        <input
+                          value={vaultEditing.url}
+                          onChange={(e) => setVaultEditing((v) => ({ ...v, url: e.target.value }))}
+                          placeholder="URL (optional)"
+                          className="rounded-xl border border-[var(--nx-border)] nx-subtle px-3 py-2 text-xs outline-none"
+                        />
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          value={vaultEditing.secret}
+                          onChange={(e) => setVaultEditing((v) => ({ ...v, secret: e.target.value }))}
+                          placeholder="Secret value (encrypted before leaving browser)"
+                          className="flex-1 rounded-xl border border-[var(--nx-border)] nx-subtle px-3 py-2 text-xs font-mono outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setVaultEditing((v) => ({ ...v, secret: generatePassword(20) }))}
+                          className="px-3 py-2 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:bg-white/5"
+                          title="Generate strong password"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button type="button" onClick={() => setVaultEditing(null)} className="px-3 py-1.5 rounded-xl text-xs nx-text-muted">Cancel</button>
+                        <button type="button" onClick={saveVaultItem} className="px-3.5 py-1.5 rounded-xl nx-accent-bg text-xs font-semibold">Encrypt & Save</button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    {vaultItems
+                      .filter((i) => vaultCatFilter === 'all' || i.category === vaultCatFilter)
+                      .map((item) => {
+                        const revealed = vaultPlainMap[item.id] !== undefined;
+                        return (
+                          <div key={item.id} className="rounded-2xl border border-[var(--nx-border)] nx-card p-3.5 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-bold truncate">{item.label}</span>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/10 nx-text-muted capitalize">{item.category.replace('_', ' ')}</span>
+                              </div>
+                              {(item.username || item.url) && (
+                                <div className="text-[11px] nx-text-muted truncate mt-0.5">
+                                  {item.username}{item.username && item.url ? ' · ' : ''}{item.url}
+                                </div>
+                              )}
+                              {revealed && (
+                                <div className="mt-1.5 px-2.5 py-1 rounded-lg bg-black/25 font-mono text-xs text-emerald-300 break-all">
+                                  {vaultPlainMap[item.id]}
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button type="button" onClick={() => revealVaultItem(item)} className="p-2 rounded-xl border border-[var(--nx-border)] hover:bg-white/5" title={revealed ? 'Hide' : 'Reveal'}>
+                                {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                              </button>
+                              <button type="button" onClick={() => copySecretWithAutoClear(item)} className="p-2 rounded-xl border border-[var(--nx-border)] hover:bg-white/5" title="Copy secret (auto-clears in 15s)">
+                                {copiedId === item.id ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                              </button>
+                              <button type="button" onClick={() => deleteVaultItem(item.id)} className="p-2 rounded-xl border border-rose-500/20 text-rose-400 hover:bg-rose-500/10" title="Delete">
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* === NEXBACKUPS === */}
+          {activeMod === 'backups' && (
+            <div className="max-w-3xl mx-auto space-y-4">
+              <div className="rounded-2xl border border-[var(--nx-border)] nx-surface p-4 flex flex-col sm:flex-row gap-2">
+                <input
+                  value={backupLabel}
+                  onChange={(e) => setBackupLabel(e.target.value)}
+                  placeholder="Optional snapshot label (e.g. Before v7 update)"
+                  className="flex-1 rounded-xl border border-[var(--nx-border)] nx-subtle px-3 py-2 text-xs outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={createBackup}
+                  disabled={backupBusy}
+                  className="px-4 py-2 rounded-xl nx-accent-bg text-xs font-semibold shrink-0 disabled:opacity-50"
+                >
+                  {backupBusy ? 'Working…' : 'Create Snapshot'}
+                </button>
+              </div>
+              {backupMsg && <div className="text-xs font-semibold text-emerald-400">{backupMsg}</div>}
+              <div className="space-y-2">
+                {backups.length === 0 && (
+                  <div className="text-center text-xs nx-text-muted py-10">No backups saved yet.</div>
+                )}
+                {backups.map((b) => (
+                  <div key={b.id} className="rounded-2xl border border-[var(--nx-border)] nx-card p-3.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold truncate">{b.label}</div>
+                      <div className="text-[11px] nx-text-muted flex items-center gap-2 mt-0.5">
+                        <Clock className="h-3 w-3" />
+                        <span>{new Date(b.createdAt).toLocaleString()}</span>
+                        <span>•</span>
+                        <span>{b.noteCount} notes · {b.vaultCount} vault · {formatBytes(b.sizeBytes)}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <a
+                        href={resolveApiUrl(`/api/nexeco/backups/${b.id}/download`)}
+                        className="p-2 rounded-xl border border-[var(--nx-border)] hover:bg-white/5"
+                        title="Download JSON"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </a>
+                      <button type="button" onClick={() => restoreBackup(b.id)} className="p-2 rounded-xl border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10" title="Restore snapshot">
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      </button>
+                      <button type="button" onClick={() => deleteBackup(b.id)} className="p-2 rounded-xl border border-rose-500/20 text-rose-400 hover:bg-rose-500/10" title="Delete snapshot">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* === NEXCACHE === */}
+          {activeMod === 'cache' && (
+            <div className="max-w-3xl mx-auto space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-2xl border border-[var(--nx-border)] nx-card p-4">
+                  <div className="text-[11px] nx-text-muted">Browser Storage Used</div>
+                  <div className="text-xl font-bold mt-1">{formatBytes(cacheInfo.usage)}</div>
+                  <div className="text-[11px] nx-text-muted">of {formatBytes(cacheInfo.quota)} quota</div>
+                </div>
+                <div className="rounded-2xl border border-[var(--nx-border)] nx-card p-4">
+                  <div className="text-[11px] nx-text-muted">LocalStorage</div>
+                  <div className="text-xl font-bold mt-1">{formatBytes(cacheInfo.localBytes)}</div>
+                  <div className="text-[11px] nx-text-muted">{cacheInfo.localKeys} saved keys</div>
+                </div>
+                <div className="rounded-2xl border border-[var(--nx-border)] nx-card p-4">
+                  <div className="text-[11px] nx-text-muted">Service Worker Caches</div>
+                  <div className="text-xl font-bold mt-1">{cacheInfo.buckets.length}</div>
+                  <div className="text-[11px] nx-text-muted">offline buckets</div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <button type="button" onClick={scanCache} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--nx-border)] text-xs font-semibold">
+                  <RefreshCw className="h-3.5 w-3.5" /> Rescan
+                </button>
+                <button type="button" onClick={clearAllCaches} className="px-3 py-2 rounded-xl bg-rose-500/15 text-rose-400 border border-rose-500/30 text-xs font-semibold">
+                  Clear All SW Caches
+                </button>
+              </div>
+              {cacheMsg && <div className="text-xs font-semibold text-emerald-400">{cacheMsg}</div>}
+
+              <div className="space-y-2">
+                {cacheInfo.buckets.map((b) => (
+                  <div key={b.name} className="rounded-2xl border border-[var(--nx-border)] nx-card p-3.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold truncate">{b.name}</div>
+                      <div className="text-[11px] nx-text-muted">{b.count} cached entries</div>
+                    </div>
+                    <button type="button" onClick={() => clearCacheBucket(b.name)} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs hover:border-rose-400 hover:text-rose-400">
+                      Clear
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* === NEXEXPO === */}
+          {activeMod === 'export' && (
+            <div className="max-w-3xl mx-auto space-y-4">
+              {exportMsg && <div className="text-xs font-semibold text-sky-400">{exportMsg}</div>}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  { scope: 'all', title: 'Full Ecosystem Bundle', desc: 'Notes, encrypted vault, chat, journal, memories & playlists.' },
+                  { scope: 'notes', title: 'NexNote Export', desc: 'All update plans, research briefs, and markdown notes.' },
+                  { scope: 'vault', title: 'NexVault (Encrypted)', desc: 'Zero-knowledge AES-256-GCM blobs safe to archive anywhere.' },
+                  { scope: 'messages', title: 'Chat Messages', desc: 'Up to 2,000 non-deleted, non-expired messages.' },
+                  { scope: 'journal', title: 'Journal Entries', desc: 'All saved journal entries as portable JSON.' },
+                  { scope: 'memories', title: 'Memories Metadata', desc: 'Memory titles, captions, and dates.' },
+                  { scope: 'playlists', title: 'Music Playlists', desc: 'Playlist names and descriptions.' }
+                ].map((opt) => (
+                  <button
+                    key={opt.scope}
+                    type="button"
+                    onClick={() => downloadExport(opt.scope)}
+                    className="text-left rounded-2xl border border-[var(--nx-border)] nx-card p-4 hover:border-sky-400/60 transition-all flex items-start justify-between gap-3"
+                  >
+                    <div>
+                      <div className="text-sm font-bold">{opt.title}</div>
+                      <div className="text-xs nx-text-muted mt-1">{opt.desc}</div>
+                    </div>
+                    <span className="nx-icon-luxe h-8 w-8 rounded-xl shrink-0">
+                      <Download className="h-4 w-4" />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
