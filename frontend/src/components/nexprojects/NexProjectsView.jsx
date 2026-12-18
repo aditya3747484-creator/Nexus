@@ -3,18 +3,20 @@ import {
   FolderKanban,
   Plus,
   Star,
-  Archive,
-  RotateCcw,
   Copy,
   Users,
   Activity,
-  ExternalLink,
   Trash2,
   X,
   Building2,
-  Search
+  Search,
+  LayoutDashboard,
+  Settings
 } from 'lucide-react';
 import { apiFetch } from '../../api/client.js';
+import { GlobalOverviewPanel } from './GlobalOverviewPanel.jsx';
+import { ProjectDashboardPanel } from './ProjectDashboardPanel.jsx';
+import { ProjectSettingsPanel } from './ProjectSettingsPanel.jsx';
 
 const CATEGORIES = [
   { id: 'software', label: 'Software Dev' },
@@ -36,7 +38,8 @@ const STATUS_BADGES = {
   archived: 'text-slate-400 border-slate-500/30 bg-slate-500/10'
 };
 
-const FILTERS = [
+const NAV_TABS = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'all', label: 'All Projects' },
   { id: 'mine', label: 'My Projects' },
   { id: 'shared', label: 'Shared With Me' },
@@ -49,15 +52,17 @@ const ROLES = ['viewer', 'contributor', 'developer', 'admin', 'owner'];
 export function NexProjectsView() {
   const [workspaces, setWorkspaces] = useState([]);
   const [selectedWs, setSelectedWs] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [activeTab, setActiveTab] = useState('overview');
   const [searchQ, setSearchQ] = useState('');
   const [projects, setProjects] = useState([]);
+  const [overview, setOverview] = useState(null);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Selected project detail drawer
+  // Selected project drawer
   const [detail, setDetail] = useState(null);
+  const [detailTab, setDetailTab] = useState('overview');
   const [detailLoading, setDetailLoading] = useState(false);
 
   // Modals
@@ -75,28 +80,36 @@ export function NexProjectsView() {
     try {
       const res = await apiFetch('/api/nexprojects/workspaces');
       setWorkspaces(res.workspaces || []);
-      if (!selectedWs && res.workspaces?.[0]?.id) {
-        setSelectedWs(res.workspaces[0].id);
-      }
     } catch (e) {
       setError(e.message || 'Failed to load workspaces.');
     }
-  }, [selectedWs]);
+  }, []);
 
   const loadUsers = useCallback(async () => {
     try {
       const res = await apiFetch('/api/nexprojects/users');
       setUsers(res.users || []);
-    } catch {
-      // Non-blocking
-    }
+    } catch {}
   }, []);
+
+  const loadOverview = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = selectedWs ? `?workspaceId=${encodeURIComponent(selectedWs)}` : '';
+      const res = await apiFetch(`/api/nexprojects/overview${qs}`);
+      setOverview(res);
+    } catch (e) {
+      setError(e.message || 'Failed to load overview.');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedWs]);
 
   const loadProjects = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const qs = new URLSearchParams({ filter });
+      const qs = new URLSearchParams({ filter: activeTab === 'overview' ? 'all' : activeTab });
       if (selectedWs) qs.set('workspaceId', selectedWs);
       if (searchQ.trim()) qs.set('q', searchQ.trim());
       const res = await apiFetch(`/api/nexprojects/projects?${qs.toString()}`);
@@ -106,7 +119,7 @@ export function NexProjectsView() {
     } finally {
       setLoading(false);
     }
-  }, [selectedWs, filter, searchQ]);
+  }, [selectedWs, activeTab, searchQ]);
 
   useEffect(() => {
     loadWorkspaces();
@@ -114,10 +127,21 @@ export function NexProjectsView() {
   }, [loadWorkspaces, loadUsers]);
 
   useEffect(() => {
-    loadProjects();
-  }, [loadProjects]);
+    if (activeTab === 'overview') {
+      loadOverview();
+    } else {
+      loadProjects();
+    }
+  }, [activeTab, loadOverview, loadProjects]);
 
-  const openProject = async (id) => {
+  const refreshCurrentView = async () => {
+    await loadWorkspaces();
+    if (activeTab === 'overview') await loadOverview();
+    else await loadProjects();
+  };
+
+  const openProject = async (id, tab = 'overview') => {
+    setDetailTab(tab);
     setDetailLoading(true);
     try {
       const res = await apiFetch(`/api/nexprojects/projects/${id}`);
@@ -159,8 +183,8 @@ export function NexProjectsView() {
         name: '', keyCode: '', category: 'software', priority: 'normal',
         visibility: 'private', status: 'planning', description: '', repoUrl: '', docsUrl: '', tags: ''
       });
-      await loadProjects();
-      if (res.project?.id) openProject(res.project.id);
+      await refreshCurrentView();
+      if (res.project?.id) openProject(res.project.id, 'overview');
     } catch (err) {
       setError(err.message || 'Could not create project.');
     }
@@ -169,29 +193,18 @@ export function NexProjectsView() {
   const toggleStar = async (id) => {
     try {
       await apiFetch(`/api/nexprojects/projects/${id}/star`, { method: 'POST' });
-      await loadProjects();
-      if (detail?.project?.id === id) openProject(id);
+      await refreshCurrentView();
+      if (detail?.project?.id === id) openProject(id, detailTab);
     } catch (err) {
       setError(err.message || 'Failed to update star.');
-    }
-  };
-
-  const handleArchiveToggle = async (project) => {
-    const endpoint = project.archivedAt ? 'restore' : 'archive';
-    try {
-      await apiFetch(`/api/nexprojects/projects/${project.id}/${endpoint}`, { method: 'POST' });
-      await loadProjects();
-      openProject(project.id);
-    } catch (err) {
-      setError(err.message || 'Permission denied.');
     }
   };
 
   const handleDuplicate = async (project) => {
     try {
       const res = await apiFetch(`/api/nexprojects/projects/${project.id}/duplicate`, { method: 'POST' });
-      await loadProjects();
-      if (res.project?.id) openProject(res.project.id);
+      await refreshCurrentView();
+      if (res.project?.id) openProject(res.project.id, 'overview');
     } catch (err) {
       setError(err.message || 'Could not duplicate project.');
     }
@@ -206,7 +219,7 @@ export function NexProjectsView() {
         body: JSON.stringify({ userId: inviteUserId, role: inviteRole })
       });
       setInviteUserId('');
-      openProject(detail.project.id);
+      openProject(detail.project.id, 'team');
     } catch (err) {
       setError(err.message || 'Could not add member.');
     }
@@ -218,7 +231,7 @@ export function NexProjectsView() {
         method: 'PATCH',
         body: JSON.stringify({ role })
       });
-      openProject(detail.project.id);
+      openProject(detail.project.id, 'team');
     } catch (err) {
       setError(err.message || 'Could not update role.');
     }
@@ -229,13 +242,13 @@ export function NexProjectsView() {
       await apiFetch(`/api/nexprojects/projects/${detail.project.id}/members/${userId}`, {
         method: 'DELETE'
       });
-      openProject(detail.project.id);
+      openProject(detail.project.id, 'team');
     } catch (err) {
       setError(err.message || 'Could not remove member.');
     }
   };
 
-  const canManageMembers = detail?.project?.myRole === 'owner' || detail?.project?.myRole === 'admin';
+  const canEdit = detail?.project?.myRole === 'owner' || detail?.project?.myRole === 'admin';
   const isOwner = detail?.project?.myRole === 'owner';
 
   return (
@@ -249,10 +262,10 @@ export function NexProjectsView() {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold tracking-tight">NexProjects</h2>
-              <span className="nxo-badge">Phase A · Foundation</span>
+              <span className="nxo-badge">Phase B · Dashboards</span>
             </div>
             <p className="text-[11px] nx-text-muted truncate">
-              Workspaces, project registry, role-based access & activity log.
+              Global overview, customizable widgets, roles & full project settings.
             </p>
           </div>
         </div>
@@ -293,112 +306,122 @@ export function NexProjectsView() {
         </div>
       )}
 
-      {/* Filter Bar */}
+      {/* Navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
-          {FILTERS.map((f) => (
+          {NAV_TABS.map((t) => (
             <button
-              key={f.id}
+              key={t.id}
               type="button"
-              onClick={() => setFilter(f.id)}
-              className={`nxo-nav-item px-3 py-1.5 text-xs font-medium ${filter === f.id ? 'is-active' : ''}`}
+              onClick={() => setActiveTab(t.id)}
+              className={`nxo-nav-item inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium ${activeTab === t.id ? 'is-active' : ''}`}
             >
-              {f.label}
+              {t.icon && <t.icon className="h-3.5 w-3.5" />}
+              {t.label}
             </button>
           ))}
         </div>
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 nx-text-muted" />
-          <input
-            value={searchQ}
-            onChange={(e) => setSearchQ(e.target.value)}
-            placeholder="Filter projects…"
-            className="nxo-input pl-8 pr-3 py-1.5 text-xs w-48"
-          />
-        </div>
+        {activeTab !== 'overview' && (
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 nx-text-muted" />
+            <input
+              value={searchQ}
+              onChange={(e) => setSearchQ(e.target.value)}
+              placeholder="Filter projects…"
+              className="nxo-input pl-8 pr-3 py-1.5 text-xs w-48"
+            />
+          </div>
+        )}
       </div>
 
-      {/* Main Split Grid */}
+      {/* Main Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Project Table / Cards */}
         <div className={detail ? 'lg:col-span-7' : 'lg:col-span-12'}>
-          <div className="nxo-card overflow-hidden">
-            {loading ? (
-              <div className="p-8 text-center text-xs nx-text-muted">Loading projects…</div>
-            ) : projects.length === 0 ? (
-              <div className="p-10 text-center space-y-2">
-                <FolderKanban className="h-8 w-8 mx-auto opacity-40" />
-                <div className="text-sm font-medium">No projects in this view yet</div>
-                <p className="text-xs nx-text-muted">
-                  Create your first project to organize development, team roles, and documentation.
-                </p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="nxo-table">
-                  <thead>
-                    <tr>
-                      <th>Project</th>
-                      <th>Status</th>
-                      <th className="hidden sm:table-cell">Category</th>
-                      <th className="hidden md:table-cell">Role</th>
-                      <th className="text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {projects.map((p) => (
-                      <tr
-                        key={p.id}
-                        onClick={() => openProject(p.id)}
-                        className={`cursor-pointer ${detail?.project?.id === p.id ? 'bg-white/[0.05]' : ''}`}
-                      >
-                        <td>
-                          <div className="flex items-center gap-2.5">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleStar(p.id);
-                              }}
-                              className={p.starred ? 'text-amber-400' : 'nx-text-muted hover:text-amber-300'}
-                              title="Toggle Star"
-                            >
-                              <Star className="h-3.5 w-3.5" fill={p.starred ? 'currentColor' : 'none'} />
-                            </button>
-                            <div className="min-w-0">
-                              <div className="font-semibold text-xs truncate">{p.name}</div>
-                              <div className="text-[10px] font-mono nx-text-muted">{p.keyCode}</div>
-                            </div>
-                          </div>
-                        </td>
-                        <td>
-                          <span className={`nxo-badge capitalize ${STATUS_BADGES[p.status] || ''}`}>
-                            {p.status.replace('_', ' ')}
-                          </span>
-                        </td>
-                        <td className="hidden sm:table-cell text-[11px] nx-text-muted capitalize">
-                          {p.category}
-                        </td>
-                        <td className="hidden md:table-cell">
-                          <span className="nxo-badge capitalize">{p.myRole}</span>
-                        </td>
-                        <td className="text-right text-[11px] nx-text-muted">
-                          {p.memberCount} <Users className="inline h-3 w-3 ml-0.5" />
-                        </td>
+          {activeTab === 'overview' ? (
+            <GlobalOverviewPanel
+              overview={overview}
+              loading={loading}
+              onSelectProject={(id) => openProject(id, 'overview')}
+            />
+          ) : (
+            <div className="nxo-card overflow-hidden">
+              {loading ? (
+                <div className="p-8 text-center text-xs nx-text-muted">Loading projects…</div>
+              ) : projects.length === 0 ? (
+                <div className="p-10 text-center space-y-2">
+                  <FolderKanban className="h-8 w-8 mx-auto opacity-40" />
+                  <div className="text-sm font-medium">No projects in this view yet</div>
+                  <p className="text-xs nx-text-muted">
+                    Create a project or switch workspaces to see more items.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="nxo-table">
+                    <thead>
+                      <tr>
+                        <th>Project</th>
+                        <th>Status</th>
+                        <th className="hidden sm:table-cell">Category</th>
+                        <th className="hidden md:table-cell">Role</th>
+                        <th className="text-right">Team</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+                    </thead>
+                    <tbody>
+                      {projects.map((p) => (
+                        <tr
+                          key={p.id}
+                          onClick={() => openProject(p.id, 'overview')}
+                          className={`cursor-pointer ${detail?.project?.id === p.id ? 'bg-white/[0.05]' : ''}`}
+                        >
+                          <td>
+                            <div className="flex items-center gap-2.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleStar(p.id);
+                                }}
+                                className={p.starred ? 'text-amber-400' : 'nx-text-muted hover:text-amber-300'}
+                                title="Toggle Star"
+                              >
+                                <Star className="h-3.5 w-3.5" fill={p.starred ? 'currentColor' : 'none'} />
+                              </button>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-xs truncate">{p.name}</div>
+                                <div className="text-[10px] font-mono nx-text-muted">{p.keyCode}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <span className={`nxo-badge capitalize ${STATUS_BADGES[p.status] || ''}`}>
+                              {p.status.replace('_', ' ')}
+                            </span>
+                          </td>
+                          <td className="hidden sm:table-cell text-[11px] nx-text-muted capitalize">
+                            {p.category}
+                          </td>
+                          <td className="hidden md:table-cell">
+                            <span className="nxo-badge capitalize">{p.myRole}</span>
+                          </td>
+                          <td className="text-right text-[11px] nx-text-muted">
+                            {p.memberCount} <Users className="inline h-3 w-3 ml-0.5" />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Project Detail Drawer */}
         {detail && (
-          <div className="lg:col-span-5 nxo-card-elevated p-4 space-y-4">
+          <div className="lg:col-span-5 nxo-card-elevated p-4 space-y-3.5">
             {detailLoading ? (
-              <div className="p-6 text-center text-xs nx-text-muted">Loading details…</div>
+              <div className="p-6 text-center text-xs nx-text-muted">Loading project…</div>
             ) : (
               <>
                 <div className="flex items-start justify-between gap-2">
@@ -410,136 +433,150 @@ export function NexProjectsView() {
                       </span>
                     </div>
                     <h3 className="text-base font-semibold mt-1.5 truncate">{detail.project.name}</h3>
-                    <p className="text-xs nx-text-muted mt-1 leading-relaxed">
-                      {detail.project.description || 'No description added yet.'}
-                    </p>
+                    {detail.project.description && (
+                      <p className="text-xs nx-text-muted mt-0.5 line-clamp-2">{detail.project.description}</p>
+                    )}
                   </div>
-                  <button type="button" onClick={() => setDetail(null)} className="nxo-btn !p-1.5 shrink-0">
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                {/* Quick Actions */}
-                <div className="flex flex-wrap gap-1.5">
-                  <button type="button" onClick={() => toggleStar(detail.project.id)} className="nxo-btn">
-                    <Star className="h-3.5 w-3.5" fill={detail.project.starred ? 'currentColor' : 'none'} />
-                    {detail.project.starred ? 'Starred' : 'Star'}
-                  </button>
-                  {['owner', 'admin', 'developer'].includes(detail.project.myRole) && (
-                    <button type="button" onClick={() => handleDuplicate(detail.project)} className="nxo-btn">
-                      <Copy className="h-3.5 w-3.5" /> Duplicate
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button type="button" onClick={() => toggleStar(detail.project.id)} className="nxo-btn !p-1.5" title="Star">
+                      <Star className="h-3.5 w-3.5" fill={detail.project.starred ? 'currentColor' : 'none'} />
                     </button>
-                  )}
-                  {isOwner && (
-                    <button type="button" onClick={() => handleArchiveToggle(detail.project)} className="nxo-btn">
-                      {detail.project.archivedAt ? <RotateCcw className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
-                      {detail.project.archivedAt ? 'Restore' : 'Archive'}
-                    </button>
-                  )}
-                  {detail.project.repoUrl && (
-                    <a href={detail.project.repoUrl} target="_blank" rel="noreferrer" className="nxo-btn">
-                      <ExternalLink className="h-3.5 w-3.5" /> Repo
-                    </a>
-                  )}
-                </div>
-
-                {/* Members & RBAC */}
-                <div className="space-y-2 pt-2 border-t border-[var(--nxo-border)]">
-                  <div className="text-xs font-semibold flex items-center gap-1.5">
-                    <Users className="h-3.5 w-3.5 text-[var(--nxo-accent)]" />
-                    Team & Permissions ({detail.members.length})
-                  </div>
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                    {detail.members.map((m) => (
-                      <div key={m.userId} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/15 border border-[var(--nxo-border)]">
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium truncate">{m.displayName || m.username}</div>
-                          <div className="text-[10px] nx-text-muted">@{m.username}</div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {canManageMembers && m.userId !== detail.project.ownerId ? (
-                            <>
-                              <select
-                                value={m.role}
-                                onChange={(e) => handleRoleChange(m.userId, e.target.value)}
-                                className="nxo-input px-1.5 py-0.5 text-[10px]"
-                              >
-                                {ROLES.filter((r) => isOwner || r !== 'owner').map((r) => (
-                                  <option key={r} value={r}>{r}</option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveMember(m.userId)}
-                                className="text-rose-400 hover:text-rose-300 p-1"
-                                title="Remove member"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            </>
-                          ) : (
-                            <span className="nxo-badge capitalize">{m.role}</span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {canManageMembers && (
-                    <form onSubmit={handleInviteMember} className="flex gap-1.5 pt-1">
-                      <select
-                        value={inviteUserId}
-                        onChange={(e) => setInviteUserId(e.target.value)}
-                        className="nxo-input px-2 py-1 text-xs flex-1 min-w-0"
-                      >
-                        <option value="">Invite NexEco user…</option>
-                        {users
-                          .filter((u) => !detail.members.some((m) => m.userId === u.id))
-                          .map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.displayName} (@{u.username})
-                            </option>
-                          ))}
-                      </select>
-                      <select
-                        value={inviteRole}
-                        onChange={(e) => setInviteRole(e.target.value)}
-                        className="nxo-input px-2 py-1 text-xs"
-                      >
-                        {ROLES.filter((r) => isOwner || r !== 'owner').map((r) => (
-                          <option key={r} value={r}>{r}</option>
-                        ))}
-                      </select>
-                      <button type="submit" disabled={!inviteUserId} className="nxo-btn nxo-btn-primary !px-2.5">
-                        Add
+                    {['owner', 'admin', 'developer'].includes(detail.project.myRole) && (
+                      <button type="button" onClick={() => handleDuplicate(detail.project)} className="nxo-btn !p-1.5" title="Duplicate">
+                        <Copy className="h-3.5 w-3.5" />
                       </button>
-                    </form>
-                  )}
+                    )}
+                    <button type="button" onClick={() => setDetail(null)} className="nxo-btn !p-1.5" title="Close">
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
-                {/* Activity Log */}
-                <div className="space-y-2 pt-2 border-t border-[var(--nxo-border)]">
-                  <div className="text-xs font-semibold flex items-center gap-1.5">
-                    <Activity className="h-3.5 w-3.5 text-[var(--nxo-accent-secondary)]" />
-                    Recent Activity
+                {/* Drawer Tabs */}
+                <div className="flex gap-1 border-b border-[var(--nxo-border)] pb-2 overflow-x-auto">
+                  {[
+                    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+                    { id: 'team', label: 'Team', icon: Users },
+                    { id: 'activity', label: 'Activity', icon: Activity },
+                    { id: 'settings', label: 'Settings', icon: Settings }
+                  ].map((dt) => (
+                    <button
+                      key={dt.id}
+                      type="button"
+                      onClick={() => setDetailTab(dt.id)}
+                      className={`nxo-nav-item inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium shrink-0 ${detailTab === dt.id ? 'is-active' : ''}`}
+                    >
+                      <dt.icon className="h-3 w-3" /> {dt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {detailTab === 'overview' && (
+                  <ProjectDashboardPanel
+                    project={detail.project}
+                    members={detail.members}
+                    activity={detail.activity}
+                    canEdit={canEdit}
+                    onError={setError}
+                  />
+                )}
+
+                {detailTab === 'team' && (
+                  <div className="space-y-2.5">
+                    <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                      {detail.members.map((m) => (
+                        <div key={m.userId} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/15 border border-[var(--nxo-border)]">
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium truncate">{m.displayName || m.username}</div>
+                            <div className="text-[10px] nx-text-muted">@{m.username}</div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {canEdit && m.userId !== detail.project.ownerId ? (
+                              <>
+                                <select
+                                  value={m.role}
+                                  onChange={(e) => handleRoleChange(m.userId, e.target.value)}
+                                  className="nxo-input px-1.5 py-0.5 text-[10px]"
+                                >
+                                  {ROLES.filter((r) => isOwner || r !== 'owner').map((r) => (
+                                    <option key={r} value={r}>{r}</option>
+                                  ))}
+                                </select>
+                                <button type="button" onClick={() => handleRemoveMember(m.userId)} className="text-rose-400 hover:text-rose-300 p-1">
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </>
+                            ) : (
+                              <span className="nxo-badge capitalize">{m.role}</span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {canEdit && (
+                      <form onSubmit={handleInviteMember} className="flex gap-1.5">
+                        <select
+                          value={inviteUserId}
+                          onChange={(e) => setInviteUserId(e.target.value)}
+                          className="nxo-input px-2 py-1 text-xs flex-1 min-w-0"
+                        >
+                          <option value="">Invite NexEco user…</option>
+                          {users
+                            .filter((u) => !detail.members.some((m) => m.userId === u.id))
+                            .map((u) => (
+                              <option key={u.id} value={u.id}>{u.displayName} (@{u.username})</option>
+                            ))}
+                        </select>
+                        <select
+                          value={inviteRole}
+                          onChange={(e) => setInviteRole(e.target.value)}
+                          className="nxo-input px-2 py-1 text-xs"
+                        >
+                          {ROLES.filter((r) => isOwner || r !== 'owner').map((r) => (
+                            <option key={r} value={r}>{r}</option>
+                          ))}
+                        </select>
+                        <button type="submit" disabled={!inviteUserId} className="nxo-btn nxo-btn-primary !px-2.5">
+                          Add
+                        </button>
+                      </form>
+                    )}
                   </div>
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto text-[11px]">
+                )}
+
+                {detailTab === 'activity' && (
+                  <div className="space-y-1.5 max-h-72 overflow-y-auto text-[11px]">
                     {detail.activity.length === 0 ? (
-                      <div className="nx-text-muted">No activity recorded yet.</div>
+                      <div className="nx-text-muted py-4 text-center">No activity recorded yet.</div>
                     ) : (
                       detail.activity.map((a) => (
-                        <div key={a.id} className="flex items-start justify-between gap-2 py-1 border-b border-white/[0.04]">
-                          <span className="truncate">
-                            <span className="font-medium">{a.actorName || 'System'}:</span> {a.summary}
-                          </span>
-                          <span className="text-[10px] nx-text-muted shrink-0">
-                            {new Date(a.createdAt).toLocaleDateString()}
-                          </span>
+                        <div key={a.id} className="flex items-start justify-between gap-2 py-1.5 border-b border-white/[0.04]">
+                          <span className="truncate"><span className="font-medium">{a.actorName || 'System'}:</span> {a.summary}</span>
+                          <span className="text-[10px] nx-text-muted shrink-0">{new Date(a.createdAt).toLocaleDateString()}</span>
                         </div>
                       ))
                     )}
                   </div>
-                </div>
+                )}
+
+                {detailTab === 'settings' && (
+                  <ProjectSettingsPanel
+                    key={detail.project.id + (detail.project.updatedAt || '')}
+                    project={detail.project}
+                    canEdit={canEdit}
+                    isOwner={isOwner}
+                    onSaved={() => {
+                      refreshCurrentView();
+                      openProject(detail.project.id, 'settings');
+                    }}
+                    onDeleted={() => {
+                      setDetail(null);
+                      refreshCurrentView();
+                    }}
+                    onError={setError}
+                  />
+                )}
               </>
             )}
           </div>
@@ -556,25 +593,9 @@ export function NexProjectsView() {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <input
-              required
-              value={wsForm.name}
-              onChange={(e) => setWsForm((f) => ({ ...f, name: e.target.value }))}
-              placeholder="Workspace name (e.g. Nexus Engineering)"
-              className="nxo-input w-full px-3 py-2"
-            />
-            <textarea
-              rows={2}
-              value={wsForm.description}
-              onChange={(e) => setWsForm((f) => ({ ...f, description: e.target.value }))}
-              placeholder="Short description…"
-              className="nxo-input w-full px-3 py-2"
-            />
-            <select
-              value={wsForm.type}
-              onChange={(e) => setWsForm((f) => ({ ...f, type: e.target.value }))}
-              className="nxo-input w-full px-3 py-2"
-            >
+            <input required value={wsForm.name} onChange={(e) => setWsForm((f) => ({ ...f, name: e.target.value }))} placeholder="Workspace name" className="nxo-input w-full px-3 py-2" />
+            <textarea rows={2} value={wsForm.description} onChange={(e) => setWsForm((f) => ({ ...f, description: e.target.value }))} placeholder="Short description…" className="nxo-input w-full px-3 py-2" />
+            <select value={wsForm.type} onChange={(e) => setWsForm((f) => ({ ...f, type: e.target.value }))} className="nxo-input w-full px-3 py-2">
               <option value="organization">Organization</option>
               <option value="team">Team</option>
               <option value="shared">Shared Project Workspace</option>
@@ -599,27 +620,10 @@ export function NexProjectsView() {
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <input
-                required
-                value={projForm.name}
-                onChange={(e) => setProjForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="Project name"
-                className="nxo-input sm:col-span-2 px-3 py-2"
-              />
-              <input
-                value={projForm.keyCode}
-                onChange={(e) => setProjForm((f) => ({ ...f, keyCode: e.target.value.toUpperCase() }))}
-                placeholder="KEY (auto)"
-                className="nxo-input px-3 py-2 font-mono"
-              />
+              <input required value={projForm.name} onChange={(e) => setProjForm((f) => ({ ...f, name: e.target.value }))} placeholder="Project name" className="nxo-input sm:col-span-2 px-3 py-2" />
+              <input value={projForm.keyCode} onChange={(e) => setProjForm((f) => ({ ...f, keyCode: e.target.value.toUpperCase() }))} placeholder="KEY (auto)" className="nxo-input px-3 py-2 font-mono" />
             </div>
-            <textarea
-              rows={2}
-              value={projForm.description}
-              onChange={(e) => setProjForm((f) => ({ ...f, description: e.target.value }))}
-              placeholder="Objectives & summary…"
-              className="nxo-input w-full px-3 py-2"
-            />
+            <textarea rows={2} value={projForm.description} onChange={(e) => setProjForm((f) => ({ ...f, description: e.target.value }))} placeholder="Objectives & summary…" className="nxo-input w-full px-3 py-2" />
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <select value={projForm.category} onChange={(e) => setProjForm((f) => ({ ...f, category: e.target.value }))} className="nxo-input px-2.5 py-1.5 text-xs">
                 {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}

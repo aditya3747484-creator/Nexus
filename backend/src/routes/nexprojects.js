@@ -739,3 +739,203 @@ nexprojectsRouter.delete('/projects/:id/members/:userId', async (req, res, next)
     return next(err);
   }
 });
+
+// ---------- Phase B: Global Dashboard Overview ----------
+const DEFAULT_WIDGETS = ['status', 'team', 'dates', 'announcements', 'links', 'activity'];
+const VALID_WIDGETS = new Set(DEFAULT_WIDGETS);
+
+nexprojectsRouter.get('/overview', async (req, res, next) => {
+  try {
+    const workspaceId = isUuid(req.query.workspaceId) ? req.query.workspaceId : null;
+    const params = [req.user.id];
+    let wsClause = '';
+    if (workspaceId) {
+      params.push(workspaceId);
+      wsClause = ` AND p.workspace_id = $${params.length}`;
+    }
+
+    const { rows } = await pool.query(
+      `SELECT p.id, p.key_code AS "keyCode", p.name, p.status, p.category, p.priority,
+              p.target_date AS "targetDate", p.starred_by, p.archived_at AS "archivedAt",
+              p.updated_at AS "updatedAt"
+       FROM np_projects p
+       LEFT JOIN np_project_members pm ON pm.project_id = p.id AND pm.user_id = $1
+       LEFT JOIN np_workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = $1
+       WHERE p.deleted_at IS NULL
+         AND (
+           p.owner_id = $1
+           OR pm.user_id IS NOT NULL
+           OR (p.visibility = 'workspace' AND wm.user_id IS NOT NULL)
+           OR p.visibility = 'public'
+         )
+         ${wsClause}
+       ORDER BY p.updated_at DESC`,
+      params
+    );
+
+    const stats = {
+      total: 0,
+      planning: 0,
+      active: 0,
+      onHold: 0,
+      completed: 0,
+      archived: 0,
+      starred: 0
+    };
+    const byCategory = {};
+    const upcomingDeadlines = [];
+    const now = Date.now();
+
+    for (const r of rows) {
+      if (r.archivedAt) {
+        stats.archived += 1;
+        continue;
+      }
+      stats.total += 1;
+      if (r.status === 'planning') stats.planning += 1;
+      if (r.status === 'active') stats.active += 1;
+      if (r.status === 'on_hold') stats.onHold += 1;
+      if (r.status === 'completed') stats.completed += 1;
+      if (Array.isArray(r.starred_by) && r.starred_by.includes(req.user.id)) stats.starred += 1;
+      byCategory[r.category] = (byCategory[r.category] || 0) + 1;
+      if (r.targetDate) {
+        const due = new Date(r.targetDate).getTime();
+        if (Number.isFinite(due) && due >= now - 86400000 * 7) {
+          upcomingDeadlines.push({
+            id: r.id,
+            keyCode: r.keyCode,
+            name: r.name,
+            status: r.status,
+            priority: r.priority,
+            targetDate: r.targetDate
+          });
+        }
+      }
+    }
+
+    upcomingDeadlines.sort((a, b) => new Date(a.targetDate) - new Date(b.targetDate));
+
+    const projectIds = rows.map((r) => r.id);
+    let recentActivity = [];
+    if (projectIds.length > 0) {
+      const actRes = await pool.query(
+        `SELECT a.id, a.project_id AS "projectId", a.action, a.summary, a.created_at AS "createdAt",
+                u.display_name AS "actorName", p.name AS "projectName", p.key_code AS "keyCode"
+         FROM np_project_activities a
+         LEFT JOIN users u ON u.id = a.actor_id
+         LEFT JOIN np_projects p ON p.id = a.project_id
+         WHERE a.project_id = ANY($1::uuid[])
+         ORDER BY a.created_at DESC
+         LIMIT 15`,
+        [projectIds]
+      );
+      recentActivity = actRes.rows;
+    }
+
+    return res.status(200).json({
+      stats,
+      byCategory,
+      upcomingDeadlines: upcomingDeadlines.slice(0, 8),
+      recentActivity
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ---------- Phase B: Per-Project Dashboard Widgets & Announcements ----------
+nexprojectsRouter.get('/projects/:id/widgets', async (req, res, next) => {
+  try {
+    const found = await loadProjectWithAccess(req.params.id, req.user);
+    if (!found) return res.status(404).json({ error: 'Project not found.' });
+    if (!found.myRole) return res.status(403).json({ error: 'Access denied.' });
+
+    const { rows } = await pool.query(
+      `SELECT widgets FROM np_user_widget_prefs WHERE user_id = $1 AND project_id = $2`,
+      [req.user.id, found.project.id]
+    );
+    const widgets = Array.isArray(rows[0]?.widgets) ? rows[0].widgets : DEFAULT_WIDGETS;
+    return res.status(200).json({
+      widgets,
+      announcements: Array.isArray(found.project.announcements) ? found.project.announcements : []
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+nexprojectsRouter.put('/projects/:id/widgets', async (req, res, next) => {
+  try {
+    const found = await loadProjectWithAccess(req.params.id, req.user);
+    if (!found) return res.status(404).json({ error: 'Project not found.' });
+    if (!found.myRole) return res.status(403).json({ error: 'Access denied.' });
+
+    const raw = Array.isArray(req.body?.widgets) ? req.body.widgets : DEFAULT_WIDGETS;
+    const widgets = [...new Set(raw.filter((w) => VALID_WIDGETS.has(w)))];
+    await pool.query(
+      `INSERT INTO np_user_widget_prefs (user_id, project_id, widgets, updated_at)
+       VALUES ($1, $2, $3::jsonb, NOW())
+       ON CONFLICT (user_id, project_id) DO UPDATE SET widgets = EXCLUDED.widgets, updated_at = NOW()`,
+      [req.user.id, found.project.id, JSON.stringify(widgets)]
+    );
+    return res.status(200).json({ widgets });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+nexprojectsRouter.post('/projects/:id/announcements', async (req, res, next) => {
+  const title = String(req.body?.title || '').trim().slice(0, 120);
+  const body = String(req.body?.body || '').trim().slice(0, 1000);
+  if (!title) return res.status(400).json({ error: 'Announcement title is required.' });
+
+  try {
+    const found = await loadProjectWithAccess(req.params.id, req.user);
+    if (!found) return res.status(404).json({ error: 'Project not found.' });
+    if (!canEditProject(found.myRole)) {
+      return res.status(403).json({ error: 'Only owners or administrators can post announcements.' });
+    }
+    const existing = Array.isArray(found.project.announcements) ? found.project.announcements : [];
+    const entry = {
+      id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      body,
+      authorName: req.user.displayName || req.user.username,
+      createdAt: new Date().toISOString()
+    };
+    const nextList = [entry, ...existing].slice(0, 20);
+    await pool.query(
+      `UPDATE np_projects SET announcements = $2::jsonb, updated_at = NOW() WHERE id = $1`,
+      [found.project.id, JSON.stringify(nextList)]
+    );
+    await logActivity(pool, {
+      workspaceId: found.project.workspace_id,
+      projectId: found.project.id,
+      actorId: req.user.id,
+      action: 'project.announcement_posted',
+      summary: `Posted announcement "${title}"`
+    });
+    return res.status(201).json({ announcements: nextList });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+nexprojectsRouter.delete('/projects/:id/announcements/:annId', async (req, res, next) => {
+  try {
+    const found = await loadProjectWithAccess(req.params.id, req.user);
+    if (!found) return res.status(404).json({ error: 'Project not found.' });
+    if (!canEditProject(found.myRole)) {
+      return res.status(403).json({ error: 'Only owners or administrators can remove announcements.' });
+    }
+    const existing = Array.isArray(found.project.announcements) ? found.project.announcements : [];
+    const nextList = existing.filter((a) => a.id !== req.params.annId);
+    await pool.query(
+      `UPDATE np_projects SET announcements = $2::jsonb, updated_at = NOW() WHERE id = $1`,
+      [found.project.id, JSON.stringify(nextList)]
+    );
+    return res.status(200).json({ announcements: nextList });
+  } catch (err) {
+    return next(err);
+  }
+});
