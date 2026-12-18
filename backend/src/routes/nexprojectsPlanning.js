@@ -21,6 +21,12 @@ const VALID_PRIORITIES = new Set(['low', 'normal', 'high', 'critical']);
 const VALID_PHASE_STATUSES = new Set(['planned', 'active', 'completed']);
 const VALID_MILESTONE_STATUSES = new Set(['open', 'completed']);
 
+function toDateStr(d) {
+  if (!d) return null;
+  if (d instanceof Date) return d.toISOString().slice(0, 10);
+  return String(d).slice(0, 10);
+}
+
 function isUuid(v) {
   return typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 }
@@ -158,7 +164,8 @@ nexprojectsPlanningRouter.get('/projects/:id/milestones', async (req, res, next)
     const milestones = rows.map((m) => ({
       ...m,
       progressPct: m.taskCount > 0 ? Math.round((m.completedCount / m.taskCount) * 100) : (m.status === 'completed' ? 100 : 0),
-      isOverdue: Boolean(m.dueDate && m.status !== 'completed' && String(m.dueDate).slice(0, 10) < today)
+      dueDate: toDateStr(m.dueDate),
+      isOverdue: Boolean(m.dueDate && m.status !== 'completed' && toDateStr(m.dueDate) < today)
     }));
     return res.status(200).json({ milestones });
   } catch (err) {
@@ -183,7 +190,9 @@ nexprojectsPlanningRouter.post('/projects/:id/milestones', async (req, res, next
       [found.project.id, phaseId, title, String(req.body?.description || '').trim().slice(0, 600), ownerId, req.body?.dueDate || null, dependsOn]
     );
     await logActivity(found.project, req.user.id, 'milestone.created', `Created milestone "${title}"`);
-    return res.status(201).json({ milestone: { ...rows[0], taskCount: 0, completedCount: 0, progressPct: 0, isOverdue: false } });
+    const dueStr = toDateStr(rows[0].dueDate);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    return res.status(201).json({ milestone: { ...rows[0], dueDate: dueStr, taskCount: 0, completedCount: 0, progressPct: 0, isOverdue: Boolean(dueStr && dueStr < todayStr) } });
   } catch (err) {
     return next(err);
   }

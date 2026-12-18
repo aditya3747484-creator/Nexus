@@ -164,9 +164,9 @@ export function RoadmapPanel({ project, myRole, onError }) {
                     <div className="flex flex-wrap gap-1.5 mt-1 text-[10px] nx-text-muted">
                       {m.phaseName && <span className="nxo-badge !text-[9px]">{m.phaseName}</span>}
                       {m.dueDate && <span className="font-mono">Due {String(m.dueDate).slice(0, 10)}</span>}
-                      {m.isOverdue && (
-                        <span className="inline-flex items-center gap-0.5 text-rose-400">
-                          <AlertTriangle className="h-3 w-3" /> Overdue
+                      {(m.isOverdue || (m.dueDate && m.status !== 'completed' && String(m.dueDate).slice(0, 10) < new Date().toISOString().slice(0, 10))) && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-rose-500/20 text-rose-300 border border-rose-400/40">
+                          <AlertTriangle className="h-2.5 w-2.5" /> Overdue
                         </span>
                       )}
                     </div>

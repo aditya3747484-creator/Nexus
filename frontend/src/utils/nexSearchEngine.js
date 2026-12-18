@@ -225,6 +225,28 @@ export function searchLocalDocs(query, { source = 'all', limit = 40 } = {}) {
 // Convert server search response groups into normalized NexSearch doc format
 export function normalizeServerResults(results = {}) {
   const out = [];
+  for (const p of results.projects || []) {
+    out.push({
+      key: `projects:${p.id}`,
+      id: p.id,
+      source: 'projects',
+      title: `${p.name} (${p.keyCode || 'PRJ'})`,
+      subtitle: `Project · ${String(p.status || 'planning').replace('_', ' ')}`,
+      body: p.snippet || '',
+      updatedAt: ''
+    });
+  }
+  for (const t of results.tasks || []) {
+    out.push({
+      key: `tasks:${t.id}`,
+      id: t.id,
+      source: 'tasks',
+      title: `${t.taskKey ? `${t.taskKey}: ` : ''}${t.title}`,
+      subtitle: `Task · ${t.projectName || 'Project'} · ${String(t.status || 'todo').replace('_', ' ')}`,
+      body: '',
+      updatedAt: ''
+    });
+  }
   for (const n of results.notes || []) {
     out.push({
       key: `notes:${n.id}`,

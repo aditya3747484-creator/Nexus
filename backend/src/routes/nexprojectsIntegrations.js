@@ -13,6 +13,12 @@ nexprojectsIntegrationsRouter.use((req, res, next) => {
   return res.status(403).json({ error: 'NexEco access is currently disabled for your account.' });
 });
 
+function toDateStr(d) {
+  if (!d) return null;
+  if (d instanceof Date) return d.toISOString().slice(0, 10);
+  return String(d).slice(0, 10);
+}
+
 function isUuid(v) {
   return typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 }
@@ -201,7 +207,7 @@ nexprojectsIntegrationsRouter.get('/projects/:id/export', async (req, res, next)
     if (format === 'csv') {
       const header = ['TaskKey', 'Title', 'Status', 'Priority', 'Assignee', 'Milestone', 'DueDate'].join(',');
       const lines = tasksRes.rows.map((t) =>
-        [t.taskKey, t.title, t.status, t.priority, t.assigneeName || '', t.milestoneTitle || '', t.dueDate ? String(t.dueDate).slice(0, 10) : '']
+        [t.taskKey, t.title, t.status, t.priority, t.assigneeName || '', t.milestoneTitle || '', toDateStr(t.dueDate) || '']
           .map(csvCell)
           .join(',')
       );
@@ -389,7 +395,7 @@ nexprojectsIntegrationsRouter.get('/projects/:id/analytics', async (req, res, ne
       if (t.status === 'in_review') taskStats.inReview += 1;
       if (t.status === 'blocked') taskStats.blocked += 1;
       if (t.status === 'completed') taskStats.completed += 1;
-      if (t.dueDate && t.status !== 'completed' && String(t.dueDate).slice(0, 10) < today) {
+      if (t.dueDate && t.status !== 'completed' && toDateStr(t.dueDate) < today) {
         taskStats.overdue += 1;
       }
       if (t.assigneeId && workloadMap.has(t.assigneeId)) {
@@ -405,7 +411,7 @@ nexprojectsIntegrationsRouter.get('/projects/:id/analytics', async (req, res, ne
       if (m.status === 'completed') milestoneStats.completed += 1;
       else {
         milestoneStats.open += 1;
-        if (m.dueDate && String(m.dueDate).slice(0, 10) < today) milestoneStats.overdue += 1;
+        if (m.dueDate && toDateStr(m.dueDate) < today) milestoneStats.overdue += 1;
       }
     }
 
