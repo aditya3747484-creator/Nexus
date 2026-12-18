@@ -157,6 +157,7 @@ export async function hydrateSessionUser(req, res, next) {
       avatarUrl: record.avatar_url,
       role: record.role,
       activityAllowed: Boolean(record.activity_allowed),
+      nexecoAllowed: Boolean(record.role === 'admin' || record.preferences?.nexecoAllowed === true),
       preferences: record.preferences || {}
     };
 

@@ -221,6 +221,7 @@ import { triggerEmojiBurst } from './utils/emojiBurst.js';
 
 export default function App() {
   const [nexEcoInitialMod, setNexEcoInitialMod] = useState('notes');
+  const userRef = useRef(null);
   const [themeMode, setThemeMode] = useState(() =>
     normalizeThemeMode(localStorage.getItem('nexus_theme') || 'midnight')
   );
@@ -236,6 +237,8 @@ export default function App() {
       return sessionStorage.getItem('nexus_active_tab') || 'home';
   useEffect(() => {
     const onGlobalKey = (e) => {
+      const canOpenEco = userRef.current?.role === 'admin' || userRef.current?.nexecoAllowed === true;
+      if (!canOpenEco) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setNexEcoInitialMod('search');
@@ -246,8 +249,18 @@ export default function App() {
         setActiveTab('nexeco');
       }
     };
+    const onOpenEcoEvt = () => {
+      const canOpenEco = userRef.current?.role === 'admin' || userRef.current?.nexecoAllowed === true;
+      if (!canOpenEco) return;
+      setNexEcoInitialMod('notes');
+      setActiveTab('nexeco');
+    };
     window.addEventListener('keydown', onGlobalKey);
-    return () => window.removeEventListener('keydown', onGlobalKey);
+    window.addEventListener('nexus:open-nexeco', onOpenEcoEvt);
+    return () => {
+      window.removeEventListener('keydown', onGlobalKey);
+      window.removeEventListener('nexus:open-nexeco', onOpenEcoEvt);
+    };
   }, []);
     } catch {
       return 'home';
@@ -1689,6 +1702,7 @@ export default function App() {
   const activeLayoutInfo = NEXUS_LAYOUTS.find((l) => l.id === appLayout) || NEXUS_LAYOUTS[0];
   const disguiseCfg = user?.id ? (void disguiseVersion, loadDisguiseSettings(user.id)) : null;
   disguiseCfgRef.current = disguiseCfg;
+  userRef.current = user;
 
   const desktopNav =
     user.role === 'user'
@@ -1704,7 +1718,7 @@ export default function App() {
           { id: 'together', label: 'Together', icon: Heart },
           { id: 'plans', label: 'Plans', icon: Calendar },
           { id: 'collections', label: 'Collections', icon: LayoutGrid },
-          { id: 'nexeco', label: 'NexEco', icon: Layers },
+          ...(user.nexecoAllowed ? [{ id: 'nexeco', label: 'NexEco', icon: Layers }] : []),
           ...(user.activityAllowed ? [{ id: 'activity', label: 'Activity', icon: Eye }] : []),
           { id: 'settings', label: 'Settings', icon: Settings }
         ]
@@ -1715,7 +1729,7 @@ export default function App() {
           { id: 'settings', label: 'Settings', icon: Settings }
         ];
 
-  if (activeTab === 'nexeco') {
+  if (activeTab === 'nexeco' && (user.role === 'admin' || user.nexecoAllowed)) {
     return (
       <Suspense fallback={<div className="h-[100dvh] w-full flex items-center justify-center nx-bg text-sm nx-text-muted">Opening NexEco…</div>}>
         <NexEcoShell
@@ -2822,7 +2836,7 @@ export default function App() {
                 { id: 'jellyfin', label: 'Jellyfin', icon: Film, color: 'text-indigo-400 bg-indigo-500/10' },
                 { id: 'games', label: 'Games', icon: Gamepad2, color: 'text-pink-500 bg-pink-500/10' },
                 { id: 'collections', label: 'Collections', icon: LayoutGrid, color: 'text-sky-500 bg-sky-500/10' },
-                { id: 'nexeco', label: 'NexEco', icon: Layers, color: 'text-sky-400 bg-sky-500/10' },
+                ...((user.role === 'admin' || user.nexecoAllowed) ? [{ id: 'nexeco', label: 'NexEco', icon: Layers, color: 'text-sky-400 bg-sky-500/10' }] : []),
                 { id: 'nextcloud', label: 'Nextcloud', icon: Cloud, color: 'text-cyan-500 bg-cyan-500/10' },
                 { id: 'admin-chat', label: 'Admin Chat', icon: Shield, color: 'text-violet-400 bg-violet-500/10' },
                 { id: 'security', label: 'Security', icon: ShieldCheck, color: 'text-emerald-500 bg-emerald-500/10' },

@@ -210,6 +210,7 @@ authRouter.post('/login', loginRateLimiter, async (req, res, next) => {
         avatarUrl: user.avatar_url,
         role: user.role,
         activityAllowed: Boolean(user.activity_allowed),
+        nexecoAllowed: Boolean(user.role === 'admin' || user.preferences?.nexecoAllowed === true),
         preferences: user.preferences || {}
       }
     });

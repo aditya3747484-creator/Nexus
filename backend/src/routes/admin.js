@@ -29,6 +29,7 @@ adminRouter.get('/users', async (_req, res, next) => {
          u.id, u.username, u.email, u.display_name, u.role, u.is_active, u.last_seen_at, u.created_at,
          u.nextcloud_allowed AS "nextcloudAllowed",
          COALESCE(u.activity_allowed, FALSE) AS "activityAllowed",
+         COALESCE((u.preferences->>'nexecoAllowed')::boolean, FALSE) AS "nexecoAllowed",
          u.partner_id, p.username AS partner_username, p.display_name AS partner_display_name,
          COUNT(s.sid) FILTER (WHERE s.expire > NOW() AND s.is_revoked = FALSE)::int AS active_device_count,
          (
@@ -1384,6 +1385,32 @@ adminRouter.get('/metrics', async (req, res, next) => {
     }
     res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
     return res.status(200).send(lines.join('\n') + '\n');
+  } catch (err) {
+    return next(err);
+  }
+});
+
+
+// Per-user NexEco access toggle (stored in users.preferences JSONB — defaults OFF for users while developing)
+adminRouter.patch('/users/:id/nexeco-access', async (req, res, next) => {
+  try {
+    const userId = String(req.params.id || '').trim();
+    const allowed = Boolean(req.body?.allowed);
+    const { rows } = await pool.query(
+      `UPDATE users
+       SET preferences = jsonb_set(COALESCE(preferences, '{}'::jsonb), '{nexecoAllowed}', to_jsonb($1::boolean), TRUE)
+       WHERE id = $2 AND role = 'user'
+       RETURNING id, username, display_name, COALESCE((preferences->>'nexecoAllowed')::boolean, FALSE) AS "nexecoAllowed"`,
+      [allowed, userId]
+    );
+    if (!rows[0]) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user:${userId}`).emit('nexeco:access_updated', { nexecoAllowed: Boolean(rows[0].nexecoAllowed) });
+    }
+    return res.status(200).json({ ok: true, user: rows[0] });
   } catch (err) {
     return next(err);
   }

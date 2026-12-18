@@ -5,6 +5,12 @@ import { requireAuth } from '../middleware/session.js';
 export const nexecoRouter = Router();
 
 nexecoRouter.use(requireAuth);
+nexecoRouter.use((req, res, next) => {
+  if (req.user?.role === 'admin' || req.user?.nexecoAllowed === true) {
+    return next();
+  }
+  return res.status(403).json({ error: 'NexEco is currently disabled for your account.' });
+});
 
 const VALID_NOTE_STATUSES = new Set(['idea', 'researching', 'planned', 'in_progress', 'shipped']);
 const VALID_VAULT_CATEGORIES = new Set(['password', 'api_key', 'recovery', 'secret_note']);

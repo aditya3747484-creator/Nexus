@@ -7,6 +7,7 @@ import {
   Database,
   Cpu,
   RefreshCw,
+  Layers,
   Power,
   CheckCircle2,
   AlertCircle,
@@ -629,6 +630,15 @@ export default function AdminDashboard() {
           >
             <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${restarting ? 'animate-spin' : ''}`} />
             <span className="truncate">{restarting ? 'Restarting...' : 'Restart'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('nexus:open-nexeco'))}
+            className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 via-sky-500 to-violet-500 text-white text-[11px] sm:text-xs font-semibold shadow-sm hover:opacity-95 transition-opacity"
+            title="Open NexEco workspace directly"
+          >
+            <Layers className="h-3.5 w-3.5 shrink-0" />
+            <span>Open NexEco</span>
           </button>
           <button
             type="button"
@@ -1601,6 +1611,34 @@ export default function AdminDashboard() {
                 >
                   {u.activityAllowed ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
                   <span>{u.activityAllowed ? 'Activity: On' : 'Activity: Off'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const nextAllowed = !u.nexecoAllowed;
+                    try {
+                      await apiFetch(`/api/admin/users/${u.id}/nexeco-access`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ allowed: nextAllowed })
+                      });
+                      setFeedback({
+                        type: 'success',
+                        text: `NexEco ${nextAllowed ? 'enabled' : 'disabled'} for @${u.username}.`
+                      });
+                      await loadAll();
+                    } catch (err) {
+                      setFeedback({ type: 'error', text: err.message });
+                    }
+                  }}
+                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-medium ${
+                    u.nexecoAllowed
+                      ? 'border-violet-500/40 bg-violet-500/15 text-violet-400'
+                      : 'nx-card-interactive nx-text-muted'
+                  }`}
+                  title="Allow or block this user from opening NexEco"
+                >
+                  <Layers className="h-3 w-3" />
+                  <span>{u.nexecoAllowed ? 'NexEco: On' : 'NexEco: Off'}</span>
                 </button>
                 <button
                   type="button"
