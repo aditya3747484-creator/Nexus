@@ -22,6 +22,7 @@ import { nextcloudRouter } from './routes/nextcloud.js';
 import { adminChatRouter } from './routes/adminChat.js';
 import { soundboardRouter } from './routes/soundboard.js';
 import { nexecoRouter } from './routes/nexeco.js';
+import { nexprojectsRouter } from './routes/nexprojects.js';
 import { securityRouter } from './routes/security.js';
 import { accountRouter } from './routes/account.js';
 import { syncRouter } from './routes/sync.js';
@@ -93,6 +94,7 @@ app.use('/api/nextcloud', express.json({ limit: '25mb' }));
 app.use('/api/soundboard', express.json({ limit: '8mb' }));
 app.use('/api/secondary', express.json({ limit: '25mb' }));
 app.use('/api/nexeco', express.json({ limit: '15mb' }));
+app.use('/api/nexprojects', express.json({ limit: '5mb' }));
 app.use(express.json({ limit: '512kb' }));
 app.use(sessionMiddleware);
 app.use(hydrateSessionUser);
@@ -175,6 +177,7 @@ app.use('/api/soundboard', soundboardRouter);
 app.use('/api/admin/secondary', secondaryAdminRouter);
 app.use('/api/secondary', secondaryPeerRouter);
 app.use('/api/nexeco', nexecoRouter);
+app.use('/api/nexprojects', nexprojectsRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });

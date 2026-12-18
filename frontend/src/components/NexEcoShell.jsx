@@ -24,10 +24,12 @@ import {
   Clock,
   Tag,
   Sun,
-  Moon
+  Moon,
+  FolderKanban
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import '../styles/nexeco-obsidian.css';
+import { NexProjectsView } from './nexprojects/NexProjectsView.jsx';
 import { getActiveServerTarget, resolveApiUrl } from '../utils/serverConfig.js';
 import { getServerStatus } from '../utils/serverHealth.js';
 import {
@@ -53,6 +55,7 @@ import {
 
 const MODULES = [
   { id: 'search', label: 'NexSearch', desc: 'Universal search', icon: Search },
+  { id: 'projects', label: 'NexProjects', desc: 'Workspaces & projects', icon: FolderKanban },
   { id: 'notes', label: 'NexNote', desc: 'Update plans & research', icon: FileText },
   { id: 'vault', label: 'NexVault', desc: 'Encrypted secrets', icon: Lock },
   { id: 'backups', label: 'NexBackups', desc: 'Snapshots & restore', icon: Archive },
@@ -1309,6 +1312,9 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
 
         {/* Module Content */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
+          {/* === NEXPROJECTS (Phase A: Foundation) === */}
+          {activeMod === 'projects' && <NexProjectsView />}
+
           {/* === NEXSEARCH (Part 1: Offline-First Fuzzy Hybrid Search) === */}
           {activeMod === 'search' && (
             <div className="max-w-3xl mx-auto space-y-3.5">
