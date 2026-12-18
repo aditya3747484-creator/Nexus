@@ -22,9 +22,12 @@ import {
   RotateCcw,
   ShieldCheck,
   Clock,
-  Tag
+  Tag,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
+import '../styles/nexeco-obsidian.css';
 import { getActiveServerTarget, resolveApiUrl } from '../utils/serverConfig.js';
 import { getServerStatus } from '../utils/serverHealth.js';
 import {
@@ -302,6 +305,21 @@ function getPasswordStrength(pw) {
 
 export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) {
   const [activeMod, setActiveMod] = useState(initialModule);
+  const [nexecoTheme, setNexecoTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem('nexeco_theme');
+      return saved === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const toggleNexecoTheme = useCallback(() => {
+    setNexecoTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try { localStorage.setItem('nexeco_theme', next); } catch {}
+      return next;
+    });
+  }, []);
   const [statusTick, setStatusTick] = useState(0);
 
   // NexSearch state (Part 1: Offline-First Hybrid Search)
@@ -1190,23 +1208,26 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
   };
 
   return (
-    <div className="h-[100dvh] w-full flex flex-col md:flex-row nx-bg overflow-hidden">
-      {/* NexEco Workspace Sidebar */}
-      <aside className="shrink-0 md:w-64 border-b md:border-b-0 md:border-r border-[var(--nx-border)] nx-surface flex flex-col">
-        <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-[var(--nx-border)]">
+    <div
+      className="nexeco-root h-[100dvh] w-full flex flex-col md:flex-row overflow-hidden"
+      data-nexeco-theme={nexecoTheme}
+    >
+      {/* NexEco Obsidian Glass Sidebar */}
+      <aside className="shrink-0 md:w-64 border-b md:border-b-0 md:border-r nxo-sidebar flex flex-col">
+        <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-[var(--nxo-border)]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="nx-icon-luxe is-active h-8 w-8 rounded-xl">
+            <span className="nx-icon-luxe is-active h-8 w-8 rounded-xl shrink-0">
               <Layers className="h-4 w-4" />
             </span>
             <div className="min-w-0">
-              <div className="font-bold text-sm tracking-tight truncate">NexEco</div>
-              <div className="text-[10px] nx-text-muted truncate">Private Planning & Utility Suite</div>
+              <div className="font-semibold text-sm tracking-tight truncate">NexEco</div>
+              <div className="text-[10px] nx-text-muted truncate">Developer Workspace</div>
             </div>
           </div>
           <button
             type="button"
             onClick={onBackToNexus}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--nx-border)] text-[11px] font-semibold hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+            className="nxo-btn !py-1.5 !px-2.5 !text-[11px] shrink-0"
             title="Return to Nexus"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -1214,7 +1235,7 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
           </button>
         </div>
 
-        <nav className="p-2 flex md:flex-col gap-1 overflow-x-auto md:overflow-y-auto no-scrollbar">
+        <nav className="p-2.5 flex md:flex-col gap-1 overflow-x-auto md:overflow-y-auto no-scrollbar">
           {MODULES.map((m) => {
             const Icon = m.icon;
             const active = activeMod === m.id;
@@ -1223,16 +1244,16 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
                 key={m.id}
                 type="button"
                 onClick={() => setActiveMod(m.id)}
-                className={`group flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left shrink-0 transition-all ${
-                  active ? 'nx-accent-bg shadow-sm' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-[var(--nx-text)]'
+                className={`nxo-nav-item group flex items-center gap-2.5 px-2.5 py-2 text-left shrink-0 ${
+                  active ? 'is-active' : ''
                 }`}
               >
-                <span className={`nx-icon-luxe h-7 w-7 rounded-lg ${active ? 'is-active' : ''}`}>
+                <span className={`nx-icon-luxe h-7 w-7 rounded-lg shrink-0 ${active ? 'is-active' : ''}`}>
                   <Icon className="h-3.5 w-3.5" />
                 </span>
                 <div className="min-w-0">
                   <div className="text-xs font-semibold truncate">{m.label}</div>
-                  <div className={`hidden md:block text-[10px] truncate ${active ? 'text-white/80' : 'opacity-70'}`}>
+                  <div className="hidden md:block text-[10px] nx-text-muted truncate">
                     {m.desc}
                   </div>
                 </div>
@@ -1241,34 +1262,50 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
           })}
         </nav>
 
-        <div className="hidden md:flex mt-auto p-3 border-t border-[var(--nx-border)] items-center justify-between text-[11px] nx-text-muted">
+        <div className="hidden md:flex mt-auto px-3.5 py-3 border-t border-[var(--nxo-border)] items-center justify-between text-[11px] nx-text-muted">
           <span className="inline-flex items-center gap-1.5">
             <span className={`h-2 w-2 rounded-full ${serverOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
             {serverTarget === 'secondary' ? 'Secondary Sync' : 'Fedora Primary'}
           </span>
-          <span className="text-[10px] opacity-70">Ctrl+K</span>
+          <span className="text-[10px] font-mono opacity-75">Ctrl+K</span>
         </div>
       </aside>
 
       {/* Main Workspace Area */}
       <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
-        {/* Top bar */}
-        <header className="shrink-0 px-4 py-3 border-b border-[var(--nx-border)] nx-surface flex items-center justify-between gap-3">
-          <div className="font-bold text-sm">
-            {MODULES.find((m) => m.id === activeMod)?.label}
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveMod('search')}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs nx-text-muted hover:text-[var(--nx-text)]"
-            >
-              <Search className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Search ecosystem…</span>
-              <kbd className="hidden sm:inline px-1.5 py-0.5 text-[10px] rounded bg-black/10 dark:bg-white/10">⌘K</kbd>
-            </button>
-          </div>
-        </header>
+        {/* Floating Glass Topbar */}
+        <div className="shrink-0 px-3 sm:px-4 pt-3 pb-1">
+          <header className="nxo-topbar px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="font-semibold text-sm tracking-tight truncate">
+                {MODULES.find((m) => m.id === activeMod)?.label}
+              </div>
+              <span className="hidden sm:inline-flex nxo-badge">
+                {MODULES.find((m) => m.id === activeMod)?.desc}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveMod('search')}
+                className="nxo-btn !text-[var(--nxo-text-secondary)]"
+              >
+                <Search className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Search workspace…</span>
+                <kbd className="hidden sm:inline px-1.5 py-0.5 text-[10px] rounded border border-[var(--nxo-border)] bg-black/15">⌘K</kbd>
+              </button>
+              <button
+                type="button"
+                onClick={toggleNexecoTheme}
+                className="nxo-btn !px-2"
+                title={nexecoTheme === 'dark' ? 'Switch NexEco to Light Glass' : 'Switch NexEco to Obsidian Dark'}
+                aria-label="Toggle NexEco theme"
+              >
+                {nexecoTheme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </header>
+        </div>
 
         {/* Module Content */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
