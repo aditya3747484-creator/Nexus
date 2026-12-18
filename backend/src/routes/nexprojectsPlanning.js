@@ -282,7 +282,12 @@ nexprojectsPlanningRouter.get('/projects/:id/tasks', async (req, res, next) => {
        LIMIT 400`,
       params
     );
-    return res.status(200).json({ tasks: rows });
+    const tasks = rows.map((t) => ({
+      ...t,
+      startDate: toDateStr(t.startDate),
+      dueDate: toDateStr(t.dueDate)
+    }));
+    return res.status(200).json({ tasks });
   } catch (err) {
     return next(err);
   }
@@ -410,6 +415,87 @@ nexprojectsPlanningRouter.post('/projects/:id/tasks/:taskId/dependencies', async
       [req.params.taskId, depId]
     );
     return res.status(201).json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+nexprojectsPlanningRouter.get('/projects/:id/tasks/:taskId', async (req, res, next) => {
+  try {
+    const found = await getAccess(req.params.id, req.user);
+    if (!found) return res.status(404).json({ error: 'Project not found.' });
+    if (!found.myRole) return res.status(403).json({ error: 'Access denied.' });
+    if (!isUuid(req.params.taskId)) return res.status(400).json({ error: 'Invalid taskId.' });
+
+    const tRes = await pool.query(
+      `SELECT t.id, t.task_key AS "taskKey", t.phase_id AS "phaseId", t.milestone_id AS "milestoneId",
+              t.parent_task_id AS "parentTaskId", t.title, t.description,
+              t.assignee_id AS "assigneeId", u.display_name AS "assigneeName",
+              t.status, t.priority, t.labels,
+              t.start_date AS "startDate", t.due_date AS "dueDate",
+              t.estimated_hours AS "estimatedHours",
+              t.completed_at AS "completedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt"
+       FROM np_tasks t
+       LEFT JOIN users u ON u.id = t.assignee_id
+       WHERE t.id = $1 AND t.project_id = $2 AND t.deleted_at IS NULL`,
+      [req.params.taskId, found.project.id]
+    );
+    const task = tRes.rows[0];
+    if (!task) return res.status(404).json({ error: 'Task not found.' });
+
+    const [subRes, comRes, depRes] = await Promise.all([
+      pool.query(
+        `SELECT id, task_key AS "taskKey", title, status, priority, due_date AS "dueDate"
+         FROM np_tasks
+         WHERE parent_task_id = $1 AND deleted_at IS NULL
+         ORDER BY created_at ASC`,
+        [task.id]
+      ),
+      pool.query(
+        `SELECT c.id, c.body, c.created_at AS "createdAt", u.display_name AS "authorName"
+         FROM np_task_comments c
+         LEFT JOIN users u ON u.id = c.author_id
+         WHERE c.task_id = $1
+         ORDER BY c.created_at ASC`,
+        [task.id]
+      ),
+      pool.query(
+        `SELECT d.depends_on_task_id AS "id", dt.task_key AS "taskKey", dt.title, dt.status
+         FROM np_task_dependencies d
+         JOIN np_tasks dt ON dt.id = d.depends_on_task_id
+         WHERE d.task_id = $1 AND dt.deleted_at IS NULL
+         ORDER BY dt.task_key ASC`,
+        [task.id]
+      )
+    ]);
+
+    return res.status(200).json({
+      task: {
+        ...task,
+        startDate: toDateStr(task.startDate),
+        dueDate: toDateStr(task.dueDate)
+      },
+      subtasks: subRes.rows.map((s) => ({ ...s, dueDate: toDateStr(s.dueDate) })),
+      comments: comRes.rows,
+      dependencies: depRes.rows
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+nexprojectsPlanningRouter.delete('/projects/:id/tasks/:taskId/dependencies/:depId', async (req, res, next) => {
+  try {
+    const found = await getAccess(req.params.id, req.user);
+    if (!found) return res.status(404).json({ error: 'Project not found.' });
+    if (!hasProjectRole(found.myRole, 'developer')) {
+      return res.status(403).json({ error: 'Developer role or higher required.' });
+    }
+    await pool.query(
+      `DELETE FROM np_task_dependencies WHERE task_id = $1 AND depends_on_task_id = $2`,
+      [req.params.taskId, req.params.depId]
+    );
+    return res.status(200).json({ ok: true });
   } catch (err) {
     return next(err);
   }
