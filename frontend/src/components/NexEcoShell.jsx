@@ -27,6 +27,16 @@ import {
 import { apiFetch } from '../api/client.js';
 import { getActiveServerTarget, resolveApiUrl } from '../utils/serverConfig.js';
 import { getServerStatus } from '../utils/serverHealth.js';
+import {
+  loadCachedDocs,
+  getSearchIndexMeta,
+  saveSearchCorpus,
+  upsertSearchDoc,
+  removeSearchDoc,
+  searchLocalDocs,
+  normalizeServerResults,
+  tokenize
+} from '../utils/nexSearchEngine.js';
 
 const MODULES = [
   { id: 'search', label: 'NexSearch', desc: 'Universal search', icon: Search },
@@ -169,14 +179,44 @@ function MarkdownPreview({ text }) {
   );
 }
 
+const SEARCH_SOURCES = [
+  { id: 'all', label: 'All' },
+  { id: 'notes', label: 'Notes' },
+  { id: 'vault', label: 'Vault' },
+  { id: 'messages', label: 'Chat' },
+  { id: 'journal', label: 'Journal' },
+  { id: 'memories', label: 'Memories' },
+  { id: 'playlists', label: 'Playlists' }
+];
+
+function HighlightText({ text, query }) {
+  const raw = String(text || '');
+  const tokens = tokenize(query).filter((t) => t.length >= 2);
+  if (!raw || tokens.length === 0) return raw;
+  const escaped = tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(`(${escaped.join('|')})`, 'gi');
+  const parts = raw.split(re);
+  return parts.map((part, i) =>
+    i % 2 === 1 ? (
+      <mark key={i} className="bg-sky-400/30 text-sky-200 rounded px-0.5">{part}</mark>
+    ) : (
+      part
+    )
+  );
+}
+
 export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) {
   const [activeMod, setActiveMod] = useState(initialModule);
   const [statusTick, setStatusTick] = useState(0);
 
-  // NexSearch state
+  // NexSearch state (Part 1: Offline-First Hybrid Search)
   const [searchQ, setSearchQ] = useState('');
+  const [searchSource, setSearchSource] = useState('all');
   const [searchLoading, setSearchLoading] = useState(false);
-  const [searchResults, setSearchResults] = useState(null);
+  const [searchDocs, setSearchDocs] = useState([]);
+  const [searchActiveIdx, setSearchActiveIdx] = useState(0);
+  const [searchMeta, setSearchMeta] = useState(null);
+  const [indexing, setIndexing] = useState(false);
 
   // NexNote state
   const [notes, setNotes] = useState([]);
@@ -305,29 +345,143 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
     if (activeMod === 'cache') scanCache();
   }, [activeMod, loadNotes, loadVault, loadBackups, scanCache]);
 
+  // ---------- NexSearch Index Sync (IndexedDB) ----------
+  const rebuildSearchIndex = useCallback(async () => {
+    setIndexing(true);
+    try {
+      const [notesRes, vaultRes, msgRes] = await Promise.all([
+        apiFetch('/api/nexeco/notes').catch(() => ({ notes: [] })),
+        apiFetch('/api/nexeco/vault').catch(() => ({ items: [] })),
+        apiFetch('/api/messages?limit=100').catch(() => ({ messages: [] }))
+      ]);
+      const docs = [];
+      for (const n of notesRes.notes || []) {
+        docs.push({
+          key: `notes:${n.id}`,
+          id: n.id,
+          source: 'notes',
+          title: n.title || 'Untitled Note',
+          subtitle: `${n.appName || 'Nexus'} · ${n.folder || 'Planning'} · ${n.status || 'idea'}`,
+          tags: Array.isArray(n.tags) ? n.tags.join(' ') : '',
+          body: String(n.content || '').slice(0, 1200),
+          updatedAt: n.updatedAt || ''
+        });
+      }
+      for (const v of vaultRes.items || []) {
+        docs.push({
+          key: `vault:${v.id}`,
+          id: v.id,
+          source: 'vault',
+          title: v.label || 'Secret',
+          subtitle: `${v.category || 'password'}${v.username ? ` · ${v.username}` : ''}`,
+          tags: v.category || '',
+          body: v.url || '',
+          updatedAt: v.updatedAt || ''
+        });
+      }
+      for (const m of msgRes.messages || []) {
+        if (m.isDeleted || !m.body) continue;
+        docs.push({
+          key: `messages:${m.id}`,
+          id: m.id,
+          source: 'messages',
+          title: 'Chat Message',
+          subtitle: m.createdAt ? new Date(m.createdAt).toLocaleString() : '',
+          tags: '',
+          body: String(m.body).slice(0, 300),
+          updatedAt: m.createdAt || ''
+        });
+      }
+      const meta = await saveSearchCorpus(docs);
+      setSearchMeta(meta);
+    } finally {
+      setIndexing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCachedDocs().then(async () => {
+      const m = await getSearchIndexMeta();
+      setSearchMeta(m);
+      if (!m || m.docCount === 0) {
+        rebuildSearchIndex();
+      }
+    });
+  }, [rebuildSearchIndex]);
+
   // ---------- NexSearch ----------
-  const runSearch = async (q) => {
+  const runSearch = useCallback(async (q) => {
     const trimmed = q.trim();
-    if (trimmed.length < 2) {
-      setSearchResults(null);
+    if (!trimmed) {
+      setSearchDocs([]);
+      setSearchActiveIdx(0);
       return;
     }
-    setSearchLoading(true);
-    try {
-      const res = await apiFetch(`/api/nexeco/search?q=${encodeURIComponent(trimmed)}`);
-      setSearchResults(res.results || {});
-    } catch {
-      setSearchResults({});
-    } finally {
-      setSearchLoading(false);
+    // 1. Instant local IndexedDB fuzzy/prefix search (~1ms, works offline)
+    const localHits = searchLocalDocs(trimmed, { source: 'all', limit: 50 });
+    setSearchDocs(localHits);
+    setSearchActiveIdx(0);
+
+    // 2. Hybrid merge with server search when online to catch older uncached records
+    if (trimmed.length >= 2 && getServerStatus().online) {
+      setSearchLoading(true);
+      try {
+        const res = await apiFetch(`/api/nexeco/search?q=${encodeURIComponent(trimmed)}`);
+        const serverHits = normalizeServerResults(res.results || {});
+        setSearchDocs((prev) => {
+          const map = new Map();
+          for (const d of prev) map.set(d.key, d);
+          for (const d of serverHits) {
+            if (!map.has(d.key)) map.set(d.key, d);
+          }
+          return Array.from(map.values()).slice(0, 60);
+        });
+      } catch {
+        // Offline or unreachable — keep local hits silently
+      } finally {
+        setSearchLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (activeMod !== 'search') return;
-    const t = setTimeout(() => runSearch(searchQ), 260);
+    const t = setTimeout(() => runSearch(searchQ), 90);
     return () => clearTimeout(t);
-  }, [searchQ, activeMod]);
+  }, [searchQ, activeMod, runSearch]);
+
+  const filteredSearchDocs = useMemo(() => {
+    if (searchSource === 'all') return searchDocs;
+    return searchDocs.filter((d) => d.source === searchSource);
+  }, [searchDocs, searchSource]);
+
+  const searchSourceCounts = useMemo(() => {
+    const counts = { all: searchDocs.length };
+    for (const d of searchDocs) counts[d.source] = (counts[d.source] || 0) + 1;
+    return counts;
+  }, [searchDocs]);
+
+  const openSearchDoc = useCallback((doc) => {
+    if (!doc) return;
+    if (doc.source === 'notes') {
+      setActiveMod('notes');
+      apiFetch('/api/nexeco/notes')
+        .then((res) => {
+          const all = res.notes || [];
+          setNotes(all);
+          const found = all.find((x) => x.id === doc.id);
+          if (found) openNote(found);
+        })
+        .catch(() => {
+          const found = notes.find((x) => x.id === doc.id);
+          if (found) openNote(found);
+        });
+    } else if (doc.source === 'vault') {
+      setActiveMod('vault');
+    } else {
+      onBackToNexus();
+    }
+  }, [notes, onBackToNexus]);
 
   // ---------- NexNote actions ----------
   const filteredNotes = useMemo(() => {
@@ -384,10 +538,30 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
         const res = await apiFetch('/api/nexeco/notes', { method: 'POST', body: JSON.stringify(payload) });
         setNotes((prev) => [res.note, ...prev]);
         setSelectedNoteId(res.note.id);
+        upsertSearchDoc({
+          key: `notes:${res.note.id}`,
+          id: res.note.id,
+          source: 'notes',
+          title: res.note.title,
+          subtitle: `${res.note.appName || 'Nexus'} · ${res.note.folder || 'Planning'} · ${res.note.status || 'idea'}`,
+          tags: Array.isArray(res.note.tags) ? res.note.tags.join(' ') : '',
+          body: String(res.note.content || '').slice(0, 1200),
+          updatedAt: res.note.updatedAt || ''
+        });
         setNoteMsg('Saved');
       } else {
         const res = await apiFetch(`/api/nexeco/notes/${selectedNoteId}`, { method: 'PUT', body: JSON.stringify(payload) });
         setNotes((prev) => prev.map((x) => (x.id === res.note.id ? res.note : x)));
+        upsertSearchDoc({
+          key: `notes:${res.note.id}`,
+          id: res.note.id,
+          source: 'notes',
+          title: res.note.title,
+          subtitle: `${res.note.appName || 'Nexus'} · ${res.note.folder || 'Planning'} · ${res.note.status || 'idea'}`,
+          tags: Array.isArray(res.note.tags) ? res.note.tags.join(' ') : '',
+          body: String(res.note.content || '').slice(0, 1200),
+          updatedAt: res.note.updatedAt || ''
+        });
         setNoteMsg('Saved');
       }
       setTimeout(() => setNoteMsg(''), 2000);
@@ -402,6 +576,7 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
     try {
       await apiFetch(`/api/nexeco/notes/${id}`, { method: 'DELETE' });
       setNotes((prev) => prev.filter((x) => x.id !== id));
+      removeSearchDoc(`notes:${id}`);
       if (selectedNoteId === id) {
         setSelectedNoteId(null);
         setNoteDraft(null);
@@ -661,65 +836,139 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
 
         {/* Module Content */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
-          {/* === NEXSEARCH === */}
+          {/* === NEXSEARCH (Part 1: Offline-First Fuzzy Hybrid Search) === */}
           {activeMod === 'search' && (
-            <div className="max-w-3xl mx-auto space-y-4">
+            <div className="max-w-3xl mx-auto space-y-3.5">
               <div className="relative">
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 nx-text-muted" />
                 <input
                   autoFocus
                   value={searchQ}
                   onChange={(e) => setSearchQ(e.target.value)}
-                  placeholder="Search notes, vault labels, chat messages, journal, memories, playlists…"
-                  className="w-full pl-10 pr-4 py-3 rounded-2xl border border-[var(--nx-border)] nx-surface text-sm outline-none focus:border-sky-400"
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setSearchActiveIdx((i) => Math.min(i + 1, Math.max(0, filteredSearchDocs.length - 1)));
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setSearchActiveIdx((i) => Math.max(0, i - 1));
+                    } else if (e.key === 'Enter' && filteredSearchDocs[searchActiveIdx]) {
+                      e.preventDefault();
+                      openSearchDoc(filteredSearchDocs[searchActiveIdx]);
+                    } else if (e.key === 'Escape') {
+                      setSearchQ('');
+                    }
+                  }}
+                  placeholder="Instant offline search across notes, vault labels, chat, journal & memories…"
+                  className="w-full pl-10 pr-24 py-3 rounded-2xl border border-[var(--nx-border)] nx-surface text-sm outline-none focus:border-sky-400"
                 />
+                {searchQ && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQ('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] px-2 py-0.5 rounded-lg bg-white/10 nx-text-muted hover:text-white"
+                  >
+                    Esc
+                  </button>
+                )}
               </div>
 
-              {searchLoading && <div className="text-xs nx-text-muted px-1">Searching…</div>}
+              {/* Offline Index Status Bar */}
+              <div className="flex items-center justify-between gap-2 flex-wrap px-1 text-[11px] nx-text-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                  <span>
+                    Offline index ready · <strong>{searchMeta?.docCount ?? 0}</strong> items
+                    {searchMeta?.indexedAt ? ` · synced ${new Date(searchMeta.indexedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={rebuildSearchIndex}
+                  disabled={indexing}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--nx-border)] hover:bg-white/5 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${indexing ? 'animate-spin' : ''}`} />
+                  <span>{indexing ? 'Indexing…' : 'Rebuild Index'}</span>
+                </button>
+              </div>
 
-              {searchResults && (
-                <div className="space-y-4">
-                  {[
-                    ['notes', 'NexNote', searchResults.notes || []],
-                    ['vault', 'NexVault', searchResults.vault || []],
-                    ['messages', 'Nexus Chat', searchResults.messages || []],
-                    ['journal', 'Journal', searchResults.journal || []],
-                    ['memories', 'Memories', searchResults.memories || []],
-                    ['playlists', 'Playlists', searchResults.playlists || []]
-                  ].map(([key, title, rows]) =>
-                    rows.length > 0 ? (
-                      <div key={key} className="space-y-1.5">
-                        <div className="text-[11px] font-bold uppercase tracking-wider nx-text-muted px-1">
-                          {title} ({rows.length})
+              {/* Source filter chips */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {SEARCH_SOURCES.map((src) => {
+                  const count = searchSourceCounts[src.id] || 0;
+                  const active = searchSource === src.id;
+                  return (
+                    <button
+                      key={src.id}
+                      type="button"
+                      onClick={() => {
+                        setSearchSource(src.id);
+                        setSearchActiveIdx(0);
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold border whitespace-nowrap transition-all ${
+                        active
+                          ? 'nx-accent-bg border-transparent'
+                          : 'border-[var(--nx-border)] nx-text-muted hover:bg-white/5'
+                      }`}
+                    >
+                      {src.label}
+                      {searchQ.trim() ? ` (${count})` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {searchLoading && (
+                <div className="text-[11px] text-sky-400 px-1">Checking server for older matches…</div>
+              )}
+
+              {/* Results */}
+              {searchQ.trim() ? (
+                filteredSearchDocs.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {filteredSearchDocs.map((doc, idx) => (
+                      <button
+                        key={doc.key}
+                        type="button"
+                        onMouseEnter={() => setSearchActiveIdx(idx)}
+                        onClick={() => openSearchDoc(doc)}
+                        className={`w-full text-left rounded-2xl border p-3 transition-all ${
+                          idx === searchActiveIdx
+                            ? 'border-sky-400 bg-sky-500/12 shadow-xs'
+                            : 'border-[var(--nx-border)] nx-card hover:border-sky-400/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-sm font-semibold truncate">
+                            <HighlightText text={doc.title} query={searchQ} />
+                          </div>
+                          <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-white/10 nx-text-muted shrink-0">
+                            {doc.source}
+                          </span>
                         </div>
-                        <div className="space-y-1.5">
-                          {rows.map((r) => (
-                            <button
-                              key={r.id}
-                              type="button"
-                              onClick={() => {
-                                if (key === 'notes') {
-                                  setActiveMod('notes');
-                                  loadNotes().then(() => openNote(r));
-                                } else if (key === 'vault') {
-                                  setActiveMod('vault');
-                                } else {
-                                  onBackToNexus();
-                                }
-                              }}
-                              className="w-full text-left rounded-2xl border border-[var(--nx-border)] nx-card p-3 hover:border-sky-400/50 transition-colors"
-                            >
-                              <div className="text-sm font-semibold truncate">{r.title || r.label || r.name || 'Chat message'}</div>
-                              <div className="text-xs nx-text-muted truncate mt-0.5">{r.snippet || r.category || ''}</div>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null
-                  )}
-                  {Object.values(searchResults).every((arr) => !arr || arr.length === 0) && (
-                    <div className="text-center text-sm nx-text-muted py-10">No matches found for “{searchQ}”.</div>
-                  )}
+                        {doc.subtitle && (
+                          <div className="text-[11px] nx-text-muted truncate mt-0.5">
+                            <HighlightText text={doc.subtitle} query={searchQ} />
+                          </div>
+                        )}
+                        {doc.body && (
+                          <div className="text-xs opacity-80 truncate mt-1">
+                            <HighlightText text={doc.body} query={searchQ} />
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center text-sm nx-text-muted py-12 rounded-2xl border border-dashed border-[var(--nx-border)]">
+                    No matches for “{searchQ}”{searchSource !== 'all' ? ` in ${searchSource}` : ''}.
+                  </div>
+                )
+              ) : (
+                <div className="text-center text-xs nx-text-muted py-10 space-y-1.5">
+                  <div>Type to search instantly offline with typo tolerance & prefix matching.</div>
+                  <div className="opacity-75">Use <kbd className="px-1.5 py-0.5 rounded bg-white/10">↑</kbd> <kbd className="px-1.5 py-0.5 rounded bg-white/10">↓</kbd> to navigate, <kbd className="px-1.5 py-0.5 rounded bg-white/10">Enter</kbd> to open.</div>
                 </div>
               )}
             </div>
