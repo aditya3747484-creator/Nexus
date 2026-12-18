@@ -238,3 +238,186 @@ nexprojectsIntegrationsRouter.get('/projects/:id/export', async (req, res, next)
     return next(err);
   }
 });
+
+// ---------- Phase E: Development Tooling Provider Adapters ----------
+const SUPPORTED_PROVIDERS = [
+  { id: 'forgejo', label: 'Forgejo', desc: 'Self-hosted Git repositories, commits & PR links' },
+  { id: 'github', label: 'GitHub', desc: 'External GitHub repository & issue tracking' },
+  { id: 'gitlab', label: 'GitLab', desc: 'External GitLab repository & CI pipelines' },
+  { id: 'code_server', label: 'code-server', desc: 'Browser-based VS Code workspace shortcut' },
+  { id: 'plane', label: 'Plane', desc: 'Optional Plane project & cycle connector' },
+  { id: 'vikunja', label: 'Vikunja', desc: 'Optional Vikunja lightweight task connector' }
+];
+const VALID_PROVIDERS = new Set(SUPPORTED_PROVIDERS.map((pr) => pr.id));
+
+nexprojectsIntegrationsRouter.get('/projects/:id/integrations', async (req, res, next) => {
+  try {
+    const found = await getAccess(req.params.id, req.user);
+    if (!found) return res.status(404).json({ error: 'Project not found.' });
+    if (!found.myRole) return res.status(403).json({ error: 'Access denied.' });
+
+    const { rows } = await pool.query(
+      `SELECT provider, enabled, config, updated_at AS "updatedAt"
+       FROM np_project_integrations
+       WHERE project_id = $1`,
+      [found.project.id]
+    );
+    const byId = new Map(rows.map((r) => [r.provider, r]));
+    const integrations = SUPPORTED_PROVIDERS.map((meta) => {
+      const saved = byId.get(meta.id);
+      return {
+        ...meta,
+        connected: Boolean(saved),
+        enabled: saved ? Boolean(saved.enabled) : false,
+        config: saved?.config || {},
+        updatedAt: saved?.updatedAt || null
+      };
+    });
+    return res.status(200).json({ integrations });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+nexprojectsIntegrationsRouter.put('/projects/:id/integrations/:provider', async (req, res, next) => {
+  const provider = String(req.params.provider || '').toLowerCase();
+  if (!VALID_PROVIDERS.has(provider)) {
+    return res.status(400).json({ error: 'Unsupported integration provider.' });
+  }
+  try {
+    const found = await getAccess(req.params.id, req.user);
+    if (!found) return res.status(404).json({ error: 'Project not found.' });
+    if (!hasProjectRole(found.myRole, 'admin')) {
+      return res.status(403).json({ error: 'Only project owners or administrators can configure integrations.' });
+    }
+    const url = safeUrl(req.body?.config?.url);
+    const repoSlug = String(req.body?.config?.repoSlug || '').trim().slice(0, 160);
+    const branch = String(req.body?.config?.branch || '').trim().slice(0, 80);
+    const enabled = req.body?.enabled !== false;
+    const config = { url: url || '', repoSlug, branch };
+
+    await pool.query(
+      `INSERT INTO np_project_integrations (project_id, provider, enabled, config, updated_at)
+       VALUES ($1, $2, $3, $4::jsonb, NOW())
+       ON CONFLICT (project_id, provider)
+       DO UPDATE SET enabled = EXCLUDED.enabled, config = EXCLUDED.config, updated_at = NOW()`,
+      [found.project.id, provider, enabled, JSON.stringify(config)]
+    );
+    await pool.query(
+      `INSERT INTO np_project_activities (workspace_id, project_id, actor_id, action, summary)
+       VALUES ($1, $2, $3, 'integration.updated', $4)`,
+      [found.project.workspace_id, found.project.id, req.user.id, `Updated ${provider} integration`]
+    );
+    return res.status(200).json({ ok: true, provider, enabled, config });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+nexprojectsIntegrationsRouter.delete('/projects/:id/integrations/:provider', async (req, res, next) => {
+  const provider = String(req.params.provider || '').toLowerCase();
+  if (!VALID_PROVIDERS.has(provider)) {
+    return res.status(400).json({ error: 'Unsupported integration provider.' });
+  }
+  try {
+    const found = await getAccess(req.params.id, req.user);
+    if (!found) return res.status(404).json({ error: 'Project not found.' });
+    if (!hasProjectRole(found.myRole, 'admin')) {
+      return res.status(403).json({ error: 'Only project owners or administrators can remove integrations.' });
+    }
+    await pool.query(
+      `DELETE FROM np_project_integrations WHERE project_id = $1 AND provider = $2`,
+      [found.project.id, provider]
+    );
+    return res.status(200).json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ---------- Phase F: Project Analytics & Member Workload ----------
+nexprojectsIntegrationsRouter.get('/projects/:id/analytics', async (req, res, next) => {
+  try {
+    const found = await getAccess(req.params.id, req.user);
+    if (!found) return res.status(404).json({ error: 'Project not found.' });
+    if (!found.myRole) return res.status(403).json({ error: 'Access denied.' });
+
+    const today = new Date().toISOString().slice(0, 10);
+    const [tasksRes, msRes, membersRes] = await Promise.all([
+      pool.query(
+        `SELECT status, assignee_id AS "assigneeId", due_date AS "dueDate"
+         FROM np_tasks
+         WHERE project_id = $1 AND deleted_at IS NULL`,
+        [found.project.id]
+      ),
+      pool.query(
+        `SELECT status, due_date AS "dueDate"
+         FROM np_project_milestones
+         WHERE project_id = $1`,
+        [found.project.id]
+      ),
+      pool.query(
+        `SELECT m.user_id AS "userId", m.role, u.display_name AS "displayName", u.username
+         FROM np_project_members m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.project_id = $1`,
+        [found.project.id]
+      )
+    ]);
+
+    const taskStats = {
+      total: 0, backlog: 0, todo: 0, inProgress: 0,
+      inReview: 0, blocked: 0, completed: 0, overdue: 0
+    };
+    const workloadMap = new Map();
+    for (const m of membersRes.rows) {
+      workloadMap.set(m.userId, {
+        userId: m.userId,
+        name: m.displayName || m.username,
+        role: m.role,
+        assigned: 0,
+        completed: 0,
+        open: 0
+      });
+    }
+
+    for (const t of tasksRes.rows) {
+      taskStats.total += 1;
+      if (t.status === 'backlog') taskStats.backlog += 1;
+      if (t.status === 'todo') taskStats.todo += 1;
+      if (t.status === 'in_progress') taskStats.inProgress += 1;
+      if (t.status === 'in_review') taskStats.inReview += 1;
+      if (t.status === 'blocked') taskStats.blocked += 1;
+      if (t.status === 'completed') taskStats.completed += 1;
+      if (t.dueDate && t.status !== 'completed' && String(t.dueDate).slice(0, 10) < today) {
+        taskStats.overdue += 1;
+      }
+      if (t.assigneeId && workloadMap.has(t.assigneeId)) {
+        const w = workloadMap.get(t.assigneeId);
+        w.assigned += 1;
+        if (t.status === 'completed') w.completed += 1;
+        else w.open += 1;
+      }
+    }
+
+    const milestoneStats = { total: msRes.rows.length, completed: 0, open: 0, overdue: 0 };
+    for (const m of msRes.rows) {
+      if (m.status === 'completed') milestoneStats.completed += 1;
+      else {
+        milestoneStats.open += 1;
+        if (m.dueDate && String(m.dueDate).slice(0, 10) < today) milestoneStats.overdue += 1;
+      }
+    }
+
+    const completionPct = taskStats.total > 0 ? Math.round((taskStats.completed / taskStats.total) * 100) : 0;
+    const workload = [...workloadMap.values()].sort((a, b) => b.assigned - a.assigned);
+
+    return res.status(200).json({
+      tasks: { ...taskStats, pending: taskStats.total - taskStats.completed, completionPct },
+      milestones: milestoneStats,
+      workload
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
