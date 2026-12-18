@@ -314,3 +314,108 @@
 .nexeco-root[data-nexeco-theme="light"] ::-webkit-scrollbar-thumb {
   background: rgba(15, 23, 42, 0.15);
 }
+
+/* ==========================================================================
+   Obsidian Glass Motion & Micro-Interactions (Legendary Polish)
+   ========================================================================== */
+@keyframes nxoFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nxoSlideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes nxoAmbientShift {
+  0%, 100% {
+    background-position: 0% 0%, 100% 100%, 0 0;
+  }
+  50% {
+    background-position: 18% 12%, 82% 88%, 0 0;
+  }
+}
+
+.nexeco-root {
+  background-size: 130% 130%, 130% 130%, 22px 22px;
+  animation: nxoAmbientShift 26s ease-in-out infinite;
+}
+
+.nxo-module-enter {
+  animation: nxoFadeUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nxo-card {
+  transition:
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 170ms ease,
+    box-shadow 170ms ease,
+    background-color 170ms ease;
+}
+
+.nxo-card:hover {
+  border-color: var(--nxo-border-strong);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+.nexeco-root[data-nexeco-theme="light"] .nxo-card:hover {
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.nxo-card-elevated {
+  animation: nxoSlideInRight 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nxo-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+}
+
+.nxo-nav-item.is-active {
+  position: relative;
+}
+
+.nxo-nav-item.is-active::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 22%;
+  bottom: 22%;
+  width: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--nxo-accent), var(--nxo-accent-secondary));
+}
+
+.nxo-section-label {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nxo-text-muted);
+  padding: 0.5rem 0.65rem 0.25rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nexeco-root,
+  .nxo-module-enter,
+  .nxo-card-elevated {
+    animation: none !important;
+  }
+  .nxo-card,
+  .nxo-btn,
+  .nxo-nav-item {
+    transition: none !important;
+  }
+}
