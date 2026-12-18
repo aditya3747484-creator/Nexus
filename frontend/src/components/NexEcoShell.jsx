@@ -28,6 +28,15 @@ import { apiFetch } from '../api/client.js';
 import { getActiveServerTarget, resolveApiUrl } from '../utils/serverConfig.js';
 import { getServerStatus } from '../utils/serverHealth.js';
 import {
+  getAllLocalNotes,
+  putLocalNote,
+  deleteLocalNoteHard,
+  mergeServerNotesWithLocal,
+  extractWikilinks,
+  formatNoteAsMarkdown,
+  downloadTextFile
+} from '../utils/nexNoteDb.js';
+import {
   loadCachedDocs,
   getSearchIndexMeta,
   saveSearchCorpus,
@@ -136,47 +145,118 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-// Lightweight safe Markdown preview renderer (no dangerouslySetInnerHTML)
-function MarkdownPreview({ text }) {
+// Rich safe Markdown preview renderer (clickable checkboxes, [[wikilinks]], callouts, code blocks, tables)
+function renderInlineMd(text, onOpenWikilink) {
+  const parts = String(text || '').split(/(\[\[[^\]]+\]\]|`[^`]+`|\*\*[^*]+\*\*)/g);
+  return parts.map((seg, i) => {
+    if (seg.startsWith('[[') && seg.endsWith(']]')) {
+      const target = seg.slice(2, -2).trim();
+      return (
+        <button
+          key={i}
+          type="button"
+          onClick={() => onOpenWikilink?.(target)}
+          className="inline px-1 rounded bg-violet-500/15 text-violet-300 border border-violet-400/30 hover:bg-violet-500/25 font-medium"
+        >
+          [[{target}]]
+        </button>
+      );
+    }
+    if (seg.startsWith('`') && seg.endsWith('`')) {
+      return (
+        <code key={i} className="px-1 py-0.5 rounded bg-black/25 text-sky-300 font-mono text-[12px]">
+          {seg.slice(1, -1)}
+        </code>
+      );
+    }
+    if (seg.startsWith('**') && seg.endsWith('**')) {
+      return <strong key={i} className="font-bold text-[var(--nx-text)]">{seg.slice(2, -2)}</strong>;
+    }
+    return seg;
+  });
+}
+
+function MarkdownPreview({ text, onToggleTaskLine, onOpenWikilink }) {
   const lines = String(text || '').split('\n');
-  return (
-    <div className="space-y-1.5 text-sm leading-relaxed break-words">
-      {lines.map((line, i) => {
-        if (line.startsWith('### ')) {
-          return <h4 key={i} className="text-sm font-bold pt-2">{line.slice(4)}</h4>;
-        }
-        if (line.startsWith('## ')) {
-          return <h3 key={i} className="text-base font-bold pt-2.5 text-sky-400">{line.slice(3)}</h3>;
-        }
-        if (line.startsWith('# ')) {
-          return <h2 key={i} className="text-lg font-extrabold pt-1">{line.slice(2)}</h2>;
-        }
-        if (/^- \[x\] /i.test(line)) {
-          return (
-            <div key={i} className="flex items-start gap-2 text-emerald-400 line-through opacity-80">
-              <span>☑</span><span>{line.slice(6)}</span>
-            </div>
-          );
-        }
-        if (/^- \[ \] /.test(line)) {
-          return (
-            <div key={i} className="flex items-start gap-2">
-              <span className="opacity-60">☐</span><span>{line.slice(6)}</span>
-            </div>
-          );
-        }
-        if (line.startsWith('- ')) {
-          return (
-            <div key={i} className="flex items-start gap-2 pl-1">
-              <span className="text-sky-400">•</span><span>{line.slice(2)}</span>
-            </div>
-          );
-        }
-        if (!line.trim()) return <div key={i} className="h-2" />;
-        return <p key={i} className="opacity-90">{line}</p>;
-      })}
-    </div>
-  );
+  const blocks = [];
+  let inCode = false;
+  let codeBuf = [];
+
+  lines.forEach((line, i) => {
+    if (line.trim().startsWith('```')) {
+      if (inCode) {
+        blocks.push(
+          <pre key={`code-${i}`} className="rounded-xl bg-black/35 border border-white/10 p-3 text-xs font-mono text-emerald-300 overflow-x-auto">
+            {codeBuf.join('\n')}
+          </pre>
+        );
+        codeBuf = [];
+        inCode = false;
+      } else {
+        inCode = true;
+      }
+      return;
+    }
+    if (inCode) {
+      codeBuf.push(line);
+      return;
+    }
+    if (line.startsWith('### ')) {
+      blocks.push(<h4 key={i} className="text-sm font-bold pt-2">{renderInlineMd(line.slice(4), onOpenWikilink)}</h4>);
+    } else if (line.startsWith('## ')) {
+      blocks.push(<h3 key={i} className="text-base font-bold pt-2.5 text-sky-400">{renderInlineMd(line.slice(3), onOpenWikilink)}</h3>);
+    } else if (line.startsWith('# ')) {
+      blocks.push(<h2 key={i} className="text-lg font-extrabold pt-1">{renderInlineMd(line.slice(2), onOpenWikilink)}</h2>);
+    } else if (line.startsWith('> ')) {
+      blocks.push(
+        <blockquote key={i} className="border-l-2 border-sky-400/70 pl-3 py-1 bg-sky-500/8 rounded-r-lg text-xs italic opacity-90">
+          {renderInlineMd(line.slice(2), onOpenWikilink)}
+        </blockquote>
+      );
+    } else if (/^- \[x\] /i.test(line)) {
+      blocks.push(
+        <button
+          key={i}
+          type="button"
+          onClick={() => onToggleTaskLine?.(i)}
+          className="w-full text-left flex items-start gap-2 text-emerald-400 line-through opacity-80 hover:opacity-100"
+        >
+          <span>☑</span><span>{renderInlineMd(line.slice(6), onOpenWikilink)}</span>
+        </button>
+      );
+    } else if (/^- \[ \] /.test(line)) {
+      blocks.push(
+        <button
+          key={i}
+          type="button"
+          onClick={() => onToggleTaskLine?.(i)}
+          className="w-full text-left flex items-start gap-2 hover:text-sky-300"
+        >
+          <span className="opacity-65">☐</span><span>{renderInlineMd(line.slice(6), onOpenWikilink)}</span>
+        </button>
+      );
+    } else if (line.startsWith('- ')) {
+      blocks.push(
+        <div key={i} className="flex items-start gap-2 pl-1">
+          <span className="text-sky-400">•</span><span>{renderInlineMd(line.slice(2), onOpenWikilink)}</span>
+        </div>
+      );
+    } else if (line.trim().startsWith('|') && line.trim().endsWith('|')) {
+      if (/^[\s|:-]+$/.test(line)) return;
+      const cells = line.trim().slice(1, -1).split('|').map((c) => c.trim());
+      blocks.push(
+        <div key={i} className="grid gap-2 px-2 py-1 border-b border-white/10 text-xs" style={{ gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}>
+          {cells.map((c, ci) => <span key={ci} className="truncate">{renderInlineMd(c, onOpenWikilink)}</span>)}
+        </div>
+      );
+    } else if (!line.trim()) {
+      blocks.push(<div key={i} className="h-2" />);
+    } else {
+      blocks.push(<p key={i} className="opacity-90">{renderInlineMd(line, onOpenWikilink)}</p>);
+    }
+  });
+
+  return <div className="space-y-1.5 text-sm leading-relaxed break-words">{blocks}</div>;
 }
 
 const SEARCH_SOURCES = [
@@ -225,7 +305,9 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
   const [noteAppFilter, setNoteAppFilter] = useState('all');
   const [selectedNoteId, setSelectedNoteId] = useState(null);
   const [noteDraft, setNoteDraft] = useState(null);
-  const [notePreview, setNotePreview] = useState(false);
+  const [noteEditorMode, setNoteEditorMode] = useState('edit'); // 'edit' | 'split' | 'preview'
+  const [noteViewMode, setNoteViewMode] = useState('list'); // 'list' | 'board'
+  const [syncingNotes, setSyncingNotes] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
   const [noteMsg, setNoteMsg] = useState('');
 
@@ -274,17 +356,86 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
   void statusTick;
 
   // ---------- Loaders ----------
+  const flushPendingNotes = useCallback(async () => {
+    if (!getServerStatus().online) return;
+    setSyncingNotes(true);
+    try {
+      const local = await getAllLocalNotes();
+      for (const n of local) {
+        if (!n.syncState || n.syncState === 'synced') continue;
+        const tagsArr = Array.isArray(n.tags)
+          ? n.tags
+          : String(n.tags || '').split(',').map((t) => t.trim()).filter(Boolean);
+        try {
+          if (n.syncState === 'pending_delete') {
+            if (!String(n.id).startsWith('local-')) {
+              await apiFetch(`/api/nexeco/notes/${n.id}`, { method: 'DELETE' });
+            }
+            await deleteLocalNoteHard(n.id);
+          } else if (n.syncState === 'pending_create') {
+            const res = await apiFetch('/api/nexeco/notes', {
+              method: 'POST',
+              body: JSON.stringify({
+                title: n.title,
+                appName: n.appName,
+                folder: n.folder,
+                status: n.status,
+                tags: tagsArr,
+                pinned: Boolean(n.pinned),
+                content: n.content || ''
+              })
+            });
+            if (res?.note) {
+              await deleteLocalNoteHard(n.id);
+              await putLocalNote({ ...res.note, syncState: 'synced' });
+            }
+          } else if (n.syncState === 'pending_update') {
+            const res = await apiFetch(`/api/nexeco/notes/${n.id}`, {
+              method: 'PUT',
+              body: JSON.stringify({
+                title: n.title,
+                appName: n.appName,
+                folder: n.folder,
+                status: n.status,
+                tags: tagsArr,
+                pinned: Boolean(n.pinned),
+                content: n.content || ''
+              })
+            });
+            if (res?.note) {
+              await putLocalNote({ ...res.note, syncState: 'synced' });
+            }
+          }
+        } catch {
+          // Leave pending for next sync attempt
+        }
+      }
+    } finally {
+      setSyncingNotes(false);
+    }
+  }, []);
+
   const loadNotes = useCallback(async () => {
     setNotesLoading(true);
     try {
-      const res = await apiFetch('/api/nexeco/notes');
-      setNotes(res.notes || []);
+      // 1. Instant offline-first read from IndexedDB
+      const local = await getAllLocalNotes();
+      setNotes(local.filter((n) => n.syncState !== 'pending_delete'));
+      setNotesLoading(false);
+
+      // 2. Background flush + merge if online
+      if (getServerStatus().online) {
+        await flushPendingNotes();
+        const res = await apiFetch('/api/nexeco/notes');
+        const merged = await mergeServerNotesWithLocal(res.notes || []);
+        setNotes(merged);
+      }
     } catch {
-      setNoteMsg('Could not load notes.');
+      setNoteMsg('Working offline — changes are saved locally.');
     } finally {
       setNotesLoading(false);
     }
-  }, []);
+  }, [flushPendingNotes]);
 
   const loadVault = useCallback(async () => {
     try {
@@ -494,7 +645,7 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
 
   const startNewNote = (templateKey = null) => {
     setSelectedNoteId('__new__');
-    setNotePreview(false);
+    setNoteEditorMode('edit');
     setNoteMsg('');
     setNoteDraft({
       title: templateKey === 'update' ? 'New Update Plan' : templateKey === 'research' ? 'New Research Brief' : templateKey === 'spec' ? 'New Feature Spec' : 'Untitled Note',
@@ -509,7 +660,7 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
 
   const openNote = (n) => {
     setSelectedNoteId(n.id);
-    setNotePreview(false);
+    setNoteEditorMode('edit');
     setNoteMsg('');
     setNoteDraft({
       title: n.title,
@@ -529,62 +680,168 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
     }
     setSavingNote(true);
     setNoteMsg('');
+    const tagsArr = noteDraft.tags.split(',').map((t) => t.trim()).filter(Boolean);
+    const nowIso = new Date().toISOString();
+    const isNew = selectedNoteId === '__new__';
+    const localId = isNew ? `local-${Date.now()}` : selectedNoteId;
+    const localRecord = {
+      id: localId,
+      title: noteDraft.title.trim(),
+      appName: noteDraft.appName || 'Nexus',
+      folder: noteDraft.folder || 'Planning',
+      status: noteDraft.status || 'idea',
+      tags: tagsArr,
+      pinned: Boolean(noteDraft.pinned),
+      content: noteDraft.content || '',
+      updatedAt: nowIso,
+      syncState: isNew ? 'pending_create' : 'pending_update'
+    };
+
+    // Save locally FIRST (instant & 100% offline-safe)
+    await putLocalNote(localRecord);
+    setNotes((prev) => {
+      const rest = prev.filter((x) => x.id !== localId);
+      return [localRecord, ...rest];
+    });
+    setSelectedNoteId(localId);
+    upsertSearchDoc({
+      key: `notes:${localId}`,
+      id: localId,
+      source: 'notes',
+      title: localRecord.title,
+      subtitle: `${localRecord.appName} · ${localRecord.folder} · ${localRecord.status}`,
+      tags: tagsArr.join(' '),
+      body: String(localRecord.content).slice(0, 1200),
+      updatedAt: nowIso
+    });
+
+    // Try syncing to server immediately if online
     try {
-      const payload = {
-        ...noteDraft,
-        tags: noteDraft.tags.split(',').map((t) => t.trim()).filter(Boolean)
-      };
-      if (selectedNoteId === '__new__') {
+      const payload = { ...noteDraft, tags: tagsArr };
+      if (isNew || String(localId).startsWith('local-')) {
         const res = await apiFetch('/api/nexeco/notes', { method: 'POST', body: JSON.stringify(payload) });
-        setNotes((prev) => [res.note, ...prev]);
-        setSelectedNoteId(res.note.id);
-        upsertSearchDoc({
-          key: `notes:${res.note.id}`,
-          id: res.note.id,
-          source: 'notes',
-          title: res.note.title,
-          subtitle: `${res.note.appName || 'Nexus'} · ${res.note.folder || 'Planning'} · ${res.note.status || 'idea'}`,
-          tags: Array.isArray(res.note.tags) ? res.note.tags.join(' ') : '',
-          body: String(res.note.content || '').slice(0, 1200),
-          updatedAt: res.note.updatedAt || ''
-        });
-        setNoteMsg('Saved');
+        if (res?.note) {
+          await deleteLocalNoteHard(localId);
+          await putLocalNote({ ...res.note, syncState: 'synced' });
+          setNotes((prev) => prev.map((x) => (x.id === localId ? { ...res.note, syncState: 'synced' } : x)));
+          setSelectedNoteId(res.note.id);
+          removeSearchDoc(`notes:${localId}`);
+          upsertSearchDoc({
+            key: `notes:${res.note.id}`,
+            id: res.note.id,
+            source: 'notes',
+            title: res.note.title,
+            subtitle: `${res.note.appName || 'Nexus'} · ${res.note.folder || 'Planning'} · ${res.note.status || 'idea'}`,
+            tags: Array.isArray(res.note.tags) ? res.note.tags.join(' ') : '',
+            body: String(res.note.content || '').slice(0, 1200),
+            updatedAt: res.note.updatedAt || nowIso
+          });
+        }
       } else {
-        const res = await apiFetch(`/api/nexeco/notes/${selectedNoteId}`, { method: 'PUT', body: JSON.stringify(payload) });
-        setNotes((prev) => prev.map((x) => (x.id === res.note.id ? res.note : x)));
-        upsertSearchDoc({
-          key: `notes:${res.note.id}`,
-          id: res.note.id,
-          source: 'notes',
-          title: res.note.title,
-          subtitle: `${res.note.appName || 'Nexus'} · ${res.note.folder || 'Planning'} · ${res.note.status || 'idea'}`,
-          tags: Array.isArray(res.note.tags) ? res.note.tags.join(' ') : '',
-          body: String(res.note.content || '').slice(0, 1200),
-          updatedAt: res.note.updatedAt || ''
-        });
-        setNoteMsg('Saved');
+        const res = await apiFetch(`/api/nexeco/notes/${localId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        if (res?.note) {
+          await putLocalNote({ ...res.note, syncState: 'synced' });
+          setNotes((prev) => prev.map((x) => (x.id === localId ? { ...res.note, syncState: 'synced' } : x)));
+        }
       }
-      setTimeout(() => setNoteMsg(''), 2000);
-    } catch (err) {
-      setNoteMsg(err.message || 'Save failed.');
+      setNoteMsg('Saved & synced');
+    } catch {
+      setNoteMsg('Saved offline (pending sync)');
     } finally {
       setSavingNote(false);
+      setTimeout(() => setNoteMsg(''), 2600);
     }
   };
 
   const deleteNote = async (id) => {
+    setNotes((prev) => prev.filter((x) => x.id !== id));
+    removeSearchDoc(`notes:${id}`);
+    if (selectedNoteId === id) {
+      setSelectedNoteId(null);
+      setNoteDraft(null);
+    }
+    if (String(id).startsWith('local-')) {
+      await deleteLocalNoteHard(id);
+      return;
+    }
     try {
       await apiFetch(`/api/nexeco/notes/${id}`, { method: 'DELETE' });
-      setNotes((prev) => prev.filter((x) => x.id !== id));
-      removeSearchDoc(`notes:${id}`);
-      if (selectedNoteId === id) {
-        setSelectedNoteId(null);
-        setNoteDraft(null);
-      }
+      await deleteLocalNoteHard(id);
     } catch {
-      setNoteMsg('Delete failed.');
+      const existing = (await getAllLocalNotes()).find((x) => x.id === id);
+      if (existing) {
+        await putLocalNote({ ...existing, syncState: 'pending_delete' });
+      }
     }
   };
+
+  const insertMdSnippet = (snippet) => {
+    setNoteDraft((d) => (d ? { ...d, content: `${d.content || ''}${d.content && !d.content.endsWith('\n') ? '\n' : ''}${snippet}` } : d));
+  };
+
+  const toggleTaskLine = (lineIdx) => {
+    setNoteDraft((d) => {
+      if (!d) return d;
+      const lines = String(d.content || '').split('\n');
+      const line = lines[lineIdx];
+      if (!line) return d;
+      if (/^- \[ \] /.test(line)) lines[lineIdx] = line.replace(/^- \[ \] /, '- [x] ');
+      else if (/^- \[x\] /i.test(line)) lines[lineIdx] = line.replace(/^- \[x\] /i, '- [ ] ');
+      return { ...d, content: lines.join('\n') };
+    });
+  };
+
+  const openWikilinkTarget = (titleTarget) => {
+    const match = notes.find((n) => n.title.toLowerCase() === String(titleTarget || '').toLowerCase());
+    if (match) {
+      openNote(match);
+    } else {
+      setSelectedNoteId('__new__');
+      setNoteEditorMode('edit');
+      setNoteDraft({
+        title: titleTarget,
+        appName: noteDraft?.appName || 'Nexus',
+        folder: noteDraft?.folder || 'Planning',
+        status: 'idea',
+        tags: '',
+        pinned: false,
+        content: `# ${titleTarget}\n\n`
+      });
+    }
+  };
+
+  const exportSingleNoteMd = () => {
+    if (!noteDraft) return;
+    const safe = (noteDraft.title || 'note').replace(/[^a-z0-9-_]+/gi, '_').slice(0, 60);
+    downloadTextFile(`${safe}.md`, formatNoteAsMarkdown(noteDraft));
+  };
+
+  const exportAllNotesMd = () => {
+    const bundle = notes.map((n) => formatNoteAsMarkdown(n)).join('\n\n---\n\n');
+    downloadTextFile(`nexnote-backup-${new Date().toISOString().slice(0, 10)}.md`, bundle);
+  };
+
+  const pendingNoteCount = useMemo(
+    () => notes.filter((n) => n.syncState && n.syncState !== 'synced').length,
+    [notes]
+  );
+
+  const noteStats = useMemo(() => {
+    const body = String(noteDraft?.content || '');
+    const words = body.trim() ? body.trim().split(/\s+/).length : 0;
+    const totalTasks = (body.match(/^- \[[ xX]\] /gm) || []).length;
+    const doneTasks = (body.match(/^- \[[xX]\] /gm) || []).length;
+    return { words, chars: body.length, totalTasks, doneTasks };
+  }, [noteDraft?.content]);
+
+  const backlinks = useMemo(() => {
+    if (!noteDraft?.title) return [];
+    const target = noteDraft.title.trim().toLowerCase();
+    return notes.filter((n) => {
+      if (n.id === selectedNoteId) return false;
+      return extractWikilinks(n.content).some((w) => w.toLowerCase() === target);
+    });
+  }, [notes, noteDraft?.title, selectedNoteId]);
 
   // ---------- NexVault actions ----------
   const unlockVault = (e) => {
@@ -974,200 +1231,343 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
             </div>
           )}
 
-          {/* === NEXNOTE (Private App Update Planning & Research) === */}
+          {/* === NEXNOTE (Part 2: Offline-First Rich Markdown Planning & Research) === */}
           {activeMod === 'notes' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-full min-h-[520px]">
-              {/* Note List */}
-              <div className="lg:col-span-4 flex flex-col gap-3">
-                <div className="flex items-center gap-2 flex-wrap">
+            <div className="space-y-3 h-full">
+              {/* Top Utility Bar */}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <button
                     type="button"
                     onClick={() => startNewNote(null)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl nx-accent-bg text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl nx-accent-bg text-xs font-semibold"
                   >
                     <Plus className="h-3.5 w-3.5" /> New Note
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => startNewNote('update')}
-                    className="px-2.5 py-2 rounded-xl border border-[var(--nx-border)] text-[11px] font-semibold hover:bg-white/5"
-                  >
-                    + Update Plan
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => startNewNote('research')}
-                    className="px-2.5 py-2 rounded-xl border border-[var(--nx-border)] text-[11px] font-semibold hover:bg-white/5"
-                  >
-                    + Research
-                  </button>
+                  <button type="button" onClick={() => startNewNote('update')} className="px-2.5 py-1.5 rounded-xl border border-[var(--nx-border)] text-[11px] font-semibold hover:bg-white/5">+ Update Plan</button>
+                  <button type="button" onClick={() => startNewNote('research')} className="px-2.5 py-1.5 rounded-xl border border-[var(--nx-border)] text-[11px] font-semibold hover:bg-white/5">+ Research</button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={noteAppFilter}
-                    onChange={(e) => setNoteAppFilter(e.target.value)}
-                    className="rounded-xl border border-[var(--nx-border)] nx-surface px-2.5 py-1.5 text-xs outline-none"
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="inline-flex rounded-xl border border-[var(--nx-border)] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setNoteViewMode('list')}
+                      className={`px-2.5 py-1 rounded-lg font-semibold ${noteViewMode === 'list' ? 'nx-accent-bg' : 'nx-text-muted'}`}
+                    >
+                      List
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNoteViewMode('board')}
+                      className={`px-2.5 py-1 rounded-lg font-semibold ${noteViewMode === 'board' ? 'nx-accent-bg' : 'nx-text-muted'}`}
+                    >
+                      Board
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadNotes}
+                    disabled={syncingNotes}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold ${
+                      pendingNoteCount > 0 ? 'border-amber-400/50 text-amber-300 bg-amber-500/10' : 'border-[var(--nx-border)] nx-text-muted'
+                    }`}
+                    title="Sync local offline queue with server"
                   >
-                    <option value="all">All Apps</option>
-                    {APP_OPTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
-                  </select>
-                  <select
-                    value={noteStatusFilter}
-                    onChange={(e) => setNoteStatusFilter(e.target.value)}
-                    className="rounded-xl border border-[var(--nx-border)] nx-surface px-2.5 py-1.5 text-xs outline-none"
-                  >
-                    <option value="all">All Statuses</option>
-                    {NOTE_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5 overflow-y-auto max-h-[62vh] pr-1">
-                  {notesLoading && <div className="text-xs nx-text-muted p-2">Loading notes…</div>}
-                  {!notesLoading && filteredNotes.length === 0 && (
-                    <div className="text-xs nx-text-muted p-4 rounded-2xl border border-dashed border-[var(--nx-border)] text-center">
-                      No notes yet. Click <strong>+ Update Plan</strong> or <strong>+ Research</strong> to start planning privately.
-                    </div>
+                    <RefreshCw className={`h-3 w-3 ${syncingNotes ? 'animate-spin' : ''}`} />
+                    <span>{pendingNoteCount > 0 ? `${pendingNoteCount} Pending` : 'Synced'}</span>
+                  </button>
+                  {notes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={exportAllNotesMd}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--nx-border)] text-[11px] font-semibold hover:bg-white/5"
+                      title="Export all notes as Obsidian/Joplin-compatible Markdown"
+                    >
+                      <Download className="h-3 w-3" /> All .md
+                    </button>
                   )}
-                  {filteredNotes.map((n) => {
-                    const st = NOTE_STATUSES.find((s) => s.id === n.status) || NOTE_STATUSES[0];
-                    const selected = selectedNoteId === n.id;
+                </div>
+              </div>
+
+              {noteViewMode === 'board' ? (
+                /* 5-Column App Update Planning Kanban Board */
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 overflow-x-auto pb-2">
+                  {NOTE_STATUSES.map((col) => {
+                    const colNotes = notes.filter((n) => n.status === col.id && (noteAppFilter === 'all' || n.appName === noteAppFilter));
                     return (
-                      <button
-                        key={n.id}
-                        type="button"
-                        onClick={() => openNote(n)}
-                        className={`w-full text-left p-3 rounded-2xl border transition-all ${
-                          selected ? 'border-sky-400 bg-sky-500/10' : 'border-[var(--nx-border)] nx-card'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold truncate flex items-center gap-1">
-                            {n.pinned && <Pin className="h-3 w-3 text-amber-400 shrink-0" />}
-                            {n.title}
+                      <div key={col.id} className="rounded-2xl border border-[var(--nx-border)] nx-surface p-2.5 space-y-2 min-h-[260px]">
+                        <div className="flex items-center justify-between px-1">
+                          <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${col.cls}`}>
+                            {col.label}
                           </span>
-                          <span className={`text-[9px] px-1.5 py-0.5 rounded-full border shrink-0 ${st.cls}`}>{st.label}</span>
+                          <span className="text-[11px] nx-text-muted">{colNotes.length}</span>
                         </div>
-                        <div className="text-[11px] nx-text-muted mt-1 flex items-center gap-2">
-                          <span>{n.appName}</span>
-                          <span>•</span>
-                          <span>{n.folder}</span>
+                        <div className="space-y-1.5">
+                          {colNotes.map((n) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => {
+                                openNote(n);
+                                setNoteViewMode('list');
+                              }}
+                              className="w-full text-left rounded-xl border border-[var(--nx-border)] nx-card p-2.5 hover:border-sky-400/50 transition-colors"
+                            >
+                              <div className="text-xs font-bold truncate">{n.title}</div>
+                              <div className="text-[10px] nx-text-muted mt-1 flex items-center justify-between">
+                                <span>{n.appName}</span>
+                                {n.syncState && n.syncState !== 'synced' && <span className="text-amber-400">●</span>}
+                              </div>
+                            </button>
+                          ))}
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
-              </div>
-
-              {/* Editor */}
-              <div className="lg:col-span-8 flex flex-col rounded-3xl border border-[var(--nx-border)] nx-surface p-4 space-y-3 min-h-[460px]">
-                {!noteDraft ? (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center gap-2 nx-text-muted">
-                    <Sparkles className="h-7 w-7 opacity-60" />
-                    <div className="text-sm font-semibold">Private Planning & Research Desk</div>
-                    <div className="text-xs max-w-sm">
-                      Select a note on the left or pick a quick template below.
-                    </div>
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      <button type="button" onClick={() => startNewNote('update')} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:border-sky-400">Update Plan</button>
-                      <button type="button" onClick={() => startNewNote('research')} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:border-sky-400">Research Brief</button>
-                      <button type="button" onClick={() => startNewNote('spec')} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:border-sky-400">Feature Spec</button>
-                      <button type="button" onClick={() => startNewNote('changelog')} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:border-sky-400">Changelog</button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <input
-                        value={noteDraft.title}
-                        onChange={(e) => setNoteDraft((d) => ({ ...d, title: e.target.value }))}
-                        placeholder="Note title…"
-                        className="flex-1 min-w-[180px] text-base font-bold bg-transparent border-b border-[var(--nx-border)] pb-1 outline-none focus:border-sky-400"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setNoteDraft((d) => ({ ...d, pinned: !d.pinned }))}
-                        className={`p-2 rounded-xl border ${noteDraft.pinned ? 'border-amber-400 text-amber-400 bg-amber-400/10' : 'border-[var(--nx-border)] nx-text-muted'}`}
-                        title="Pin note"
-                      >
-                        <Pin className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setNotePreview((p) => !p)}
-                        className="px-2.5 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold"
-                      >
-                        {notePreview ? 'Edit' : 'Preview'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={saveNote}
-                        disabled={savingNote}
-                        className="px-3 py-1.5 rounded-xl nx-accent-bg text-xs font-semibold disabled:opacity-50"
-                      >
-                        {savingNote ? 'Saving…' : 'Save'}
-                      </button>
-                      {selectedNoteId && selectedNoteId !== '__new__' && (
-                        <button
-                          type="button"
-                          onClick={() => deleteNote(selectedNoteId)}
-                          className="p-2 rounded-xl border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
-                          title="Delete note"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[520px]">
+                  {/* Sidebar List */}
+                  <div className="lg:col-span-4 flex flex-col gap-2.5">
+                    <div className="grid grid-cols-2 gap-2">
                       <select
-                        value={noteDraft.appName}
-                        onChange={(e) => setNoteDraft((d) => ({ ...d, appName: e.target.value }))}
-                        className="rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1.5 text-xs outline-none"
+                        value={noteAppFilter}
+                        onChange={(e) => setNoteAppFilter(e.target.value)}
+                        className="rounded-xl border border-[var(--nx-border)] nx-surface px-2.5 py-1.5 text-xs outline-none"
                       >
+                        <option value="all">All Apps</option>
                         {APP_OPTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
                       </select>
-                      <input
-                        value={noteDraft.folder}
-                        onChange={(e) => setNoteDraft((d) => ({ ...d, folder: e.target.value }))}
-                        placeholder="Folder (e.g. Planning)"
-                        className="rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1.5 text-xs outline-none"
-                      />
                       <select
-                        value={noteDraft.status}
-                        onChange={(e) => setNoteDraft((d) => ({ ...d, status: e.target.value }))}
-                        className="rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1.5 text-xs outline-none"
+                        value={noteStatusFilter}
+                        onChange={(e) => setNoteStatusFilter(e.target.value)}
+                        className="rounded-xl border border-[var(--nx-border)] nx-surface px-2.5 py-1.5 text-xs outline-none"
                       >
+                        <option value="all">All Statuses</option>
                         {NOTE_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                       </select>
-                      <div className="relative">
-                        <Tag className="h-3 w-3 absolute left-2.5 top-1/2 -translate-y-1/2 nx-text-muted" />
-                        <input
-                          value={noteDraft.tags}
-                          onChange={(e) => setNoteDraft((d) => ({ ...d, tags: e.target.value }))}
-                          placeholder="tags, comma"
-                          className="w-full rounded-xl border border-[var(--nx-border)] nx-subtle pl-7 pr-2 py-1.5 text-xs outline-none"
-                        />
-                      </div>
                     </div>
 
-                    {noteMsg && <div className="text-[11px] font-semibold text-emerald-400">{noteMsg}</div>}
-
-                    <div className="flex-1 min-h-[300px] overflow-y-auto rounded-2xl border border-[var(--nx-border)] nx-subtle p-3">
-                      {notePreview ? (
-                        <MarkdownPreview text={noteDraft.content} />
-                      ) : (
-                        <textarea
-                          value={noteDraft.content}
-                          onChange={(e) => setNoteDraft((d) => ({ ...d, content: e.target.value }))}
-                          placeholder="Write Markdown notes, plans, checklists (- [ ] task), or research…"
-                          className="w-full h-full min-h-[290px] bg-transparent text-sm font-mono outline-none resize-none leading-relaxed"
-                        />
+                    <div className="space-y-1.5 overflow-y-auto max-h-[62vh] pr-1">
+                      {notesLoading && <div className="text-xs nx-text-muted p-2">Loading offline notes…</div>}
+                      {!notesLoading && filteredNotes.length === 0 && (
+                        <div className="text-xs nx-text-muted p-4 rounded-2xl border border-dashed border-[var(--nx-border)] text-center">
+                          No notes yet. Click <strong>+ Update Plan</strong> or <strong>+ Research</strong> to start offline.
+                        </div>
                       )}
+                      {filteredNotes.map((n) => {
+                        const st = NOTE_STATUSES.find((s) => s.id === n.status) || NOTE_STATUSES[0];
+                        const selected = selectedNoteId === n.id;
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => openNote(n)}
+                            className={`w-full text-left p-3 rounded-2xl border transition-all ${
+                              selected ? 'border-sky-400 bg-sky-500/10' : 'border-[var(--nx-border)] nx-card'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold truncate flex items-center gap-1">
+                                {n.pinned && <Pin className="h-3 w-3 text-amber-400 shrink-0" />}
+                                {n.title}
+                              </span>
+                              <span className={`text-[9px] px-1.5 py-0.5 rounded-full border shrink-0 ${st.cls}`}>{st.label}</span>
+                            </div>
+                            <div className="text-[11px] nx-text-muted mt-1 flex items-center justify-between gap-2">
+                              <span>{n.appName} • {n.folder}</span>
+                              {n.syncState && n.syncState !== 'synced' && (
+                                <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300">Pending</span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
-                  </>
-                )}
-              </div>
+                  </div>
+
+                  {/* Rich Offline Markdown Editor */}
+                  <div className="lg:col-span-8 flex flex-col rounded-3xl border border-[var(--nx-border)] nx-surface p-4 space-y-2.5 min-h-[480px]">
+                    {!noteDraft ? (
+                      <div className="flex-1 flex flex-col items-center justify-center text-center gap-2 nx-text-muted">
+                        <Sparkles className="h-7 w-7 opacity-60" />
+                        <div className="text-sm font-semibold">Offline-First Planning & Research Desk</div>
+                        <div className="text-xs max-w-sm">
+                          Works 100% offline in IndexedDB with Obsidian-style <code>[[wikilinks]]</code>, checklists, split preview, and Markdown export.
+                        </div>
+                        <div className="flex flex-wrap gap-2 mt-2">
+                          <button type="button" onClick={() => startNewNote('update')} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:border-sky-400">Update Plan</button>
+                          <button type="button" onClick={() => startNewNote('research')} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:border-sky-400">Research Brief</button>
+                          <button type="button" onClick={() => startNewNote('spec')} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:border-sky-400">Feature Spec</button>
+                          <button type="button" onClick={() => startNewNote('changelog')} className="px-3 py-1.5 rounded-xl border border-[var(--nx-border)] text-xs font-semibold hover:border-sky-400">Changelog</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <input
+                            value={noteDraft.title}
+                            onChange={(e) => setNoteDraft((d) => ({ ...d, title: e.target.value }))}
+                            placeholder="Note title…"
+                            className="flex-1 min-w-[160px] text-base font-bold bg-transparent border-b border-[var(--nx-border)] pb-1 outline-none focus:border-sky-400"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setNoteDraft((d) => ({ ...d, pinned: !d.pinned }))}
+                            className={`p-1.5 rounded-xl border ${noteDraft.pinned ? 'border-amber-400 text-amber-400 bg-amber-400/10' : 'border-[var(--nx-border)] nx-text-muted'}`}
+                            title="Pin note"
+                          >
+                            <Pin className="h-3.5 w-3.5" />
+                          </button>
+                          <div className="inline-flex rounded-xl border border-[var(--nx-border)] p-0.5 text-[11px]">
+                            {['edit', 'split', 'preview'].map((m) => (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => setNoteEditorMode(m)}
+                                className={`px-2 py-1 rounded-lg font-semibold capitalize ${noteEditorMode === m ? 'nx-accent-bg' : 'nx-text-muted'}`}
+                              >
+                                {m}
+                              </button>
+                            ))}
+                          </div>
+                          <button type="button" onClick={exportSingleNoteMd} className="p-1.5 rounded-xl border border-[var(--nx-border)] hover:bg-white/5" title="Download as .md">
+                            <Download className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={saveNote}
+                            disabled={savingNote}
+                            className="px-3 py-1.5 rounded-xl nx-accent-bg text-xs font-semibold disabled:opacity-50"
+                          >
+                            {savingNote ? 'Saving…' : 'Save'}
+                          </button>
+                          {selectedNoteId && selectedNoteId !== '__new__' && (
+                            <button
+                              type="button"
+                              onClick={() => deleteNote(selectedNoteId)}
+                              className="p-1.5 rounded-xl border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
+                              title="Delete note"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <select
+                            value={noteDraft.appName}
+                            onChange={(e) => setNoteDraft((d) => ({ ...d, appName: e.target.value }))}
+                            className="rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1.5 text-xs outline-none"
+                          >
+                            {APP_OPTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
+                          </select>
+                          <input
+                            value={noteDraft.folder}
+                            onChange={(e) => setNoteDraft((d) => ({ ...d, folder: e.target.value }))}
+                            placeholder="Folder"
+                            className="rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1.5 text-xs outline-none"
+                          />
+                          <select
+                            value={noteDraft.status}
+                            onChange={(e) => setNoteDraft((d) => ({ ...d, status: e.target.value }))}
+                            className="rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1.5 text-xs outline-none"
+                          >
+                            {NOTE_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                          </select>
+                          <div className="relative">
+                            <Tag className="h-3 w-3 absolute left-2.5 top-1/2 -translate-y-1/2 nx-text-muted" />
+                            <input
+                              value={noteDraft.tags}
+                              onChange={(e) => setNoteDraft((d) => ({ ...d, tags: e.target.value }))}
+                              placeholder="tags, comma"
+                              className="w-full rounded-xl border border-[var(--nx-border)] nx-subtle pl-7 pr-2 py-1.5 text-xs outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Formatting Toolbar */}
+                        {noteEditorMode !== 'preview' && (
+                          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5 text-[11px]">
+                            {[
+                              ['H1', '# '],
+                              ['H2', '## '],
+                              ['Bold', '**text**'],
+                              ['Code', '`code`'],
+                              ['Block', '```\n\n```'],
+                              ['List', '- '],
+                              ['Task', '- [ ] '],
+                              ['Quote', '> '],
+                              ['Table', '| Item | Notes |\n| --- | --- |\n|  |  |'],
+                              ['[[Link]]', '[[Note Title]]']
+                            ].map(([lbl, snip]) => (
+                              <button
+                                key={lbl}
+                                type="button"
+                                onClick={() => insertMdSnippet(snip)}
+                                className="px-2 py-1 rounded-lg border border-[var(--nx-border)] hover:bg-white/10 font-semibold shrink-0"
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {noteMsg && <div className="text-[11px] font-semibold text-emerald-400">{noteMsg}</div>}
+
+                        <div className={`flex-1 min-h-[280px] grid gap-3 ${noteEditorMode === 'split' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+                          {noteEditorMode !== 'preview' && (
+                            <textarea
+                              value={noteDraft.content}
+                              onChange={(e) => setNoteDraft((d) => ({ ...d, content: e.target.value }))}
+                              placeholder="Write Markdown notes, plans, checklists (- [ ] task), [[wikilinks]], or research…"
+                              className="w-full h-full min-h-[280px] rounded-2xl border border-[var(--nx-border)] nx-subtle p-3 text-sm font-mono outline-none resize-none leading-relaxed"
+                            />
+                          )}
+                          {noteEditorMode !== 'edit' && (
+                            <div className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-3 overflow-y-auto min-h-[280px]">
+                              <MarkdownPreview
+                                text={noteDraft.content}
+                                onToggleTaskLine={toggleTaskLine}
+                                onOpenWikilink={openWikilinkTarget}
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Footer stats & backlinks */}
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] nx-text-muted pt-1 border-t border-white/10">
+                          <div className="flex items-center gap-3">
+                            <span>{noteStats.words} words</span>
+                            <span>{noteStats.chars} chars</span>
+                            {noteStats.totalTasks > 0 && (
+                              <span className="text-emerald-400 font-semibold">
+                                {noteStats.doneTasks}/{noteStats.totalTasks} tasks done
+                              </span>
+                            )}
+                          </div>
+                          {backlinks.length > 0 && (
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="opacity-70">Backlinks:</span>
+                              {backlinks.map((bl) => (
+                                <button
+                                  key={bl.id}
+                                  type="button"
+                                  onClick={() => openNote(bl)}
+                                  className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 hover:bg-violet-500/25"
+                                >
+                                  [[{bl.title}]]
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
