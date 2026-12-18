@@ -43,7 +43,7 @@ nexecoRouter.get('/search', async (req, res, next) => {
   const uid = req.user.id;
 
   try {
-    const [notesRes, vaultRes, msgRes, journalRes, memRes, playlistRes] = await Promise.all([
+    const [notesRes, vaultRes, msgRes, journalRes, memRes, playlistRes, projRes, taskRes] = await Promise.all([
       pool.query(
         `SELECT id, title, app_name AS "appName", folder, status, left(content, 160) AS snippet, updated_at AS "updatedAt"
          FROM eco_notes
@@ -94,6 +94,31 @@ nexecoRouter.get('/search', async (req, res, next) => {
          ORDER BY created_at DESC
          LIMIT 10`,
         [like]
+      ).catch(() => ({ rows: [] })),
+      pool.query(
+        `SELECT p.id, p.key_code AS "keyCode", p.name, p.status, left(COALESCE(p.description, ''), 140) AS snippet
+         FROM np_projects p
+         LEFT JOIN np_project_members pm ON pm.project_id = p.id AND pm.user_id = $1
+         LEFT JOIN np_workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = $1
+         WHERE p.deleted_at IS NULL
+           AND (p.owner_id = $1 OR pm.user_id IS NOT NULL OR (p.visibility = 'workspace' AND wm.user_id IS NOT NULL) OR p.visibility = 'public')
+           AND (p.name ILIKE $2 OR p.key_code ILIKE $2 OR COALESCE(p.description, '') ILIKE $2)
+         ORDER BY p.updated_at DESC
+         LIMIT 12`,
+        [uid, like]
+      ).catch(() => ({ rows: [] })),
+      pool.query(
+        `SELECT t.id, t.task_key AS "taskKey", t.title, t.status, p.name AS "projectName"
+         FROM np_tasks t
+         JOIN np_projects p ON p.id = t.project_id
+         LEFT JOIN np_project_members pm ON pm.project_id = p.id AND pm.user_id = $1
+         LEFT JOIN np_workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = $1
+         WHERE t.deleted_at IS NULL AND p.deleted_at IS NULL
+           AND (p.owner_id = $1 OR pm.user_id IS NOT NULL OR (p.visibility = 'workspace' AND wm.user_id IS NOT NULL) OR p.visibility = 'public')
+           AND (t.title ILIKE $2 OR t.task_key ILIKE $2 OR COALESCE(t.description, '') ILIKE $2)
+         ORDER BY t.updated_at DESC
+         LIMIT 12`,
+        [uid, like]
       ).catch(() => ({ rows: [] }))
     ]);
 
@@ -105,7 +130,9 @@ nexecoRouter.get('/search', async (req, res, next) => {
         messages: msgRes.rows,
         journal: journalRes.rows,
         memories: memRes.rows,
-        playlists: playlistRes.rows
+        playlists: playlistRes.rows,
+        projects: projRes.rows,
+        tasks: taskRes.rows
       }
     });
   } catch (err) {

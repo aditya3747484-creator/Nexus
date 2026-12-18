@@ -11,12 +11,18 @@ import {
   Building2,
   Search,
   LayoutDashboard,
-  Settings
+  Settings,
+  Columns3,
+  Flag,
+  FolderOpen
 } from 'lucide-react';
 import { apiFetch } from '../../api/client.js';
 import { GlobalOverviewPanel } from './GlobalOverviewPanel.jsx';
 import { ProjectDashboardPanel } from './ProjectDashboardPanel.jsx';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel.jsx';
+import { TasksBoardPanel } from './TasksBoardPanel.jsx';
+import { RoadmapPanel } from './RoadmapPanel.jsx';
+import { ProjectIntegrationsPanel } from './ProjectIntegrationsPanel.jsx';
 
 const CATEGORIES = [
   { id: 'software', label: 'Software Dev' },
@@ -262,7 +268,7 @@ export function NexProjectsView() {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold tracking-tight">NexProjects</h2>
-              <span className="nxo-badge">Phase B · Dashboards</span>
+              <span className="nxo-badge">Phase D · Integrations</span>
             </div>
             <p className="text-[11px] nx-text-muted truncate">
               Global overview, customizable widgets, roles & full project settings.
@@ -336,7 +342,7 @@ export function NexProjectsView() {
 
       {/* Main Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div className={detail ? 'lg:col-span-7' : 'lg:col-span-12'}>
+        <div className={detail && (detailTab === 'tasks' || detailTab === 'roadmap') ? 'hidden' : detail ? 'lg:col-span-7' : 'lg:col-span-12'}>
           {activeTab === 'overview' ? (
             <GlobalOverviewPanel
               overview={overview}
@@ -419,7 +425,7 @@ export function NexProjectsView() {
 
         {/* Project Detail Drawer */}
         {detail && (
-          <div className="lg:col-span-5 nxo-card-elevated p-4 space-y-3.5">
+          <div className={`${detailTab === 'tasks' || detailTab === 'roadmap' ? 'lg:col-span-12' : 'lg:col-span-5'} nxo-card-elevated p-4 space-y-3.5`}>
             {detailLoading ? (
               <div className="p-6 text-center text-xs nx-text-muted">Loading project…</div>
             ) : (
@@ -456,6 +462,9 @@ export function NexProjectsView() {
                 <div className="flex gap-1 border-b border-[var(--nxo-border)] pb-2 overflow-x-auto">
                   {[
                     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+                    { id: 'tasks', label: 'Tasks', icon: Columns3 },
+                    { id: 'roadmap', label: 'Roadmap', icon: Flag },
+                    { id: 'docs', label: 'Docs & Files', icon: FolderOpen },
                     { id: 'team', label: 'Team', icon: Users },
                     { id: 'activity', label: 'Activity', icon: Activity },
                     { id: 'settings', label: 'Settings', icon: Settings }
@@ -477,6 +486,31 @@ export function NexProjectsView() {
                     members={detail.members}
                     activity={detail.activity}
                     canEdit={canEdit}
+                    onError={setError}
+                  />
+                )}
+
+                {detailTab === 'tasks' && (
+                  <TasksBoardPanel
+                    project={detail.project}
+                    members={detail.members}
+                    myRole={detail.project.myRole}
+                    onError={setError}
+                  />
+                )}
+
+                {detailTab === 'roadmap' && (
+                  <RoadmapPanel
+                    project={detail.project}
+                    myRole={detail.project.myRole}
+                    onError={setError}
+                  />
+                )}
+
+                {detailTab === 'docs' && (
+                  <ProjectIntegrationsPanel
+                    project={detail.project}
+                    myRole={detail.project.myRole}
                     onError={setError}
                   />
                 )}

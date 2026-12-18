@@ -23,6 +23,8 @@ import { adminChatRouter } from './routes/adminChat.js';
 import { soundboardRouter } from './routes/soundboard.js';
 import { nexecoRouter } from './routes/nexeco.js';
 import { nexprojectsRouter } from './routes/nexprojects.js';
+import { nexprojectsPlanningRouter } from './routes/nexprojectsPlanning.js';
+import { nexprojectsIntegrationsRouter } from './routes/nexprojectsIntegrations.js';
 import { securityRouter } from './routes/security.js';
 import { accountRouter } from './routes/account.js';
 import { syncRouter } from './routes/sync.js';
@@ -178,6 +180,8 @@ app.use('/api/admin/secondary', secondaryAdminRouter);
 app.use('/api/secondary', secondaryPeerRouter);
 app.use('/api/nexeco', nexecoRouter);
 app.use('/api/nexprojects', nexprojectsRouter);
+app.use('/api/nexprojects', nexprojectsPlanningRouter);
+app.use('/api/nexprojects', nexprojectsIntegrationsRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });
