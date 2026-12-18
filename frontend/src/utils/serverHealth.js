@@ -8,13 +8,13 @@ import {
 import { getSocket, resetSocketForServerSwitch } from './socket.js';
 
 const DEFAULT_RELAY_URL = 'https://nexus-relay.aditya-nexus-2026.workers.dev';
-const PRIMARY_PROBE_TIMEOUT_MS = 3800;
-const PRIMARY_FAILURES_BEFORE_FAILOVER = 2;
-const PRIMARY_FAILURE_SPACING_MS = 1800;
+const PRIMARY_PROBE_TIMEOUT_MS = 9000;
+const PRIMARY_FAILURES_BEFORE_FAILOVER = 4;
+const PRIMARY_FAILURE_SPACING_MS = 4500;
 const PRIMARY_SUCCESSES_TO_RETURN = 2;
-const PRIMARY_SUCCESS_SPACING_MS = 3000;
-const SWITCH_COOLDOWN_MS = 6000;
-const SOFT_PROBE_DEBOUNCE_MS = 4000;
+const PRIMARY_SUCCESS_SPACING_MS = 2000;
+const SWITCH_COOLDOWN_MS = 25000;
+const SOFT_PROBE_DEBOUNCE_MS = 8000;
 
 async function probeRelayHealth() {
   const controller = new AbortController();
@@ -415,5 +415,5 @@ export function startServerHealthMonitor() {
     if (currentState.online) {
       checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS });
     }
-  }, 20000);
+  }, 35000);
 }
