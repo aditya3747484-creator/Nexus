@@ -410,35 +410,6 @@ export default function FloatingNotesWidget({
     if (emotionTimerRef.current) clearTimeout(emotionTimerRef.current);
   }, []);
 
-  // Unpredictable autonomous emotion engine (switches every 9–22 seconds)
-  useEffect(() => {
-    let alive = true;
-    const scheduleNext = () => {
-      const delay = 9000 + Math.floor(Math.random() * 13000);
-      emotionTimerRef.current = setTimeout(() => {
-        if (!alive) return;
-        setSkinEmotion((prev) => {
-          const next = pickRandomEmotion(prev);
-          if (!open && unreadChatCount === 0) {
-            const meta = HUB_EMOTIONS[next] || HUB_EMOTIONS.happy;
-            const line = meta.lines[Math.floor(Math.random() * meta.lines.length)];
-            showTempSpeech(`${meta.emoji} ${line}`, 3600);
-            // Small unpredictable chance that FURIOUS actually fires the full-screen attack!
-            if (next === 'furious' && Math.random() < 0.45) {
-              triggerUltimateFX(hubSkinId, `${meta.emoji} ${line}`);
-            }
-          }
-          return next;
-        });
-        scheduleNext();
-      }, delay);
-    };
-    scheduleNext();
-    return () => {
-      alive = false;
-      if (emotionTimerRef.current) clearTimeout(emotionTimerRef.current);
-    };
-  }, [hubSkinId, open, unreadChatCount, showTempSpeech, triggerUltimateFX]);
   const [hubTab, setHubTab] = useState('notes'); // 'notes' | 'music'
   const [pos, setPos] = useState(() => {
     try {
@@ -484,6 +455,36 @@ export default function FloatingNotesWidget({
   const [chatDraft, setChatDraft] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+
+  // Unpredictable autonomous emotion engine (switches every 9–22 seconds)
+  useEffect(() => {
+    let alive = true;
+    const scheduleNext = () => {
+      const delay = 9000 + Math.floor(Math.random() * 13000);
+      emotionTimerRef.current = setTimeout(() => {
+        if (!alive) return;
+        setSkinEmotion((prev) => {
+          const next = pickRandomEmotion(prev);
+          if (!open && unreadChatCount === 0) {
+            const meta = HUB_EMOTIONS[next] || HUB_EMOTIONS.happy;
+            const line = meta.lines[Math.floor(Math.random() * meta.lines.length)];
+            showTempSpeech(`${meta.emoji} ${line}`, 3600);
+            // Small unpredictable chance that FURIOUS actually fires the full-screen attack!
+            if (next === 'furious' && Math.random() < 0.45) {
+              triggerUltimateFX(hubSkinId, `${meta.emoji} ${line}`);
+            }
+          }
+          return next;
+        });
+        scheduleNext();
+      }, delay);
+    };
+    scheduleNext();
+    return () => {
+      alive = false;
+      if (emotionTimerRef.current) clearTimeout(emotionTimerRef.current);
+    };
+  }, [hubSkinId, open, unreadChatCount, showTempSpeech, triggerUltimateFX]);
 
   // Auto-react when unread notifications arrive: point to Chat, and unleash ultimate FX if > 3!
   useEffect(() => {
