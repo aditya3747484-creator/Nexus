@@ -25,6 +25,7 @@ import { nexecoRouter } from './routes/nexeco.js';
 import { nexprojectsRouter } from './routes/nexprojects.js';
 import { nexprojectsPlanningRouter } from './routes/nexprojectsPlanning.js';
 import { nexprojectsIntegrationsRouter } from './routes/nexprojectsIntegrations.js';
+import { cloudFilesRouter, b2AdminRouter } from './routes/cloudFiles.js';
 import { securityRouter } from './routes/security.js';
 import { accountRouter } from './routes/account.js';
 import { syncRouter } from './routes/sync.js';
@@ -88,7 +89,7 @@ app.use(
   })
 );
 
-app.use('/api/messages', express.json({ limit: '10mb' }));
+app.use('/api/messages', express.json({ limit: '25mb' }));
 app.use('/api/status', express.json({ limit: '5mb' }));
 app.use('/api/space', express.json({ limit: '5mb' }));
 app.use('/api/music', express.json({ limit: '25mb' }));
@@ -97,6 +98,7 @@ app.use('/api/soundboard', express.json({ limit: '8mb' }));
 app.use('/api/secondary', express.json({ limit: '25mb' }));
 app.use('/api/nexeco', express.json({ limit: '15mb' }));
 app.use('/api/nexprojects', express.json({ limit: '5mb' }));
+app.use('/api/cloud-files', express.json({ limit: '25mb' }));
 app.use(express.json({ limit: '512kb' }));
 app.use(sessionMiddleware);
 app.use(hydrateSessionUser);
@@ -182,6 +184,8 @@ app.use('/api/nexeco', nexecoRouter);
 app.use('/api/nexprojects', nexprojectsRouter);
 app.use('/api/nexprojects', nexprojectsPlanningRouter);
 app.use('/api/nexprojects', nexprojectsIntegrationsRouter);
+app.use('/api/cloud-files', cloudFilesRouter);
+app.use('/api/admin/b2', b2AdminRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });

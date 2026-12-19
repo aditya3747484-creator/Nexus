@@ -3,13 +3,26 @@ import { pool } from '../db/pool.js';
 import { sendPushToUser } from '../services/webPush.js';
 import { requireMessagingUser } from '../middleware/session.js';
 import { getPartnerPresence } from '../realtime/presence.js';
+import {
+  isB2Configured,
+  buildAttachmentKey,
+  uploadAttachmentBuffer,
+  downloadAttachmentBuffer,
+  deleteAttachmentObject,
+  deleteAttachmentObjects
+} from '../services/b2Storage.js';
 
 export const messagesRouter = Router();
 
 messagesRouter.use(requireMessagingUser);
 
 const MAX_MESSAGE_LENGTH = 4000;
-const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5 MB per file
+const POSTGRES_MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5 MB fallback when stored in Postgres
+const B2_MAX_MB_RAW = Number.parseInt(String(process.env.MAX_ATTACHMENT_MB || '15'), 10);
+const B2_MAX_ATTACHMENT_BYTES = (Number.isFinite(B2_MAX_MB_RAW) && B2_MAX_MB_RAW >= 1 && B2_MAX_MB_RAW <= 100 ? B2_MAX_MB_RAW : 15) * 1024 * 1024;
+function getMaxAttachmentBytes() {
+  return isB2Configured() ? B2_MAX_ATTACHMENT_BYTES : POSTGRES_MAX_ATTACHMENT_BYTES;
+}
 const MAX_ATTACHMENTS_PER_MSG = 6;
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const BLOCKED_DOCUMENT_TYPES = new Set([
@@ -284,7 +297,7 @@ messagesRouter.delete('/attachments/:attachmentId', async (req, res, next) => {
   const { attachmentId } = req.params;
   try {
     const { rows: found } = await pool.query(
-      `SELECT a.id, a.message_id AS "messageId", m.sender_id AS "senderId", m.recipient_id AS "recipientId"
+      `SELECT a.id, a.message_id AS "messageId", a.storage_provider AS "storageProvider", a.storage_key AS "storageKey", m.sender_id AS "senderId", m.recipient_id AS "recipientId"
        FROM message_attachments a
        JOIN messages m ON m.id = a.message_id
        WHERE a.id = $1
@@ -299,6 +312,9 @@ messagesRouter.delete('/attachments/:attachmentId', async (req, res, next) => {
     }
 
     await pool.query('DELETE FROM message_attachments WHERE id = $1', [attachmentId]);
+    if (item.storageProvider === 'b2' && item.storageKey) {
+      deleteAttachmentObject(item.storageKey).catch(() => {});
+    }
 
     const io = req.app.get('io');
     if (io) {
@@ -359,7 +375,7 @@ messagesRouter.get('/attachments/:attachmentId', async (req, res, next) => {
   const { attachmentId } = req.params;
   try {
     const { rows } = await pool.query(
-      `SELECT a.attachment_type, a.mime_type, a.file_name, a.data, a.size_bytes
+      `SELECT a.attachment_type, a.mime_type, a.file_name, a.data, a.size_bytes, a.storage_provider, a.storage_key
        FROM message_attachments a
        JOIN messages m ON m.id = a.message_id
        WHERE a.id = $1
@@ -374,14 +390,25 @@ messagesRouter.get('/attachments/:attachmentId', async (req, res, next) => {
       return res.status(404).json({ error: 'Attachment not found.' });
     }
 
+    let fileBuffer = file.data;
+    if (file.storage_provider === 'b2' && file.storage_key) {
+      fileBuffer = await downloadAttachmentBuffer(file.storage_key);
+      if (!fileBuffer) {
+        return res.status(404).json({ error: 'Attachment file not found in cloud storage.' });
+      }
+    }
+    if (!fileBuffer) {
+      return res.status(404).json({ error: 'Attachment data is missing.' });
+    }
+
     const safeName = sanitizeFileName(file.file_name || 'attachment');
     const forceDownload = req.query.download === '1' || (file.attachment_type === 'document' && file.mime_type !== 'application/pdf');
     res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
-    res.setHeader('Content-Length', file.size_bytes);
+    res.setHeader('Content-Length', fileBuffer.length);
     res.setHeader('Content-Disposition', `${forceDownload ? 'attachment' : 'inline'}; filename="${safeName}"`);
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    return res.status(200).send(file.data);
+    return res.status(200).send(fileBuffer);
   } catch (err) {
     return next(err);
   }
@@ -594,8 +621,9 @@ messagesRouter.post('/', async (req, res, next) => {
     }
 
     const buffer = Buffer.from(dataBase64, 'base64');
-    if (!buffer.length || buffer.length > MAX_ATTACHMENT_BYTES) {
-      return res.status(400).json({ error: 'Each attachment must be under 5 MB.' });
+    const maxBytes = getMaxAttachmentBytes();
+    if (!buffer.length || buffer.length > maxBytes) {
+      return res.status(400).json({ error: `Each attachment must be under ${Math.round(maxBytes / (1024 * 1024))} MB.` });
     }
 
     const fileName = attachment?.fileName ? sanitizeFileName(attachment.fileName) : null;
@@ -667,12 +695,41 @@ messagesRouter.post('/', async (req, res, next) => {
     );
     const messageId = inserted[0].id;
 
-    for (const att of parsedAttachments) {
-      await client.query(
-        `INSERT INTO message_attachments (message_id, attachment_type, mime_type, file_name, size_bytes, duration_seconds, data)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [messageId, att.type, att.mimeType, att.fileName, att.sizeBytes, att.durationSeconds, att.buffer]
-      );
+    const uploadedB2Keys = [];
+    try {
+      for (const att of parsedAttachments) {
+        let storageProvider = 'postgres';
+        let storageKey = null;
+        let dataCol = att.buffer;
+
+        if (isB2Configured()) {
+          const candidateKey = buildAttachmentKey({ messageId, fileName: att.fileName || att.type });
+          try {
+            await uploadAttachmentBuffer({ key: candidateKey, buffer: att.buffer, contentType: att.mimeType });
+            storageProvider = 'b2';
+            storageKey = candidateKey;
+            dataCol = null;
+            uploadedB2Keys.push(candidateKey);
+          } catch (uploadErr) {
+            if (att.sizeBytes > POSTGRES_MAX_ATTACHMENT_BYTES) {
+              throw new Error(`Cloud upload failed for "${att.fileName || 'file'}" (>5 MB fallback limit).`);
+            }
+            console.warn('[b2] Upload failed, falling back to Postgres:', uploadErr?.message || uploadErr);
+          }
+        }
+
+        await client.query(
+          `INSERT INTO message_attachments (message_id, attachment_type, mime_type, file_name, size_bytes, duration_seconds, data, storage_provider, storage_key)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [messageId, att.type, att.mimeType, att.fileName, att.sizeBytes, att.durationSeconds, dataCol, storageProvider, storageKey]
+        );
+      }
+    } catch (attErr) {
+      await client.query('ROLLBACK');
+      if (uploadedB2Keys.length) {
+        deleteAttachmentObjects(uploadedB2Keys).catch(() => {});
+      }
+      throw attErr;
     }
 
     await client.query(
@@ -869,7 +926,16 @@ messagesRouter.delete('/:id', async (req, res, next) => {
       return res.status(404).json({ error: 'Message not found or already deleted.' });
     }
 
-    await pool.query('DELETE FROM message_attachments WHERE message_id = $1', [messageId]);
+    const { rows: removedAtts } = await pool.query(
+      'DELETE FROM message_attachments WHERE message_id = $1 RETURNING storage_provider, storage_key',
+      [messageId]
+    );
+    const b2KeysToRemove = removedAtts
+      .filter((r) => r.storage_provider === 'b2' && r.storage_key)
+      .map((r) => r.storage_key);
+    if (b2KeysToRemove.length) {
+      deleteAttachmentObjects(b2KeysToRemove).catch(() => {});
+    }
 
     const payload = {
       id: deleted.id,
@@ -1041,7 +1107,16 @@ export async function purgeExpiredMessages(io) {
     );
     if (!rows.length) return 0;
     const ids = rows.map((r) => r.id);
-    await pool.query('DELETE FROM message_attachments WHERE message_id = ANY($1::uuid[])', [ids]).catch(() => {});
+    const { rows: expiredAtts } = await pool.query(
+      'DELETE FROM message_attachments WHERE message_id = ANY($1::uuid[]) RETURNING storage_provider, storage_key',
+      [ids]
+    ).catch(() => ({ rows: [] }));
+    const expiredB2Keys = (expiredAtts || [])
+      .filter((r) => r.storage_provider === 'b2' && r.storage_key)
+      .map((r) => r.storage_key);
+    if (expiredB2Keys.length) {
+      deleteAttachmentObjects(expiredB2Keys).catch(() => {});
+    }
     if (io) {
       for (const r of rows) {
         const payload = { id: r.id, isDeleted: true, expired: true };

@@ -203,6 +203,7 @@ import MusicPlayerBar from './components/MusicPlayerBar.jsx';
 import GamesView from './components/GamesView.jsx';
 import JellyfinView from './components/JellyfinView.jsx';
 import NextcloudView from './components/NextcloudView.jsx';
+import CloudFilesView from './components/CloudFilesView.jsx';
 import AdminChatView from './components/AdminChatView.jsx';
 import NexAIView from './components/NexAIView.jsx';
 import ActivityView from './components/ActivityView.jsx';
@@ -2246,6 +2247,7 @@ export default function App() {
           />
         )}
         {user.role === 'user' && activeTab === 'jellyfin' && <JellyfinView currentUser={user} />}
+        {user.role === 'user' && activeTab === 'cloud-files' && <CloudFilesView user={user} />}
         {user.role === 'user' && activeTab === 'nextcloud' && <NextcloudView onBack={() => setActiveTab('home')} />}
         {user.role === 'user' && activeTab === 'admin-chat' && <AdminChatView currentUser={user} onBack={() => setActiveTab('home')} />}
         {user.role === 'user' && activeTab === 'nexai' && (
@@ -2740,13 +2742,13 @@ export default function App() {
             type="button"
             onClick={() => setShowMobileMore(true)}
             className={`group flex flex-col items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold transition-all ${
-              activeTab === 'nexai' || activeTab === 'calls' || activeTab === 'activity' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'nextcloud' || activeTab === 'admin-chat' || activeTab === 'security' || activeTab === 'settings' || showMobileMore
+              activeTab === 'nexai' || activeTab === 'calls' || activeTab === 'activity' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'cloud-files' || activeTab === 'nextcloud' || activeTab === 'admin-chat' || activeTab === 'security' || activeTab === 'settings' || showMobileMore
                 ? 'text-[var(--nx-text)]'
                 : 'nx-text-muted'
             }`}
           >
             {renderServiceIconBadge('more', MoreHorizontal, {
-              active: activeTab === 'nexai' || activeTab === 'calls' || activeTab === 'activity' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'nextcloud' || activeTab === 'admin-chat' || activeTab === 'security' || activeTab === 'settings' || showMobileMore,
+              active: activeTab === 'nexai' || activeTab === 'calls' || activeTab === 'activity' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'cloud-files' || activeTab === 'nextcloud' || activeTab === 'admin-chat' || activeTab === 'security' || activeTab === 'settings' || showMobileMore,
               size: 'md'
             })}
             <span>More</span>

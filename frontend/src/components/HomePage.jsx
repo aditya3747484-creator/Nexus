@@ -439,6 +439,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
     { id: 'plans', label: 'Plans & Bucket List', desc: 'Trips, dates & future milestones', icon: Calendar, color: 'text-amber-500 bg-amber-500/10' },
     { id: 'collections', label: 'Collections', desc: 'Saved links, YouTube & favourite messages', icon: LayoutGrid, color: 'text-sky-500 bg-sky-500/10' },
     { id: 'calls', label: 'NexCall History', desc: 'Encrypted voice & video call logs', icon: Phone, color: 'text-emerald-500 bg-emerald-500/10' },
+    { id: 'cloud-files', label: 'Cloud Files (B2)', desc: 'Account-wise 10 GB Backblaze B2 drive', icon: Cloud, color: 'text-sky-400 bg-sky-500/10' },
     { id: 'nextcloud', label: 'Nextcloud Drive', desc: 'Private cloud files & backups', icon: Cloud, color: 'text-cyan-500 bg-cyan-500/10' },
     { id: 'admin-chat', label: 'Admin Support', desc: 'Direct requests & system chat', icon: Shield, color: 'text-indigo-500 bg-indigo-500/10' },
     { id: 'settings', label: 'Settings & Privacy', desc: 'Themes, layouts, E2EE & disguise', icon: Settings, color: 'text-zinc-500 bg-zinc-500/10' }

@@ -25,11 +25,13 @@ import {
   Tag,
   Sun,
   Moon,
-  FolderKanban
+  FolderKanban,
+  Cloud
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import '../styles/nexeco-obsidian.css';
 import { NexProjectsView } from './nexprojects/NexProjectsView.jsx';
+import CloudFilesView from './CloudFilesView.jsx';
 import { getActiveServerTarget, resolveApiUrl } from '../utils/serverConfig.js';
 import { getServerStatus } from '../utils/serverHealth.js';
 import {
@@ -56,6 +58,7 @@ import {
 const MODULES = [
   { id: 'search', label: 'NexSearch', desc: 'Universal search', icon: Search },
   { id: 'projects', label: 'NexProjects', desc: 'Workspaces & projects', icon: FolderKanban },
+  { id: 'cloud', label: 'Cloud Files', desc: 'Backblaze B2 drive', icon: Cloud },
   { id: 'notes', label: 'NexNote', desc: 'Update plans & research', icon: FileText },
   { id: 'vault', label: 'NexVault', desc: 'Encrypted secrets', icon: Lock },
   { id: 'backups', label: 'NexBackups', desc: 'Snapshots & restore', icon: Archive },
@@ -1340,6 +1343,7 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
         <div key={activeMod} className="nxo-module-enter flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
           {/* === NEXPROJECTS (Phase A: Foundation) === */}
           {activeMod === 'projects' && <NexProjectsView />}
+          {activeMod === 'cloud' && <CloudFilesView embedded />}
 
           {/* === NEXSEARCH (Part 1: Offline-First Fuzzy Hybrid Search) === */}
           {activeMod === 'search' && (
