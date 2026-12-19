@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireMessagingUser } from '../middleware/session.js';
 import { getPartnerId } from '../utils/partner.js';
+import { getPartnerPresence, isUserConnected, resolveAvailabilityRow } from '../realtime/presence.js';
 
 export const statusRouter = Router();
 
@@ -368,6 +369,171 @@ statusRouter.delete('/stories/:id', async (req, res, next) => {
     }
 
     return res.status(200).json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ------------------------------------------------------------------------------
+// Custom Presence, Availability Status & Privacy Controls
+// ------------------------------------------------------------------------------
+
+const VALID_PRESENCE_KEYS = new Set([
+  'active', 'away', 'busy', 'dnd', 'studying', 'working',
+  'gaming', 'sleeping', 'vacation', 'invisible', 'custom'
+]);
+const ALLOWED_DURATION_MINUTES = new Set([30, 60, 240, 480, 1440]);
+const VALID_VISIBILITY = new Set(['everyone', 'contacts', 'nobody']);
+
+async function fetchUserPrivacy(userId) {
+  const { rows } = await pool.query(
+    `SELECT
+       COALESCE(presence_visibility, 'everyone') AS presence_visibility,
+       COALESCE(share_last_seen, TRUE) AS share_last_seen,
+       COALESCE(share_online_status, TRUE) AS share_online_status,
+       COALESCE(share_custom_status, TRUE) AS share_custom_status,
+       COALESCE(invisible_mode, FALSE) AS invisible_mode
+     FROM user_settings
+     WHERE user_id = $1`,
+    [userId]
+  );
+  const r = rows[0] || {};
+  return {
+    presenceVisibility: r.presence_visibility || 'everyone',
+    shareLastSeen: r.share_last_seen !== false,
+    shareOnlineStatus: r.share_online_status !== false,
+    shareCustomStatus: r.share_custom_status !== false,
+    invisibleMode: Boolean(r.invisible_mode)
+  };
+}
+
+async function fetchOwnAvailability(userId) {
+  const { rows } = await pool.query(
+    `SELECT presence_status, status_emoji, status_text, status_expires_at, default_status
+     FROM user_live_status
+     WHERE user_id = $1`,
+    [userId]
+  );
+  return resolveAvailabilityRow(rows[0] || {});
+}
+
+statusRouter.get('/presence', async (req, res, next) => {
+  try {
+    const partnerId = await getPartnerId(req.user.id);
+    const [mine, privacy, partnerPresence] = await Promise.all([
+      fetchOwnAvailability(req.user.id),
+      fetchUserPrivacy(req.user.id),
+      partnerId ? getPartnerPresence(partnerId) : Promise.resolve(null)
+    ]);
+    return res.status(200).json({ mine, privacy, partner: partnerPresence });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+statusRouter.put('/presence', async (req, res, next) => {
+  const rawKey = typeof req.body?.statusKey === 'string' ? req.body.statusKey.trim().toLowerCase() : 'active';
+  const statusKey = VALID_PRESENCE_KEYS.has(rawKey) ? rawKey : 'active';
+  const customEmoji = typeof req.body?.customEmoji === 'string' ? req.body.customEmoji.trim().slice(0, 16) : null;
+  const customText = typeof req.body?.customText === 'string' ? req.body.customText.trim().slice(0, 40) : null;
+  const durationMinutesRaw = Number(req.body?.durationMinutes);
+  const expiresAt = ALLOWED_DURATION_MINUTES.has(durationMinutesRaw)
+    ? new Date(Date.now() + durationMinutesRaw * 60 * 1000).toISOString()
+    : null;
+
+  try {
+    await pool.query(
+      `INSERT INTO user_live_status (user_id, presence_status, status_emoji, status_text, status_expires_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (user_id) DO UPDATE
+       SET presence_status = EXCLUDED.presence_status,
+           status_emoji = EXCLUDED.status_emoji,
+           status_text = EXCLUDED.status_text,
+           status_expires_at = EXCLUDED.status_expires_at,
+           updated_at = NOW()`,
+      [
+        req.user.id,
+        statusKey,
+        statusKey === 'custom' ? (customEmoji || '✨') : null,
+        statusKey === 'custom' ? (customText || 'Custom Status') : null,
+        statusKey === 'active' ? null : expiresAt
+      ]
+    );
+
+    const [mine, partnerId, partnerView] = await Promise.all([
+      fetchOwnAvailability(req.user.id),
+      getPartnerId(req.user.id),
+      getPartnerPresence(req.user.id)
+    ]);
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user:${req.user.id}`).emit('status:presence_updated', {
+        userId: req.user.id,
+        availability: mine
+      });
+      if (partnerId) {
+        io.to(`user:${partnerId}`).emit('status:presence_updated', {
+          userId: req.user.id,
+          availability: partnerView.availability
+        });
+        io.to(`user:${partnerId}`).emit('presence:update', {
+          userId: req.user.id,
+          isOnline: partnerView.isOnline,
+          lastSeenAt: partnerView.lastSeenAt,
+          hidden: partnerView.hidden
+        });
+      }
+    }
+
+    return res.status(200).json({ availability: mine });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+statusRouter.put('/privacy', async (req, res, next) => {
+  const vis = VALID_VISIBILITY.has(req.body?.presenceVisibility) ? req.body.presenceVisibility : 'everyone';
+  const shareLastSeen = req.body?.shareLastSeen !== false;
+  const shareOnlineStatus = req.body?.shareOnlineStatus !== false;
+  const shareCustomStatus = req.body?.shareCustomStatus !== false;
+  const invisibleMode = Boolean(req.body?.invisibleMode);
+
+  try {
+    await pool.query(
+      `INSERT INTO user_settings (user_id, presence_visibility, share_last_seen, share_online_status, share_custom_status, invisible_mode, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW())
+       ON CONFLICT (user_id) DO UPDATE
+       SET presence_visibility = EXCLUDED.presence_visibility,
+           share_last_seen = EXCLUDED.share_last_seen,
+           share_online_status = EXCLUDED.share_online_status,
+           share_custom_status = EXCLUDED.share_custom_status,
+           invisible_mode = EXCLUDED.invisible_mode,
+           updated_at = NOW()`,
+      [req.user.id, vis, shareLastSeen, shareOnlineStatus, shareCustomStatus, invisibleMode]
+    );
+
+    const [privacy, partnerId, partnerView] = await Promise.all([
+      fetchUserPrivacy(req.user.id),
+      getPartnerId(req.user.id),
+      getPartnerPresence(req.user.id)
+    ]);
+
+    const io = req.app.get('io');
+    if (io && partnerId) {
+      io.to(`user:${partnerId}`).emit('presence:update', {
+        userId: req.user.id,
+        isOnline: partnerView.isOnline,
+        lastSeenAt: partnerView.lastSeenAt,
+        hidden: partnerView.hidden
+      });
+      io.to(`user:${partnerId}`).emit('status:presence_updated', {
+        userId: req.user.id,
+        availability: partnerView.availability
+      });
+    }
+
+    return res.status(200).json({ privacy, isConnected: isUserConnected(req.user.id) });
   } catch (err) {
     return next(err);
   }

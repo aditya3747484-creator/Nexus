@@ -32,6 +32,7 @@ import { APP_VERSION } from '../utils/appVersion.js';
 import { subscribeServerStatus, checkServerHealthNow, getServerStatus } from '../utils/serverHealth.js';
 import { StatusCreatorModal, StatusViewerModal } from './StatusModal.jsx';
 import { nexcallManager } from '../utils/nexcallManager.js';
+import MoodDropdown from './MoodDropdown.jsx';
 
 const QUICK_MOODS = [
   { emoji: '😊', label: 'Happy' },
@@ -792,8 +793,8 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
               </div>
             </div>
 
-            {/* 3. Media, AI & Play Bento Showcase (Full Visibility, Zero Swipe Conflict) */}
-            <div className="space-y-3">
+            {/* 3. Media, AI & Play Bento Showcase (Desktop only — lives in Phone Sidebar on mobile) */}
+            <div className="hidden sm:block space-y-3">
               <div className="flex items-center justify-between px-1">
                 <h2 className="text-xs font-semibold uppercase tracking-wider nx-text-muted">
                   Media, AI &amp; Play
@@ -832,12 +833,13 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
                 {mediaShelf.filter((m) => m.id !== 'nexai').map((item) => {
                   const Icon = item.icon;
+                  const hideOnMobile = item.id === 'music' || item.id === 'nextube';
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => onNavigate(item.id)}
-                      className="group text-left rounded-2xl border nx-card-interactive p-3.5 flex flex-col justify-between gap-2.5 hover:shadow-md transition-all"
+                      className={`${hideOnMobile ? 'hidden sm:flex' : 'flex'} group text-left rounded-2xl border nx-card-interactive p-3.5 flex-col justify-between gap-2.5 hover:shadow-md transition-all`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className={`h-10 w-10 rounded-xl bg-gradient-to-tr ${item.grad} text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform`}>
@@ -861,8 +863,8 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
 
             {/* 4. Two-Column Editorial Workspace: Grouped Space List + Live Vibe & Milestones */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
-              {/* Left: Clean Grouped Directory (Replaces Tile Grid) */}
-              <div className={`${layout === 'split' ? 'lg:col-span-7 lg:order-2' : 'lg:col-span-7'} space-y-2.5`}>
+              {/* Left: Clean Grouped Directory (Desktop only — lives in Phone Sidebar on mobile) */}
+              <div className={`hidden sm:block ${layout === 'split' ? 'lg:col-span-7 lg:order-2' : 'lg:col-span-7'} space-y-2.5`}>
                 <h2 className="px-1 text-xs font-semibold uppercase tracking-wider nx-text-muted">
                   Your Space &amp; Tools
                 </h2>
@@ -907,27 +909,12 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-5 gap-2">
-                    {QUICK_MOODS.map((m) => {
-                      const selected = myStatus?.moodEmoji === m.emoji;
-                      return (
-                        <button
-                          key={m.label}
-                          type="button"
-                          disabled={savingMood}
-                          onClick={() => handleQuickMood(m.emoji, m.label)}
-                          title={m.label}
-                          className={`py-2 rounded-2xl text-xl transition-all ${
-                            selected
-                              ? 'nx-accent-bg ring-2 ring-fuchsia-400 scale-105 shadow-sm'
-                              : 'nx-subtle border border-[var(--nx-border)] hover:scale-105'
-                          }`}
-                        >
-                          {m.emoji}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <MoodDropdown
+                    valueEmoji={myStatus?.moodEmoji}
+                    valueLabel={myStatus?.moodLabel}
+                    disabled={savingMood}
+                    onSelect={handleQuickMood}
+                  />
                   <form onSubmit={handleCustomStatusSubmit} className="flex gap-2">
                     <input
                       type="text"
@@ -1008,6 +995,22 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                     </button>
                   </div>
                 </div>
+
+                {/* Compact Mobile Sidebar Hint */}
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('nexus:open-mobile-sidebar'))}
+                  className="sm:hidden w-full flex items-center justify-between gap-2 px-4 py-3 rounded-2xl border border-[var(--nx-border)] nx-card text-xs font-semibold hover:border-[var(--nx-accent)] transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <LayoutGrid className="h-4 w-4 nx-accent-text" />
+                    <span>All Apps &amp; Tools</span>
+                  </span>
+                  <span className="text-[11px] nx-text-muted flex items-center gap-1">
+                    Open menu
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </span>
+                </button>
               </div>
             </div>
           </>

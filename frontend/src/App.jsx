@@ -233,6 +233,7 @@ export default function App() {
   const [socketEpoch, setSocketEpoch] = useState(0);
   const [user, setUser] = useState(null);
   const [unreadAnnCount, setUnreadAnnCount] = useState(0);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return sessionStorage.getItem('nexus_active_tab') || 'home';
@@ -268,6 +269,13 @@ export default function App() {
     }
   });
   const [showMobileMore, setShowMobileMore] = useState(false);
+  const [showMobileSidebar, setShowMobileSidebar] = useState(false);
+
+  useEffect(() => {
+    const onOpenSidebar = () => setShowMobileSidebar(true);
+    window.addEventListener('nexus:open-mobile-sidebar', onOpenSidebar);
+    return () => window.removeEventListener('nexus:open-mobile-sidebar', onOpenSidebar);
+  }, []);
   const [swipeHint, setSwipeHint] = useState(null); // { label: string, dir: 'left' | 'right', offset: number }
   const modeSwipeRef = useRef({
     active: false,
@@ -457,7 +465,7 @@ export default function App() {
   const SWIPE_LABELS = { home: 'Home', chat: 'Chat', music: 'NexTune', nextube: 'Nextube' };
 
   const handleMainTouchStart = (e) => {
-    if (user?.role !== 'user' || !SWIPE_MODES.includes(activeTab) || showMobileMore || showWelcomeTour) return;
+    if (user?.role !== 'user' || !SWIPE_MODES.includes(activeTab) || showMobileMore || showMobileSidebar || showWelcomeTour) return;
     if (e.touches.length !== 1) return;
     const target = e.target;
     if (target?.closest?.('input, textarea, select, [role="slider"], [data-no-tab-swipe], pre, table, .overflow-x-auto')) return;
@@ -546,6 +554,8 @@ export default function App() {
   useEffect(() => {
     const prevTab = activeTabRef.current;
     activeTabRef.current = activeTab;
+    if (activeTab === 'chat') setUnreadChatCount(0);
+    try { window.dispatchEvent(new CustomEvent('nexus:hub-skin-action', { detail: { type: activeTab } })); } catch {}
     try {
       sessionStorage.setItem('nexus_active_tab', activeTab);
     } catch {
@@ -915,7 +925,13 @@ export default function App() {
     };
 
     socket.on('connect', onSocketConnect);
+    const onUnreadNewMsg = (msg) => {
+      if (msg && user?.id && msg.senderId !== user.id) {
+        setUnreadChatCount((c) => (activeTabRef.current === 'chat' ? 0 : Math.min(99, c + 1)));
+      }
+    };
     socket.on('message:new', onNewMsg);
+    socket.on('message:new', onUnreadNewMsg);
     socket.on('music:sync_state', onMusicSync);
     const onEmojiBurst = (evt) => {
       if (isStealthRef.current || !evt?.emoji) return;
@@ -1016,6 +1032,7 @@ export default function App() {
     return () => {
       socket.off('connect', onSocketConnect);
       socket.off('message:new', onNewMsg);
+      socket.off('message:new', onUnreadNewMsg);
       socket.off('music:sync_state', onMusicSync);
       socket.off('nextube:sync_state', onNextubeSync);
       socket.off('emoji:burst', onEmojiBurst);
@@ -1940,9 +1957,15 @@ export default function App() {
           appLayout === 'righthand' ? 'border-l' : 'border-r'
         }`}>
           <div className="flex flex-col items-center gap-2">
-            <div className="h-8 w-8 rounded-xl nx-accent-bg flex items-center justify-center shadow-sm">
+            <button
+              type="button"
+              onClick={() => setShowMobileSidebar(true)}
+              aria-label="Open Nexus menu"
+              title="Open Nexus menu"
+              className="h-8 w-8 rounded-xl nx-accent-bg flex items-center justify-center shadow-sm active:scale-95 transition-transform"
+            >
               <InfinityIcon className="h-4 w-4" />
-            </div>
+            </button>
             {[
               { id: 'home', label: 'Home', icon: Home },
               { id: 'chat', label: 'Chat', icon: MessageSquare },
@@ -2005,15 +2028,29 @@ export default function App() {
       {/* Mobile Top Header (hidden in full-screen tabs, rail/righthand, top-bar, and Disguise mode) */}
       {!isStealth && !isFullScreenTab && !isTopBarLayout && (
         <header className="relative z-10 md:hidden shrink-0 border-b nx-surface px-3 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <NexusLogoAnimated size="sm" />
+          <button
+            type="button"
+            onClick={() => setShowMobileSidebar(true)}
+            aria-label="Open Nexus menu"
+            title="Tap for all Nexus apps & tools"
+            className="flex items-center gap-2 min-w-0 text-left rounded-xl pr-2 py-0.5 -ml-0.5 active:scale-[0.98] hover:bg-black/5 dark:hover:bg-white/5 transition-all"
+          >
+            <span className="relative shrink-0">
+              <NexusLogoAnimated size="sm" />
+              <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full bg-[var(--nx-surface,#0f172a)] border border-[var(--nx-border)] flex flex-col items-center justify-center gap-[1.5px] shadow-xs" aria-hidden="true">
+                <span className="w-1.5 h-[1px] rounded-full bg-[var(--nx-text)] opacity-80" />
+                <span className="w-1.5 h-[1px] rounded-full bg-[var(--nx-text)] opacity-80" />
+              </span>
+            </span>
             <div className="min-w-0">
-              <div className="font-semibold text-sm leading-tight">Nexus</div>
+              <div className="font-semibold text-sm leading-tight flex items-center gap-1">
+                <span>Nexus</span>
+              </div>
               <div className="text-[10px] nx-text-muted truncate">
-                Your little corner, together ♡
+                Tap logo for menu
               </div>
             </div>
-          </div>
+          </button>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -2041,7 +2078,15 @@ export default function App() {
       {!isStealth && !isFullScreenTab && isTopBarLayout && user.role === 'user' && (
         <nav className="relative z-10 md:hidden shrink-0 border-b nx-surface px-2 py-1.5 flex items-center justify-between gap-1">
           <div className="flex items-center gap-1 min-w-0">
-            <NexusLogoAnimated size="sm" className="shrink-0" />
+            <button
+              type="button"
+              onClick={() => setShowMobileSidebar(true)}
+              aria-label="Open Nexus menu"
+              title="Open Nexus menu"
+              className="shrink-0 rounded-xl active:scale-95 transition-transform"
+            >
+              <NexusLogoAnimated size="sm" />
+            </button>
             {[
               { id: 'home', label: 'Home', icon: Home },
               { id: 'chat', label: 'Chat', icon: MessageSquare },
@@ -2325,6 +2370,7 @@ export default function App() {
           <MusicPlayerBar
             track={currentTrack}
             isPlaying={isPlaying}
+            audioEl={audioRef.current}
             currentTime={currentTime}
             duration={duration}
             volume={volume}
@@ -2673,7 +2719,14 @@ export default function App() {
                     active ? 'ring-2 ring-white/40 scale-110' : 'hover:bg-black/5 dark:hover:bg-white/10'
                   }`}
                 >
-                  {renderServiceIconBadge(item.id, Icon, { active, size: 'md' })}
+                  <span className="relative inline-flex">
+                    {renderServiceIconBadge(item.id, Icon, { active, size: 'md' })}
+                    {item.id === 'chat' && unreadChatCount > 0 && (
+                      <span className="absolute -top-1 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none flex items-center justify-center ring-2 ring-[var(--nx-surface,#0d0d12)] shadow-sm">
+                        {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                      </span>
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -2732,7 +2785,14 @@ export default function App() {
                   active ? 'text-[var(--nx-text)]' : 'nx-text-muted'
                 }`}
               >
-                {renderServiceIconBadge(item.id, item.icon, { active, size: 'md' })}
+                <span className="relative inline-flex">
+                  {renderServiceIconBadge(item.id, item.icon, { active, size: 'md' })}
+                  {item.id === 'chat' && unreadChatCount > 0 && (
+                    <span className="absolute -top-1 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none flex items-center justify-center ring-2 ring-[var(--nx-surface,#0d0d12)] shadow-sm">
+                      {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                    </span>
+                  )}
+                </span>
                 <span>{item.label}</span>
               </button>
             );
@@ -2804,6 +2864,194 @@ export default function App() {
         </nav>
       ))}
 
+      {/* Mobile Slide-Out Sidebar Drawer (opened by tapping Nexus logo) */}
+      {showMobileSidebar && !isStealth && (
+        <div
+          onClick={() => setShowMobileSidebar(false)}
+          className="md:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex animate-fade-in"
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            className="w-[82vw] max-w-[300px] h-full overflow-y-auto nx-surface border-r border-[var(--nx-border)] shadow-2xl flex flex-col justify-between p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+          >
+            <div className="space-y-4">
+              {/* Brand & Profile Header */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <NexusLogoAnimated size="sm" />
+                  <div className="min-w-0">
+                    <div className="font-bold text-sm tracking-tight leading-tight">Nexus</div>
+                    <div className="text-[11px] nx-text-muted truncate">{APP_VERSION}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMobileSidebar(false)}
+                  aria-label="Close menu"
+                  className="p-2 rounded-xl nx-text-muted hover:bg-black/5 dark:hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3 p-2.5 rounded-2xl border border-[var(--nx-border)] nx-subtle">
+                {user.avatarUrl ? (
+                  <img src={user.avatarUrl} alt="" className="h-10 w-10 rounded-full object-cover shrink-0 ring-2 ring-[var(--nx-accent)]/30" />
+                ) : (
+                  <div className="h-10 w-10 rounded-full nx-accent-bg flex items-center justify-center text-xs font-bold shrink-0">
+                    {(user.displayName || user.username || '?').slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold truncate">{user.displayName || user.username}</div>
+                  <div className="text-[11px] nx-text-muted truncate">@{user.username}</div>
+                </div>
+              </div>
+
+              {/* Grouped Navigation */}
+              {user.role === 'user' ? (
+                <nav className="space-y-4">
+                  {[
+                    {
+                      title: 'Core & AI',
+                      items: [
+                        { id: 'home', label: 'Home', icon: Home },
+                        { id: 'chat', label: 'Chat', icon: MessageSquare, badge: unreadChatCount > 0 ? (unreadChatCount > 9 ? '9+' : String(unreadChatCount)) : null },
+                        { id: 'nexai', label: 'NexAI', icon: Sparkles },
+                        { id: 'calls', label: 'Call Logs', icon: Phone },
+                        ...(user.activityAllowed ? [{ id: 'activity', label: 'Partner Activity', icon: Eye }] : [])
+                      ]
+                    },
+                    {
+                      title: 'Media & Play',
+                      items: [
+                        { id: 'music', label: 'NexTune', icon: Disc3 },
+                        { id: 'nextube', label: 'Nextube', icon: Tv },
+                        { id: 'jellyfin', label: 'Jellyfin', icon: Film },
+                        { id: 'games', label: 'Couple Games', icon: Gamepad2 }
+                      ]
+                    },
+                    {
+                      title: 'Your Space & Tools',
+                      items: [
+                        { id: 'together', label: 'Together', icon: Heart },
+                        { id: 'plans', label: 'Plans & Bucket List', icon: Calendar },
+                        { id: 'collections', label: 'Collections', icon: LayoutGrid },
+                        { id: 'cloud-files', label: 'Cloud Files (B2)', icon: Cloud },
+                        { id: 'nextcloud', label: 'Nextcloud Drive', icon: Cloud },
+                        ...((user.role === 'admin' || user.nexecoAllowed) ? [{ id: 'nexeco', label: 'NexEco', icon: Layers }] : []),
+                        { id: 'admin-chat', label: 'Admin Support', icon: Shield }
+                      ]
+                    },
+                    {
+                      title: 'Account & System',
+                      items: [
+                        { id: 'security', label: 'Security', icon: ShieldCheck },
+                        { id: 'settings', label: 'Settings & Privacy', icon: Settings }
+                      ]
+                    }
+                  ].map((group) => (
+                    <div key={group.title} className="space-y-1">
+                      <div className="px-2.5 text-[10px] font-bold uppercase tracking-wider nx-text-muted opacity-70">
+                        {group.title}
+                      </div>
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        const active = activeTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveTab(item.id);
+                              setShowMobileSidebar(false);
+                            }}
+                            className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+                              active
+                                ? 'nx-accent-bg shadow-xs'
+                                : 'nx-text-muted hover:text-[var(--nx-text)] hover:bg-black/5 dark:hover:bg-white/5'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              {renderServiceIconBadge(item.id, Icon, { active, size: 'sm' })}
+                              <span className="truncate">{item.label}</span>
+                            </span>
+                            {item.badge && (
+                              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                                {item.badge}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </nav>
+              ) : (
+                <nav className="space-y-1">
+                  {desktopNav.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(item.id);
+                          setShowMobileSidebar(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+                          active ? 'nx-accent-bg shadow-xs' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
+                        }`}
+                      >
+                        {renderServiceIconBadge(item.id, Icon, { active, size: 'sm' })}
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              )}
+            </div>
+
+            {/* Bottom Controls */}
+            <div className="pt-4 mt-4 border-t border-[var(--nx-border)] space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    cycleQuickLayout();
+                    setShowMobileSidebar(false);
+                  }}
+                  className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl nx-subtle border border-[var(--nx-border)] text-[11px] font-semibold"
+                >
+                  <LayoutTemplate className="h-3.5 w-3.5 nx-accent-text" />
+                  <span className="truncate">{activeLayoutInfo.name}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cycleQuickTheme();
+                    setShowMobileSidebar(false);
+                  }}
+                  className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl nx-subtle border border-[var(--nx-border)] text-[11px] font-semibold"
+                >
+                  <Palette className="h-3.5 w-3.5 nx-accent-text" />
+                  <span className="truncate">{activeThemeInfo.shortName}</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-rose-500/10 text-rose-500 text-xs font-semibold"
+              >
+                <LogOut className="h-4 w-4" />
+                Log out
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
       {/* Mobile "More" Drawer */}
       {showMobileMore && (
         <div
@@ -2839,6 +3087,7 @@ export default function App() {
                 { id: 'games', label: 'Games', icon: Gamepad2, color: 'text-pink-500 bg-pink-500/10' },
                 { id: 'collections', label: 'Collections', icon: LayoutGrid, color: 'text-sky-500 bg-sky-500/10' },
                 ...((user.role === 'admin' || user.nexecoAllowed) ? [{ id: 'nexeco', label: 'NexEco', icon: Layers, color: 'text-sky-400 bg-sky-500/10' }] : []),
+                { id: 'cloud-files', label: 'Cloud Files', icon: Cloud, color: 'text-sky-400 bg-sky-500/10' },
                 { id: 'nextcloud', label: 'Nextcloud', icon: Cloud, color: 'text-cyan-500 bg-cyan-500/10' },
                 { id: 'admin-chat', label: 'Admin Chat', icon: Shield, color: 'text-violet-400 bg-violet-500/10' },
                 { id: 'security', label: 'Security', icon: ShieldCheck, color: 'text-emerald-500 bg-emerald-500/10' },

@@ -30,6 +30,7 @@ import { resolveApiUrl } from '../utils/serverConfig.js';
 import { loadE2eeState, encryptText, decryptText, isEncryptedPayload } from '../utils/e2ee.js';
 import AddToPlaylistMenu from './AddToPlaylistMenu.jsx';
 import { triggerEmojiBurst } from '../utils/emojiBurst.js';
+import HubMascotAvatar, { HUB_EMOTIONS, HubSkinScreenFX, getHubSkinMeta, loadHubSkin, pickRandomEmotion } from './HubMascotSkins.jsx';
 
 const EXPIRY_OPTIONS = [
   { label: '1h', minutes: 60 },
@@ -308,6 +309,136 @@ export default function FloatingNotesWidget({
   onOpenChat
 }) {
   const [open, setOpen] = useState(false);
+  const [hubSkinId, setHubSkinId] = useState(() => loadHubSkin(currentUser?.id));
+  const [skinBurst, setSkinBurst] = useState(false);
+  const skinBurstTimerRef = useRef(null);
+
+  useEffect(() => {
+    setHubSkinId(loadHubSkin(currentUser?.id));
+    const onSkinChange = (e) => {
+      if (e?.detail?.skinId) setHubSkinId(e.detail.skinId);
+      else setHubSkinId(loadHubSkin(currentUser?.id));
+      setSkinBurst(true);
+      if (skinBurstTimerRef.current) clearTimeout(skinBurstTimerRef.current);
+      skinBurstTimerRef.current = setTimeout(() => setSkinBurst(false), 2400);
+    };
+    const onSkinAction = () => {
+      setSkinBurst(true);
+      if (skinBurstTimerRef.current) clearTimeout(skinBurstTimerRef.current);
+      skinBurstTimerRef.current = setTimeout(() => setSkinBurst(false), 2400);
+    };
+    window.addEventListener('nexus:hub-skin-changed', onSkinChange);
+    window.addEventListener('nexus:hub-skin-action', onSkinAction);
+    return () => {
+      window.removeEventListener('nexus:hub-skin-changed', onSkinChange);
+      window.removeEventListener('nexus:hub-skin-action', onSkinAction);
+      if (skinBurstTimerRef.current) clearTimeout(skinBurstTimerRef.current);
+    };
+  }, [currentUser?.id]);
+
+  const [screenFxSkin, setScreenFxSkin] = useState(null);
+  const [skinAngry, setSkinAngry] = useState(false);
+  const [skinSpeech, setSkinSpeech] = useState('');
+  const [skinEmotion, setSkinEmotion] = useState('happy');
+  const emotionTimerRef = useRef(null);
+  const pokeCountRef = useRef(0);
+  const pokeResetRef = useRef(null);
+  const speechTimerRef = useRef(null);
+  const angryTimerRef = useRef(null);
+  const lastUltimateUnreadRef = useRef(0);
+
+  const activeSkinMeta = getHubSkinMeta(hubSkinId);
+
+  const showTempSpeech = useCallback((msg, ms = 2400) => {
+    setSkinSpeech(msg);
+    if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
+    speechTimerRef.current = setTimeout(() => setSkinSpeech(''), ms);
+  }, []);
+
+  const triggerUltimateFX = useCallback((targetSkinId, msg) => {
+    const meta = getHubSkinMeta(targetSkinId);
+    setSkinAngry(true);
+    setScreenFxSkin(targetSkinId);
+    showTempSpeech(msg || meta.angryLines[0], 2400);
+    if (angryTimerRef.current) clearTimeout(angryTimerRef.current);
+    angryTimerRef.current = setTimeout(() => setSkinAngry(false), 2600);
+  }, [showTempSpeech]);
+
+  const handlePokeMascot = useCallback((e) => {
+    if (e) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    const meta = getHubSkinMeta(hubSkinId);
+    pokeCountRef.current += 1;
+    const count = pokeCountRef.current;
+    if (pokeResetRef.current) clearTimeout(pokeResetRef.current);
+    pokeResetRef.current = setTimeout(() => { pokeCountRef.current = 0; }, 4500);
+
+    if (count >= 4) {
+      pokeCountRef.current = 0;
+      triggerUltimateFX(hubSkinId, meta.pokeLines[3]);
+    } else {
+      const idx = Math.min(count - 1, 2);
+      setSkinAngry(count === 3);
+      showTempSpeech(meta.pokeLines[idx], 2000);
+      setSkinBurst(true);
+      if (skinBurstTimerRef.current) clearTimeout(skinBurstTimerRef.current);
+      skinBurstTimerRef.current = setTimeout(() => setSkinBurst(false), 1200);
+      if (count === 3) {
+        if (angryTimerRef.current) clearTimeout(angryTimerRef.current);
+        angryTimerRef.current = setTimeout(() => setSkinAngry(false), 2200);
+      }
+    }
+  }, [hubSkinId, showTempSpeech, triggerUltimateFX]);
+
+  // Listen for manual ultimate test trigger from Settings
+  useEffect(() => {
+    const onUltimate = (e) => {
+      const target = e?.detail?.skinId || hubSkinId;
+      triggerUltimateFX(target);
+    };
+    window.addEventListener('nexus:hub-skin-ultimate', onUltimate);
+    return () => window.removeEventListener('nexus:hub-skin-ultimate', onUltimate);
+  }, [hubSkinId, triggerUltimateFX]);
+
+  // Clean up timers on unmount
+  useEffect(() => () => {
+    if (pokeResetRef.current) clearTimeout(pokeResetRef.current);
+    if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
+    if (angryTimerRef.current) clearTimeout(angryTimerRef.current);
+    if (emotionTimerRef.current) clearTimeout(emotionTimerRef.current);
+  }, []);
+
+  // Unpredictable autonomous emotion engine (switches every 9–22 seconds)
+  useEffect(() => {
+    let alive = true;
+    const scheduleNext = () => {
+      const delay = 9000 + Math.floor(Math.random() * 13000);
+      emotionTimerRef.current = setTimeout(() => {
+        if (!alive) return;
+        setSkinEmotion((prev) => {
+          const next = pickRandomEmotion(prev);
+          if (!open && unreadChatCount === 0) {
+            const meta = HUB_EMOTIONS[next] || HUB_EMOTIONS.happy;
+            const line = meta.lines[Math.floor(Math.random() * meta.lines.length)];
+            showTempSpeech(`${meta.emoji} ${line}`, 3600);
+            // Small unpredictable chance that FURIOUS actually fires the full-screen attack!
+            if (next === 'furious' && Math.random() < 0.45) {
+              triggerUltimateFX(hubSkinId, `${meta.emoji} ${line}`);
+            }
+          }
+          return next;
+        });
+        scheduleNext();
+      }, delay);
+    };
+    scheduleNext();
+    return () => {
+      alive = false;
+      if (emotionTimerRef.current) clearTimeout(emotionTimerRef.current);
+    };
+  }, [hubSkinId, open, unreadChatCount, showTempSpeech, triggerUltimateFX]);
   const [hubTab, setHubTab] = useState('notes'); // 'notes' | 'music'
   const [pos, setPos] = useState(() => {
     try {
@@ -353,6 +484,23 @@ export default function FloatingNotesWidget({
   const [chatDraft, setChatDraft] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+
+  // Auto-react when unread notifications arrive: point to Chat, and unleash ultimate FX if > 3!
+  useEffect(() => {
+    if (unreadChatCount <= 0) {
+      lastUltimateUnreadRef.current = 0;
+      return;
+    }
+    if (unreadChatCount > 3 && unreadChatCount !== lastUltimateUnreadRef.current) {
+      lastUltimateUnreadRef.current = unreadChatCount;
+      const meta = getHubSkinMeta(hubSkinId);
+      triggerUltimateFX(hubSkinId, `${unreadChatCount} msgs! ${meta.angryLines[2]}`);
+    } else if (unreadChatCount <= 3) {
+      const meta = getHubSkinMeta(hubSkinId);
+      const line = meta.chatLines[(unreadChatCount - 1) % meta.chatLines.length];
+      showTempSpeech(line, 3200);
+    }
+  }, [unreadChatCount, hubSkinId, triggerUltimateFX, showTempSpeech]);
   const [hasNewPartnerNote, setHasNewPartnerNote] = useState(false);
   const [partnerNoteToast, setPartnerNoteToast] = useState('');
   const partnerNoteTimerRef = useRef(null);
@@ -884,6 +1032,7 @@ export default function FloatingNotesWidget({
 
   return (
     <>
+      <HubSkinScreenFX skinId={screenFxSkin} onDone={() => setScreenFxSkin(null)} />
       {/* Global Draggable Floating Cat (no button box — click to open Cat Hub, drag to move anywhere) */}
       <div
         ref={btnRef}
@@ -901,19 +1050,36 @@ export default function FloatingNotesWidget({
           }
         }}
         style={pos ? { left: `${pos.x}px`, top: `${pos.y}px` } : undefined}
-        title="miss Nat · Click to open Cat Hub · Drag to move anywhere"
-        aria-label="miss Nat — Open Cat Hub (Notes, Music & Quick Chat)"
+        title={`${activeSkinMeta.name} · Click to open ${activeSkinMeta.hubTitle} · Drag to move anywhere`}
+        aria-label={`${activeSkinMeta.name} — Open ${activeSkinMeta.hubTitle} (Notes, Music & Quick Chat)`}
         className={`group fixed z-50 touch-none select-none cursor-grab active:cursor-grabbing bg-transparent border-0 p-0 outline-none transition-transform hover:scale-105 focus-visible:scale-105 ${
           pos ? '' : 'bottom-20 right-3 md:bottom-5 md:right-6'
         }`}
       >
-        <CatHubMascot
+        <HubMascotAvatar
+          skinId={hubSkinId}
           playingWithBall={unreadChatCount > 0 || hasNewPartnerNote}
           musicPlaying={isPlaying}
+          burstActive={skinBurst}
+          angry={skinAngry}
+          emotion={skinEmotion}
+          unreadCount={unreadChatCount}
+          speechText={skinSpeech}
+          pointToChat={unreadChatCount > 0 && !open}
           anchorRef={btnRef}
         />
+        <button
+          type="button"
+          onClick={handlePokeMascot}
+          onPointerDown={(e) => e.stopPropagation()}
+          title={`Poke ${activeSkinMeta.name} (tap 4x to make mad!)`}
+          aria-label={`Poke ${activeSkinMeta.name}`}
+          className="absolute -bottom-1 -left-2 h-6 w-6 rounded-full bg-zinc-900/90 border border-white/25 text-[11px] flex items-center justify-center shadow-lg hover:scale-110 active:scale-95 transition-transform"
+        >
+          ⚡
+        </button>
         <span className="pointer-events-none absolute -bottom-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-0.5 rounded-full bg-black/70 text-[9px] font-semibold tracking-wide text-amber-200 opacity-0 group-hover:opacity-100 transition-opacity duration-200 backdrop-blur-xs">
-          miss Nat
+          {activeSkinMeta.name}
         </span>
         {unreadChatCount > 0 ? (
           <span className="pointer-events-none absolute -top-1 -right-0.5 min-w-[20px] h-[20px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-lg ring-2 ring-white/85 animate-bounce">
@@ -1036,7 +1202,7 @@ export default function FloatingNotesWidget({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                aria-label="Close miss Nat Cat Hub"
+                aria-label={`Close ${activeSkinMeta.name} ${activeSkinMeta.hubTitle}`}
                 className="p-1.5 rounded-lg nx-text-muted hover:bg-black/5 dark:hover:bg-white/10"
               >
                 <X className="h-4 w-4" />

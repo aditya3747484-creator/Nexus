@@ -14,20 +14,70 @@ const sharedMusicStates = new Map();
 const sharedJellyfinStates = new Map();
 const sharedNextubeStates = new Map();
 
+const STATUS_META = {
+  active: { emoji: '🟢', label: 'Active Now' },
+  away: { emoji: '🌙', label: 'Away' },
+  busy: { emoji: '🔴', label: 'Busy' },
+  dnd: { emoji: '🚫', label: 'Do Not Disturb' },
+  studying: { emoji: '📚', label: 'Studying' },
+  working: { emoji: '💻', label: 'Working' },
+  gaming: { emoji: '🎮', label: 'Gaming' },
+  sleeping: { emoji: '😴', label: 'Sleeping' },
+  vacation: { emoji: '🏖️', label: 'On Vacation' },
+  invisible: { emoji: '⚫', label: 'Invisible' },
+  custom: { emoji: '✏️', label: 'Custom Status' }
+};
+
+export function resolveAvailabilityRow(row) {
+  const defaultKey = row?.default_status && STATUS_META[row.default_status] ? row.default_status : 'active';
+  const rawKey = row?.presence_status && STATUS_META[row.presence_status] ? row.presence_status : defaultKey;
+  const expiresAt = row?.status_expires_at ? new Date(row.status_expires_at).getTime() : null;
+  const isExpired = Boolean(expiresAt && expiresAt <= Date.now());
+  const effectiveKey = isExpired ? defaultKey : rawKey;
+  const meta = STATUS_META[effectiveKey] || STATUS_META.active;
+  return {
+    key: effectiveKey,
+    emoji: !isExpired && row?.status_emoji ? row.status_emoji : meta.emoji,
+    label: !isExpired && effectiveKey === 'custom' && row?.status_text ? row.status_text : meta.label,
+    text: !isExpired && row?.status_text ? row.status_text : null,
+    expiresAt: !isExpired && row?.status_expires_at ? row.status_expires_at : null,
+    defaultStatus: defaultKey
+  };
+}
+
 async function getUserPrivacyAndPartner(userId) {
   const { rows } = await pool.query(
     `SELECT
        u.id,
        COALESCE(us.share_online_status, TRUE) AS share_online_status,
        COALESCE(us.share_typing_indicator, TRUE) AS share_typing_indicator,
+       COALESCE(us.share_last_seen, TRUE) AS share_last_seen,
+       COALESCE(us.share_custom_status, TRUE) AS share_custom_status,
+       COALESCE(us.presence_visibility, 'everyone') AS presence_visibility,
+       COALESCE(us.invisible_mode, FALSE) AS invisible_mode,
+       uls.presence_status,
+       uls.status_expires_at,
+       uls.default_status,
        p.id AS partner_id
      FROM users u
      LEFT JOIN user_settings us ON us.user_id = u.id
+     LEFT JOIN user_live_status uls ON uls.user_id = u.id
      LEFT JOIN users p ON p.id = u.partner_id AND p.role = 'user' AND p.is_active = TRUE
      WHERE u.id = $1`,
     [userId]
   );
   return rows[0] || null;
+}
+
+function isPresenceHidden(row) {
+  if (!row) return true;
+  const avail = resolveAvailabilityRow(row);
+  return Boolean(
+    !row.share_online_status ||
+    row.invisible_mode ||
+    row.presence_visibility === 'nobody' ||
+    avail.key === 'invisible'
+  );
 }
 
 export function isUserConnected(userId) {
@@ -41,20 +91,37 @@ export function isUserConnected(userId) {
 
 export async function getPartnerPresence(partnerId) {
   const { rows } = await pool.query(
-    `SELECT u.last_seen_at, COALESCE(us.share_online_status, TRUE) AS share_online_status
+    `SELECT
+       u.last_seen_at,
+       COALESCE(us.share_online_status, TRUE) AS share_online_status,
+       COALESCE(us.share_last_seen, TRUE) AS share_last_seen,
+       COALESCE(us.share_custom_status, TRUE) AS share_custom_status,
+       COALESCE(us.presence_visibility, 'everyone') AS presence_visibility,
+       COALESCE(us.invisible_mode, FALSE) AS invisible_mode,
+       uls.presence_status,
+       uls.status_emoji,
+       uls.status_text,
+       uls.status_expires_at,
+       uls.default_status
      FROM users u
      LEFT JOIN user_settings us ON us.user_id = u.id
+     LEFT JOIN user_live_status uls ON uls.user_id = u.id
      WHERE u.id = $1`,
     [partnerId]
   );
   const row = rows[0];
-  if (!row || !row.share_online_status) {
-    return { isOnline: false, lastSeenAt: null, hidden: true };
+  if (!row) {
+    return { isOnline: false, lastSeenAt: null, hidden: true, availability: null };
   }
+  const hidden = isPresenceHidden(row);
+  const avail = resolveAvailabilityRow(row);
+  const canShowStatus = row.share_custom_status && row.presence_visibility !== 'nobody' && !row.invisible_mode && avail.key !== 'invisible';
+  const canShowLastSeen = !hidden && row.share_last_seen;
   return {
-    isOnline: isUserConnected(partnerId),
-    lastSeenAt: row.last_seen_at,
-    hidden: false
+    isOnline: hidden ? false : isUserConnected(partnerId),
+    lastSeenAt: canShowLastSeen ? row.last_seen_at : null,
+    hidden,
+    availability: canShowStatus ? avail : null
   };
 }
 
@@ -78,11 +145,11 @@ function scheduleOfflineIfInactive(io, userId) {
           userId,
           isTyping: false
         });
-        if (info.share_online_status) {
+        if (!isPresenceHidden(info)) {
           io.to(`user:${info.partner_id}`).emit('presence:update', {
             userId,
             isOnline: false,
-            lastSeenAt
+            lastSeenAt: info.share_last_seen ? lastSeenAt : null
           });
         }
       }
@@ -101,7 +168,7 @@ function markOnlineNow(io, userId) {
   }
   getUserPrivacyAndPartner(userId)
     .then((info) => {
-      if (info?.partner_id && info.share_online_status) {
+      if (info?.partner_id && !isPresenceHidden(info)) {
         io.to(`user:${info.partner_id}`).emit('presence:update', {
           userId,
           isOnline: true,

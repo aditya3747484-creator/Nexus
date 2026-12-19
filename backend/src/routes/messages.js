@@ -149,7 +149,8 @@ messagesRouter.get('/partner', async (req, res, next) => {
         isActive: partner.is_active,
         isOnline: presence.isOnline,
         lastSeenAt: presence.lastSeenAt,
-        presenceHidden: presence.hidden
+        presenceHidden: presence.hidden,
+        availability: presence.availability || null
       }
     });
   } catch (err) {

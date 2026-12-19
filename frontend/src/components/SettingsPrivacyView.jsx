@@ -31,6 +31,7 @@ import { subscribeToWebPush, sendTestWebPush } from '../utils/pushClient.js';
 import { NEXUS_THEMES } from '../utils/themes.js';
 import { NEXUS_LAYOUTS } from '../utils/layouts.js';
 import { AMBIENT_EFFECTS } from './ChatEffects.jsx';
+import HubMascotAvatar, { HUB_SKINS, loadHubSkin, saveHubSkin, triggerHubSkinUltimate } from './HubMascotSkins.jsx';
 import AccountSettings from './AccountSettings.jsx';
 import SecurityDashboard from './SecurityDashboard.jsx';
 
@@ -56,6 +57,7 @@ export default function SettingsPrivacyView({
   const [wallpaper, setWallpaper] = useState(() => loadCustomWallpaper());
   const [wallpaperError, setWallpaperError] = useState('');
   const [disguise, setDisguise] = useState(() => loadDisguiseSettings(user?.id));
+  const [hubSkin, setHubSkin] = useState(() => loadHubSkin(user?.id));
   const [secretPinInput, setSecretPinInput] = useState(() => loadDisguiseSettings(user?.id).secretChatPin || '');
   const [secretPinMsg, setSecretPinMsg] = useState('');
   const [notifPerm, setNotifPerm] = useState(() =>
@@ -613,6 +615,71 @@ export default function SettingsPrivacyView({
                         </div>
                         {selected && (
                           <span className="h-5 w-5 rounded-full nx-accent-bg flex items-center justify-center shrink-0 mt-0.5">
+                            <Check className="h-3 w-3" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="max-w-2xl mx-auto rounded-3xl border nx-card p-6 space-y-4 mb-5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-semibold">Hub Companion Skin ({HUB_SKINS.length} Skins)</h2>
+                    <p className="text-xs nx-text-muted mt-0.5">
+                      Pick your floating buddy — each skin dances to music and reacts to notifications &amp; activity.
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full nx-accent-pill shrink-0">
+                    {HUB_SKINS.find((s) => s.id === hubSkin)?.name || 'miss Nat'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {HUB_SKINS.map((skin) => {
+                    const selected = hubSkin === skin.id;
+                    return (
+                      <button
+                        key={skin.id}
+                        type="button"
+                        onClick={() => {
+                          const saved = saveHubSkin(user?.id, skin.id);
+                          setHubSkin(saved);
+                        }}
+                        className={`text-left p-3 rounded-2xl border transition-all flex items-center gap-3 ${
+                          selected
+                            ? 'border-[var(--nx-accent)] bg-[var(--nx-accent-soft)] shadow-xs'
+                            : 'border-[var(--nx-border)] hover:border-[var(--nx-border-strong)]'
+                        }`}
+                      >
+                        <div className="h-14 w-14 rounded-2xl nx-subtle border border-[var(--nx-border)] flex items-center justify-center shrink-0 overflow-visible">
+                          <HubMascotAvatar skinId={skin.id} musicPlaying={selected} burstActive={selected} preview />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-semibold">{skin.name}</span>
+                            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${skin.badgeClass}`}>
+                              {skin.category}
+                            </span>
+                          </div>
+                          <div className="text-[11px] nx-text-muted leading-snug">♪ {skin.musicDesc}</div>
+                          <div className="text-[11px] nx-text-muted leading-snug">⚡ {skin.alertDesc}</div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const saved = saveHubSkin(user?.id, skin.id);
+                              setHubSkin(saved);
+                              triggerHubSkinUltimate(skin.id, 'preview');
+                            }}
+                            className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/15 dark:bg-white/10 hover:bg-[var(--nx-accent)] hover:text-white transition-colors"
+                          >
+                            ⚡ Test {skin.ultimateLabel}
+                          </button>
+                        </div>
+                        {selected && (
+                          <span className="h-5 w-5 rounded-full nx-accent-bg flex items-center justify-center shrink-0">
                             <Check className="h-3 w-3" />
                           </span>
                         )}

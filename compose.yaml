@@ -137,6 +137,21 @@ services:
     security_opt:
       - no-new-privileges:true
 
+
+  memos:
+    image: docker.io/neosmemo/memos:stable
+    container_name: nexus-memos
+    user: "0:0"
+    security_opt:
+      - label=disable
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5230:5230"
+    volumes:
+      - ./data/memos:/var/opt/memos
+    networks:
+      - nexus_internal
+
 volumes:
   nexus_pgdata:
     name: nexus_pgdata

@@ -55,6 +55,8 @@ import { ChatLockScreen, ChatLockSettingsModal, getChatLockStorageKey } from './
 import ScheduleModal from './ScheduleModal.jsx';
 import E2eeModal from './E2eeModal.jsx';
 import MediaDocsModal from './MediaDocsModal.jsx';
+import PresenceStatusPopup from './PresenceStatusPopup.jsx';
+import { resolveEffectiveStatus } from '../utils/presenceStatuses.js';
 import { loadE2eeState, encryptText, decryptText, isEncryptedPayload } from '../utils/e2ee.js';
 import { triggerEmojiBurst } from '../utils/emojiBurst.js';
 import { extractYouTubeFromText } from '../utils/youtube.js';
@@ -352,6 +354,9 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   const [pendingPhotos, setPendingPhotos] = useState([]);
   const [pendingDocs, setPendingDocs] = useState([]);
   const [showMediaDocs, setShowMediaDocs] = useState(false);
+  const [myPresence, setMyPresence] = useState({ key: 'active', emoji: '🟢', label: 'Active Now' });
+  const [myPrivacy, setMyPrivacy] = useState(null);
+  const [statusPopupOpen, setStatusPopupOpen] = useState(false);
   const [swipeState, setSwipeState] = useState({ msgId: null, offset: 0 });
   const swipeRef = useRef({ msgId: null, startX: 0, startY: 0, axis: null, triggered: false, offset: 0 });
   const suppressClickRef = useRef(false);
@@ -665,6 +670,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
 
   const loadConversation = useCallback(async () => {
     try {
+      apiFetch('/api/status/presence').then((r) => { if (r?.mine) setMyPresence(r.mine); if (r?.privacy) setMyPrivacy(r.privacy); }).catch(() => {});
       const [partnerRes, msgsRes, schedRes] = await Promise.all([
         apiFetch('/api/messages/partner'),
         apiFetch('/api/messages?limit=40'),
@@ -1116,14 +1122,26 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     };
     window.addEventListener('offline', handleWindowOffline);
 
-    const onPresenceUpdate = ({ userId, isOnline, lastSeenAt }) => {
+    const onPresenceUpdate = ({ userId, isOnline, lastSeenAt, hidden }) => {
       setPartner((prev) => {
         if (!prev || prev.id !== userId) return prev;
         return {
           ...prev,
-          isOnline,
-          lastSeenAt: isOnline ? prev.lastSeenAt : lastSeenAt || new Date().toISOString()
+          isOnline: Boolean(isOnline),
+          presenceHidden: typeof hidden === 'boolean' ? hidden : prev.presenceHidden,
+          lastSeenAt: isOnline ? prev.lastSeenAt : (lastSeenAt !== undefined ? lastSeenAt : prev.lastSeenAt)
         };
+      });
+    };
+
+    const onPresenceStatusUpdated = ({ userId, availability }) => {
+      if (currentUser?.id && userId === currentUser.id) {
+        if (availability) setMyPresence(availability);
+        return;
+      }
+      setPartner((prev) => {
+        if (!prev || prev.id !== userId) return prev;
+        return { ...prev, availability: availability || null };
       });
     };
 
@@ -1213,6 +1231,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('presence:update', onPresenceUpdate);
+    socket.on('status:presence_updated', onPresenceStatusUpdated);
     socket.on('typing:update', onTypingUpdate);
     socket.on('message:new', onMessageNew);
     socket.on('messages:read', onMessagesRead);
@@ -1234,6 +1253,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('presence:update', onPresenceUpdate);
+      socket.off('status:presence_updated', onPresenceStatusUpdated);
       socket.off('typing:update', onTypingUpdate);
       socket.off('message:new', onMessageNew);
       socket.off('messages:read', onMessagesRead);
@@ -1933,13 +1953,18 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     );
   }
 
+  const effectivePartnerStatus = resolveEffectiveStatus(partner.availability);
   const statusText = partnerTyping
     ? 'typing...'
+    : effectivePartnerStatus && effectivePartnerStatus.key !== 'active'
+    ? `${effectivePartnerStatus.emoji} ${effectivePartnerStatus.label}`
     : partner.presenceHidden
     ? `@${partner.username}`
     : partner.isOnline
-    ? 'Active now'
-    : formatLastSeen(partner.lastSeenAt, nowTick);
+    ? '🟢 Active now'
+    : partner.lastSeenAt
+    ? formatLastSeen(partner.lastSeenAt, nowTick)
+    : `@${partner.username}`;
 
   const isWhatsappTheme = chatThemeKey === 'whatsapp';
 
@@ -2128,6 +2153,21 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
             </span>
           )}
 
+          <button
+            type="button"
+            onClick={() => {
+              setShowHeaderMenu(false);
+              setShowThemes(false);
+              setStatusPopupOpen(true);
+            }}
+            aria-label="Set my presence status"
+            title={`My status: ${myPresence?.emoji || '🟢'} ${myPresence?.label || 'Active Now'}`}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/80 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-[11px] font-medium transition-colors"
+          >
+            <span className="leading-none">{myPresence?.emoji || '🟢'}</span>
+            <span className="hidden md:inline max-w-[96px] truncate">{myPresence?.label || 'Active Now'}</span>
+          </button>
+
           {partner?.id && (
             <>
               <button
@@ -2174,6 +2214,23 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
               onClick={(e) => e.stopPropagation()}
               className="absolute right-0 top-12 z-40 w-60 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md p-1.5 shadow-2xl space-y-0.5 animate-modal-in"
             >
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHeaderMenu(false);
+                  setStatusPopupOpen(true);
+                }}
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="text-sm leading-none shrink-0">{myPresence?.emoji || '🟢'}</span>
+                  <span className="truncate">My Status &amp; Privacy</span>
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 max-w-[84px] truncate">
+                  {myPresence?.label || 'Active Now'}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -3608,6 +3665,15 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           )}
         </form>
       )}
+
+      <PresenceStatusPopup
+        open={statusPopupOpen}
+        onClose={() => setStatusPopupOpen(false)}
+        currentStatus={myPresence}
+        currentPrivacy={myPrivacy}
+        onStatusChanged={(avail) => setMyPresence(avail)}
+        onPrivacyChanged={(priv) => setMyPrivacy(priv)}
+      />
 
       {showMediaDocs && (
         <MediaDocsModal

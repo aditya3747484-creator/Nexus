@@ -16,6 +16,7 @@ import {
   Radio
 } from 'lucide-react';
 import AddToPlaylistMenu from './AddToPlaylistMenu.jsx';
+import AudioEqualizer from './AudioEqualizer.jsx';
 
 function formatTime(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -43,7 +44,8 @@ export default function MusicPlayerBar({
   listenTogether = false,
   onToggleListenTogether = null,
   needsSyncTap = false,
-  onRetrySyncPlay = null
+  onRetrySyncPlay = null,
+  audioEl = null
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -59,10 +61,20 @@ export default function MusicPlayerBar({
 
   return (
     <>
-      {/* Persistent Mini-Player Bar with Interactive Seek Bar */}
-      <div className="shrink-0 border-t nx-surface px-3 pt-2 pb-2 space-y-1.5">
+      {/* Persistent Mini-Player Bar with Desktop-Only Premium Visualizer Ribbon Sitting Above */}
+      <div className="relative shrink-0 border-t nx-surface px-3 pt-2 pb-2 space-y-1.5">
+        {/* Desktop-only premium spectrum ribbon floating directly above the music bar (completely removed on phone) */}
+        {isPlaying && (
+          <div
+            aria-hidden="true"
+            className="hidden sm:block pointer-events-none absolute left-0 right-0 bottom-full z-20 px-2 pt-3 pb-0.5 bg-gradient-to-t from-black/55 via-black/20 to-transparent"
+          >
+            <AudioEqualizer isPlaying={isPlaying} audioEl={audioEl} variant="ribbon" />
+          </div>
+        )}
+
         {/* Interactive Seek Bar */}
-        <div className="flex items-center gap-2">
+        <div className="relative z-10 flex items-center gap-2">
           <span className="text-[10px] tabular-nums nx-text-muted w-8 text-right shrink-0">
             {formatTime(safeCurrent)}
           </span>
@@ -83,7 +95,7 @@ export default function MusicPlayerBar({
         </div>
 
         {/* Controls Row */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="relative z-10 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setExpanded(true)}
@@ -96,10 +108,11 @@ export default function MusicPlayerBar({
                 <Disc3 className={`h-5 w-5 ${isPlaying ? 'animate-spin' : ''}`} />
               )}
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold truncate">{track.title}</div>
               <div className="text-[11px] nx-text-muted truncate">{track.artist}</div>
             </div>
+
           </button>
 
           <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
@@ -229,6 +242,11 @@ export default function MusicPlayerBar({
                 {track.artist}
                 {track.album ? ` · ${track.album}` : ''}
               </p>
+            </div>
+
+            {/* Live Neon LED Equalizer */}
+            <div className="w-full px-3 py-2.5 rounded-2xl bg-black/50 border border-white/10 shadow-inner">
+              <AudioEqualizer isPlaying={isPlaying} audioEl={audioEl} variant="full" />
             </div>
 
             {/* Seek Bar */}
