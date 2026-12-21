@@ -3,6 +3,7 @@ import { io } from 'socket.io-client';
 import { getApiBase, resolveApiUrl } from '../utils/serverConfig.js';
 import { ImagePlus, Plus, Trash2, X, Calendar, Heart, Play, Pause, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
+import { getCopiedNexusImage, fetchNexusImageAsFile } from '../utils/nexusImageClipboard.js';
 
 const CACHED_MEMORIES_KEY = 'nexus_cached_memories';
 
@@ -61,6 +62,47 @@ export default function MemoriesView({ currentUser }) {
   const [error, setError] = useState('');
   const fileRef = useRef(null);
   const touchStartXRef = useRef(null);
+  const [copiedClipboardImg, setCopiedClipboardImg] = useState(() => getCopiedNexusImage());
+  const [pastingCopied, setPastingCopied] = useState(false);
+
+  useEffect(() => {
+    const syncCopied = () => setCopiedClipboardImg(getCopiedNexusImage());
+    syncCopied();
+    window.addEventListener('nexus-image-copied', syncCopied);
+    return () => window.removeEventListener('nexus-image-copied', syncCopied);
+  }, [showAdd]);
+
+  const handlePasteFromNexus = async () => {
+    const item = getCopiedNexusImage();
+    if (!item || pastingCopied) return;
+    setPastingCopied(true);
+    setError('');
+    try {
+      const file = await fetchNexusImageAsFile(item);
+      await handleFileChange(file);
+    } catch (err) {
+      setError(err?.message || 'Could not paste copied image.');
+    } finally {
+      setPastingCopied(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!showAdd) return;
+    const onPaste = async (e) => {
+      const items = Array.from(e.clipboardData?.items || []);
+      const imgItem = items.find((it) => it.type?.startsWith('image/'));
+      if (imgItem) {
+        const file = imgItem.getAsFile();
+        if (file) {
+          e.preventDefault();
+          await handleFileChange(file);
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [showAdd]);
 
   const getMemorySrc = useCallback((url) => {
     const resolved = resolveApiUrl(url || '');
@@ -345,10 +387,21 @@ export default function MemoriesView({ currentUser }) {
               ) : (
                 <>
                   <ImagePlus className="h-7 w-7 nx-accent-text" />
-                  <span className="text-xs text-zinc-500">Tap to choose a photo</span>
+                  <span className="text-xs text-zinc-500">Tap to choose a photo or press Ctrl+V</span>
                 </>
               )}
             </button>
+
+            {copiedClipboardImg && (
+              <button
+                type="button"
+                disabled={pastingCopied}
+                onClick={handlePasteFromNexus}
+                className="w-full py-2 rounded-xl border border-emerald-400/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-medium text-emerald-200 transition-colors disabled:opacity-50"
+              >
+                {pastingCopied ? 'Pasting copied photo…' : `Paste copied photo: ${copiedClipboardImg.name}`}
+              </button>
+            )}
 
             <input
               type="text"

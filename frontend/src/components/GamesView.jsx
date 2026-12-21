@@ -14,8 +14,18 @@ import {
   ArrowUpDown,
   Volume2,
   VolumeX,
-  Flag
+  Flag,
+  Search,
+  Star,
+  Layers,
+  Disc3,
+  Crosshair,
+  Check
 } from 'lucide-react';
+import InGameChatBar from './games/InGameChatBar.jsx';
+import MemoryMatchGame, { createMemoryState } from './games/MemoryMatchGame.jsx';
+import ReversiGame, { createInitialReversiState } from './games/ReversiGame.jsx';
+import GomokuGame, { createInitialGomokuState } from './games/GomokuGame.jsx';
 import { io } from 'socket.io-client';
 import { getApiBase } from '../utils/serverConfig.js';
 import { apiFetch } from '../api/client.js';
@@ -147,6 +157,52 @@ export default function GamesView({ currentUser }) {
   const [secretWordInput, setSecretWordInput] = useState('');
   const [secretHintInput, setSecretHintInput] = useState('');
 
+  // 5. NexPlay Hub & Phase 1 games
+  const [gamesSocket, setGamesSocket] = useState(null);
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [favorites, setFavorites] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('nexplay_favorites') || '[]'); } catch { return []; }
+  });
+  const [recentGames, setRecentGames] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('nexplay_recent') || '[]'); } catch { return []; }
+  });
+  const [inviteSentFor, setInviteSentFor] = useState(null);
+  const [memoryState, setMemoryState] = useState(() => createMemoryState('easy'));
+  const [reversiState, setReversiState] = useState(() => createInitialReversiState());
+  const [gomokuState, setGomokuState] = useState(() => createInitialGomokuState());
+
+  const openGame = (gameId) => {
+    setActiveGame(gameId);
+    setRecentGames((prev) => {
+      const next = [gameId, ...prev.filter((id) => id !== gameId)].slice(0, 4);
+      try { localStorage.setItem('nexplay_recent', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+
+  const toggleFavorite = (e, gameId) => {
+    e.stopPropagation();
+    setFavorites((prev) => {
+      const next = prev.includes(gameId) ? prev.filter((id) => id !== gameId) : [...prev, gameId];
+      try { localStorage.setItem('nexplay_favorites', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+
+  const sendGameInvite = async (gameTitle) => {
+    try {
+      await apiFetch('/api/messages', {
+        method: 'POST',
+        body: JSON.stringify({ body: `Want to play ${gameTitle} on NexPlay? 🎮` })
+      });
+      setInviteSentFor(gameTitle);
+      setTimeout(() => setInviteSentFor((cur) => (cur === gameTitle ? null : cur)), 2500);
+    } catch {
+      // Ignore
+    }
+  };
+
   const loadGame = useCallback(async (gameKey) => {
     try {
       const res = await apiFetch(`/api/games/${gameKey}`);
@@ -158,6 +214,9 @@ export default function GamesView({ currentUser }) {
       else if (gameKey === 'connect4' && Array.isArray(res.state.grid)) setC4(res.state);
       else if (gameKey === 'rps' && res.state.picks) setRps(res.state);
       else if (gameKey === 'hangman' && typeof res.state.word === 'string') setHangman(res.state);
+      else if (gameKey === 'memory' && Array.isArray(res.state.deck)) setMemoryState(res.state);
+      else if (gameKey === 'reversi' && Array.isArray(res.state.board)) setReversiState(res.state);
+      else if (gameKey === 'gomoku' && Array.isArray(res.state.board)) setGomokuState(res.state);
     } catch {
       // Ignore
     }
@@ -169,10 +228,14 @@ export default function GamesView({ currentUser }) {
     loadGame('connect4');
     loadGame('rps');
     loadGame('hangman');
+    loadGame('memory');
+    loadGame('reversi');
+    loadGame('gomoku');
   }, [loadGame]);
 
   useEffect(() => {
     const socket = io(getApiBase() || '/', { withCredentials: true, transports: ['websocket', 'polling'] });
+    setGamesSocket(socket);
     socket.on('games:state_updated', ({ gameKey, state }) => {
       if (!state) return;
       if (gameKey === 'chess' && Array.isArray(state.board)) {
@@ -184,8 +247,14 @@ export default function GamesView({ currentUser }) {
       if (gameKey === 'connect4' && Array.isArray(state.grid)) setC4(state);
       if (gameKey === 'rps' && state.picks) setRps(state);
       if (gameKey === 'hangman' && typeof state.word === 'string') setHangman(state);
+      if (gameKey === 'memory' && Array.isArray(state.deck)) setMemoryState(state);
+      if (gameKey === 'reversi' && Array.isArray(state.board)) setReversiState(state);
+      if (gameKey === 'gomoku' && Array.isArray(state.board)) setGomokuState(state);
     });
-    return () => socket.disconnect();
+    return () => {
+      setGamesSocket(null);
+      socket.disconnect();
+    };
   }, []);
 
   const saveGameState = async (gameKey, nextState) => {
@@ -414,33 +483,90 @@ export default function GamesView({ currentUser }) {
       id: 'chess',
       title: 'Chess',
       desc: 'Full 2-player Chess with check, castling & promotion synced live',
+      category: 'Strategy',
+      tags: ['Duo Live'],
       icon: Crown
     },
     {
-      id: 'tictactoe',
-      title: 'Tic-Tac-Toe',
-      desc: 'Classic 3×3 live synced board with score counter',
-      icon: Grid3X3
+      id: 'reversi',
+      title: 'Reversi / Othello',
+      desc: 'Classic 8×8 disc-flipping strategy with smart AI, undo & live duo sync',
+      category: 'Strategy',
+      tags: ['Duo Live', 'vs AI'],
+      icon: Disc3
+    },
+    {
+      id: 'gomoku',
+      title: 'Gomoku (5-in-a-Row)',
+      desc: 'Crisp 13×13 board — outthink your partner or AI to connect five stones',
+      category: 'Strategy',
+      tags: ['Duo Live', 'vs AI'],
+      icon: Crosshair
+    },
+    {
+      id: 'memory',
+      title: 'Memory Match',
+      desc: 'Race to find matching pairs live together or beat your offline solo best',
+      category: 'Puzzle',
+      tags: ['Duo Live', 'Offline'],
+      icon: Layers
     },
     {
       id: 'connect4',
       title: 'Connect 4',
       desc: 'Drop discs live & race for 4-in-a-row',
+      category: 'Strategy',
+      tags: ['Duo Live'],
       icon: CircleDot
+    },
+    {
+      id: 'tictactoe',
+      title: 'Tic-Tac-Toe',
+      desc: 'Classic 3×3 live synced board with score counter',
+      category: 'Classic',
+      tags: ['Duo Live'],
+      icon: Grid3X3
     },
     {
       id: 'hangman',
       title: 'Secret Word Hangman',
       desc: 'Set a secret word or inside joke for your partner to guess',
+      category: 'Puzzle',
+      tags: ['Duo Live'],
       icon: Type
     },
     {
       id: 'rps',
       title: 'Rock Paper Scissors',
       desc: 'Secret simultaneous picks revealed live when both lock in',
+      category: 'Classic',
+      tags: ['Duo Live'],
       icon: Swords
     }
   ];
+
+  const categories = ['All', 'Favorites', 'Strategy', 'Puzzle', 'Classic'];
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredGames = gameCards.filter((g) => {
+    if (categoryFilter === 'Favorites' && !favorites.includes(g.id)) return false;
+    if (categoryFilter !== 'All' && categoryFilter !== 'Favorites' && g.category !== categoryFilter) {
+      return false;
+    }
+    if (
+      normalizedQuery &&
+      !g.title.toLowerCase().includes(normalizedQuery) &&
+      !g.desc.toLowerCase().includes(normalizedQuery) &&
+      !g.category.toLowerCase().includes(normalizedQuery)
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  const recentCards = recentGames
+    .map((id) => gameCards.find((g) => g.id === id))
+    .filter(Boolean)
+    .slice(0, 3);
 
   const activeMeta = gameCards.find((g) => g.id === activeGame);
 
@@ -449,47 +575,145 @@ export default function GamesView({ currentUser }) {
       {!activeGame ? (
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="max-w-5xl mx-auto space-y-6">
-            <div className="space-y-1 px-1">
-              <div className="flex items-center gap-2">
-                <Gamepad2 className="h-6 w-6 nx-accent-text" />
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Couple Games</h1>
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 px-1">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-9 w-9 rounded-xl nx-accent-pill border border-[var(--nx-border)] flex items-center justify-center">
+                    <Gamepad2 className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">NexPlay</h1>
+                </div>
+                <p className="text-xs sm:text-sm nx-text-muted">
+                  Lightweight strategy, puzzle & duo games synced live inside Nexus
+                </p>
               </div>
-              <p className="text-xs sm:text-sm nx-text-muted">
-                Real-time 2-player games synced live between your devices ♡
-              </p>
+
+              <div className="relative w-full sm:w-64">
+                <Search className="h-4 w-4 nx-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search games..."
+                  className="w-full rounded-xl border border-white/10 bg-black/25 pl-9 pr-3 py-2 text-xs outline-none focus:border-white/25 transition-colors"
+                />
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-              {gameCards.map((g) => {
-                const Icon = g.icon;
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => setActiveGame(g.id)}
-                    className="group text-left rounded-3xl border nx-card-interactive p-5 sm:p-6 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between gap-5 min-h-[168px]"
-                  >
-                    <div className="h-14 w-14 rounded-2xl nx-accent-pill border border-[var(--nx-border)] flex items-center justify-center group-hover:scale-105 transition-transform">
-                      <Icon className="h-7 w-7" />
-                    </div>
-                    <div className="flex items-end justify-between gap-3">
-                      <div className="space-y-1">
-                        <h2 className="text-base sm:text-lg font-semibold">{g.title}</h2>
-                        <p className="text-xs nx-text-muted leading-relaxed">{g.desc}</p>
-                      </div>
-                      <span className="h-8 w-8 rounded-full nx-accent-pill flex items-center justify-center shrink-0">
-                        <ChevronRight className="h-4 w-4" />
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                    categoryFilter === cat
+                      ? 'nx-accent-bg border-transparent'
+                      : 'border-white/10 bg-white/[0.04] nx-text-muted hover:text-white'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
             </div>
+
+            {recentCards.length > 0 && categoryFilter === 'All' && !normalizedQuery && (
+              <div className="space-y-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider nx-text-muted px-1">
+                  Continue Playing
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {recentCards.map((g) => {
+                    const Icon = g.icon;
+                    return (
+                      <button
+                        key={`recent-${g.id}`}
+                        type="button"
+                        onClick={() => openGame(g.id)}
+                        className="text-left rounded-2xl border border-white/10 nx-card-interactive px-4 py-3 flex items-center gap-3 transition-all"
+                      >
+                        <div className="h-9 w-9 rounded-xl nx-accent-pill flex items-center justify-center shrink-0">
+                          <Icon className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold truncate">{g.title}</div>
+                          <div className="text-[10px] nx-text-muted">{g.category}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {filteredGames.length === 0 ? (
+              <div className="rounded-3xl border border-white/10 nx-subtle p-10 text-center space-y-1">
+                <div className="text-sm font-semibold">No matching games</div>
+                <div className="text-xs nx-text-muted">Try another search term or switch categories.</div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {filteredGames.map((g) => {
+                  const Icon = g.icon;
+                  const isFav = favorites.includes(g.id);
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => openGame(g.id)}
+                      className="group text-left rounded-3xl border border-white/[0.08] nx-card-interactive p-5 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between gap-4 min-h-[156px]"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="h-12 w-12 rounded-2xl nx-accent-pill border border-white/10 flex items-center justify-center group-hover:scale-105 transition-transform">
+                          <Icon className="h-6 w-6" />
+                        </div>
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => toggleFavorite(e, g.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') toggleFavorite(e, g.id);
+                          }}
+                          className={`p-2 rounded-xl border transition-colors ${
+                            isFav
+                              ? 'border-amber-400/40 bg-amber-400/15 text-amber-300'
+                              : 'border-white/10 bg-white/[0.03] nx-text-muted hover:text-white'
+                          }`}
+                          aria-label={isFav ? 'Remove from favorites' : 'Add to favorites'}
+                        >
+                          <Star className={`h-4 w-4 ${isFav ? 'fill-amber-300' : ''}`} />
+                        </span>
+                      </div>
+
+                      <div className="flex items-end justify-between gap-3">
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h2 className="text-base font-semibold">{g.title}</h2>
+                            {g.tags.map((t) => (
+                              <span
+                                key={t}
+                                className="px-2 py-0.5 rounded-full text-[10px] font-medium border border-white/10 bg-white/[0.05] nx-text-muted"
+                              >
+                                {t}
+                              </span>
+                            ))}
+                          </div>
+                          <p className="text-xs nx-text-muted leading-relaxed">{g.desc}</p>
+                        </div>
+                        <span className="h-8 w-8 rounded-full nx-accent-pill flex items-center justify-center shrink-0">
+                          <ChevronRight className="h-4 w-4" />
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       ) : (
         <>
-          <div className="shrink-0 border-b nx-surface px-4 py-3">
+          <div className="shrink-0 border-b border-white/10 nx-surface px-4 py-3">
             <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
               <button
                 type="button"
@@ -499,7 +723,23 @@ export default function GamesView({ currentUser }) {
                 <ArrowLeft className="h-5 w-5" />
                 <span>{activeMeta?.title}</span>
               </button>
-              <span className="text-xs nx-text-muted hidden sm:inline">{activeMeta?.desc}</span>
+              <button
+                type="button"
+                onClick={() => sendGameInvite(activeMeta?.title || 'a game')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.05] hover:bg-white/10 text-xs font-medium transition-colors"
+              >
+                {inviteSentFor === activeMeta?.title ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <span className="text-emerald-300">Invited</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Invite</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
 
@@ -1064,8 +1304,46 @@ export default function GamesView({ currentUser }) {
                   )}
                 </div>
               )}
+
+              {/* 5. Memory Match */}
+              {activeGame === 'memory' && (
+                <MemoryMatchGame
+                  onlineState={memoryState}
+                  onSaveOnline={(next) => {
+                    setMemoryState(next);
+                    saveGameState('memory', next);
+                  }}
+                />
+              )}
+
+              {/* 6. Reversi / Othello */}
+              {activeGame === 'reversi' && (
+                <ReversiGame
+                  onlineState={reversiState}
+                  onSaveOnline={(next) => {
+                    setReversiState(next);
+                    saveGameState('reversi', next);
+                  }}
+                />
+              )}
+
+              {/* 7. Gomoku (5-in-a-Row) */}
+              {activeGame === 'gomoku' && (
+                <GomokuGame
+                  onlineState={gomokuState}
+                  onSaveOnline={(next) => {
+                    setGomokuState(next);
+                    saveGameState('gomoku', next);
+                  }}
+                />
+              )}
             </div>
           </div>
+          <InGameChatBar
+            currentUser={currentUser}
+            socket={gamesSocket}
+            gameTitle={activeMeta?.title}
+          />
         </>
       )}
     </div>

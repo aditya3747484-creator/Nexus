@@ -55,7 +55,6 @@ import { ChatLockScreen, ChatLockSettingsModal, getChatLockStorageKey } from './
 import ScheduleModal from './ScheduleModal.jsx';
 import E2eeModal from './E2eeModal.jsx';
 import MediaDocsModal from './MediaDocsModal.jsx';
-import PresenceStatusPopup from './PresenceStatusPopup.jsx';
 import { resolveEffectiveStatus } from '../utils/presenceStatuses.js';
 import { loadE2eeState, encryptText, decryptText, isEncryptedPayload } from '../utils/e2ee.js';
 import { triggerEmojiBurst } from '../utils/emojiBurst.js';
@@ -79,44 +78,83 @@ const CHAT_THEMES = {
   default: {
     name: 'Classic',
     bgClass: 'chat-theme-default',
-    sentBubble: 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white',
+    sentBubble: 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm',
     sendBtn: 'bg-gradient-to-tr from-indigo-600 to-violet-600 text-white',
-    accentDot: 'bg-indigo-500'
+    avatarRing: 'ring-indigo-500/35',
+    accentDot: 'bg-indigo-500',
+    swatch: 'from-indigo-500 via-violet-500 to-slate-900'
+  },
+  aurora: {
+    name: 'Aurora',
+    bgClass: 'chat-theme-aurora',
+    sentBubble: 'bg-gradient-to-br from-emerald-500 via-teal-600 to-indigo-600 text-white shadow-sm',
+    sendBtn: 'bg-gradient-to-tr from-emerald-500 to-indigo-600 text-white',
+    avatarRing: 'ring-emerald-400/45',
+    accentDot: 'bg-emerald-400',
+    swatch: 'from-emerald-400 via-sky-500 to-violet-600'
+  },
+  sunset: {
+    name: 'Sunset',
+    bgClass: 'chat-theme-sunset',
+    sentBubble: 'bg-gradient-to-br from-orange-500 via-rose-500 to-pink-600 text-white shadow-sm',
+    sendBtn: 'bg-gradient-to-tr from-orange-500 to-rose-600 text-white',
+    avatarRing: 'ring-orange-400/45',
+    accentDot: 'bg-orange-500',
+    swatch: 'from-amber-400 via-orange-500 to-rose-600'
+  },
+  lavender: {
+    name: 'Lavender',
+    bgClass: 'chat-theme-lavender',
+    sentBubble: 'bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-600 text-white shadow-sm',
+    sendBtn: 'bg-gradient-to-tr from-violet-500 to-fuchsia-600 text-white',
+    avatarRing: 'ring-violet-400/45',
+    accentDot: 'bg-violet-500',
+    swatch: 'from-violet-400 via-purple-500 to-fuchsia-500'
   },
   whatsapp: {
     name: 'WhatsApp',
     bgClass: 'chat-theme-whatsapp',
-    sentBubble: 'bg-[#d9fdd3] dark:bg-[#005c4b] text-zinc-900 dark:text-zinc-50',
+    sentBubble: 'bg-[#d9fdd3] dark:bg-[#005c4b] text-zinc-900 dark:text-zinc-50 shadow-sm',
     sendBtn: 'bg-[#00a884] text-white',
-    accentDot: 'bg-[#00a884]'
+    avatarRing: 'ring-emerald-500/40',
+    accentDot: 'bg-[#00a884]',
+    swatch: 'from-emerald-400 via-teal-600 to-slate-900'
   },
   midnight: {
     name: 'Midnight',
     bgClass: 'chat-theme-midnight',
-    sentBubble: 'bg-gradient-to-br from-sky-600 to-blue-700 text-white',
-    sendBtn: 'bg-gradient-to-tr from-sky-600 to-blue-700 text-white',
-    accentDot: 'bg-sky-500'
+    sentBubble: 'bg-gradient-to-br from-sky-500 to-blue-700 text-white shadow-sm',
+    sendBtn: 'bg-gradient-to-tr from-sky-500 to-blue-700 text-white',
+    avatarRing: 'ring-sky-400/45',
+    accentDot: 'bg-sky-500',
+    swatch: 'from-sky-400 via-blue-600 to-slate-950'
   },
   rose: {
     name: 'Rose',
     bgClass: 'chat-theme-rose',
-    sentBubble: 'bg-gradient-to-br from-rose-500 to-pink-600 text-white',
+    sentBubble: 'bg-gradient-to-br from-rose-500 to-pink-600 text-white shadow-sm',
     sendBtn: 'bg-gradient-to-tr from-rose-500 to-pink-600 text-white',
-    accentDot: 'bg-rose-500'
+    avatarRing: 'ring-rose-400/45',
+    accentDot: 'bg-rose-500',
+    swatch: 'from-rose-400 via-pink-500 to-rose-950'
   },
   ocean: {
     name: 'Ocean',
     bgClass: 'chat-theme-ocean',
-    sentBubble: 'bg-gradient-to-br from-teal-600 to-cyan-600 text-white',
-    sendBtn: 'bg-gradient-to-tr from-teal-600 to-cyan-600 text-white',
-    accentDot: 'bg-teal-500'
+    sentBubble: 'bg-gradient-to-br from-teal-500 to-cyan-600 text-white shadow-sm',
+    sendBtn: 'bg-gradient-to-tr from-teal-500 to-cyan-600 text-white',
+    avatarRing: 'ring-teal-400/45',
+    accentDot: 'bg-teal-500',
+    swatch: 'from-teal-400 via-cyan-500 to-slate-900'
   },
   obsidian: {
     name: 'Dark Night',
     bgClass: 'chat-theme-obsidian',
-    sentBubble: 'bg-gradient-to-br from-indigo-600 to-purple-700 text-white',
+    sentBubble: 'bg-gradient-to-br from-indigo-600 to-purple-700 text-white shadow-sm',
     sendBtn: 'bg-gradient-to-tr from-indigo-600 to-purple-700 text-white',
-    accentDot: 'bg-zinc-900 ring-1 ring-indigo-400'
+    avatarRing: 'ring-indigo-400/50',
+    accentDot: 'bg-zinc-900 ring-1 ring-indigo-400',
+    swatch: 'from-indigo-700 via-purple-800 to-black'
   }
 };
 
@@ -370,6 +408,11 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   }, [selectedMsgId]);
   const [showEmojis, setShowEmojis] = useState(false);
   const [reactionPickerMsgId, setReactionPickerMsgId] = useState(null);
+  const [doubleTapHeartMsgId, setDoubleTapHeartMsgId] = useState(null);
+  const lastTapRef = useRef({ msgId: null, at: 0 });
+  const doubleTapTimerRef = useRef(null);
+
+
   const [openMsgMenuId, setOpenMsgMenuId] = useState(null);
   const [favouriteMsgIds, setFavouriteMsgIds] = useState(() => new Set());
   const [showThemes, setShowThemes] = useState(false);
@@ -1744,6 +1787,17 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     }
   };
 
+
+  const triggerQuickHeartReaction = (msg) => {
+    if (!msg || msg.isDeleted) return;
+    handleReact(msg.id, '❤️');
+    navigator.vibrate?.(15);
+    setDoubleTapHeartMsgId(msg.id);
+    if (doubleTapTimerRef.current) clearTimeout(doubleTapTimerRef.current);
+    doubleTapTimerRef.current = setTimeout(() => {
+      setDoubleTapHeartMsgId((cur) => (cur === msg.id ? null : cur));
+    }, 650);
+  };
   const loadChatSoundClips = useCallback(() => {
     setLoadingSounds(true);
     setSoundError('');
@@ -1970,12 +2024,18 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
 
   return (
     <div
-      className={`relative flex-1 h-full min-h-0 flex flex-col w-full overflow-hidden bg-white dark:bg-zinc-950 ${
-        embedded ? 'h-full' : ''
-      }`}
+      className={`relative flex-1 h-full min-h-0 flex flex-col w-full overflow-hidden transition-colors duration-300 ${
+        customWallpaper ? 'bg-cover bg-center' : theme.bgClass
+      } ${embedded ? 'h-full' : ''}`}
+      style={customWallpaper ? { backgroundImage: `url(${customWallpaper})` } : undefined}
     >
-      {/* Header */}
-      <div className="relative z-30 flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md">
+      {customWallpaper && (
+        <div className="pointer-events-none absolute inset-0 bg-black/25 dark:bg-black/45 z-0" />
+      )}
+      {/* Floating Glass Header */}
+      <div className={`relative z-30 flex items-center justify-between gap-2 nx-chat-topbar ${
+        embedded ? 'mx-1.5 mt-1.5 px-2.5 py-2 rounded-2xl' : 'mx-2 sm:mx-3 mt-2 px-3 sm:px-4 py-2 rounded-2xl'
+      }`}>
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {onBack && !embedded && (
             <button
@@ -1993,7 +2053,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
               <img
                 src={partner.avatarUrl}
                 alt={partner.displayName}
-                className="h-10 w-10 rounded-full object-cover ring-2 ring-indigo-500/20"
+                className={`h-10 w-10 rounded-full object-cover ring-2 ${theme.avatarRing || 'ring-indigo-500/30'}`}
               />
             ) : (
               <div className="h-10 w-10 rounded-full bg-gradient-to-tr from-indigo-600 to-violet-500 text-white flex items-center justify-center text-xs font-semibold shadow-sm">
@@ -2048,24 +2108,33 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                 <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                   Wallpaper Theme
                 </p>
-                {Object.entries(CHAT_THEMES).map(([key, t]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => selectTheme(key)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors ${
-                      chatThemeKey === key
-                        ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
-                        : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/60'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <span className={`h-2.5 w-2.5 rounded-full ${t.accentDot}`} />
-                      {t.name}
-                    </span>
-                    {chatThemeKey === key && <Check className="h-3.5 w-3.5 text-emerald-500" />}
-                  </button>
-                ))}
+                <div className="grid grid-cols-2 gap-1.5 px-1 pt-0.5">
+                  {Object.entries(CHAT_THEMES).map(([key, t]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => selectTheme(key)}
+                      className={`group relative flex flex-col gap-1 p-1.5 rounded-xl border text-left transition-all ${
+                        chatThemeKey === key
+                          ? 'border-indigo-500/70 bg-indigo-500/10 dark:bg-indigo-500/15 shadow-sm'
+                          : 'border-zinc-200/70 dark:border-zinc-700/60 hover:border-zinc-300 dark:hover:border-zinc-600'
+                      }`}
+                    >
+                      <div className={`h-8 w-full rounded-lg bg-gradient-to-br ${t.swatch} relative overflow-hidden shadow-inner`}>
+                        <div className="absolute inset-x-1.5 top-1.5 h-1.5 rounded-full bg-white/30 backdrop-blur-xs" />
+                        <div className="absolute right-1.5 bottom-1.5 h-2 w-6 rounded-full bg-white/55" />
+                        {chatThemeKey === key && (
+                          <span className="absolute top-1 right-1 h-4 w-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow">
+                            <Check className="h-2.5 w-2.5" />
+                          </span>
+                        )}
+                      </div>
+                      <span className="px-0.5 text-[11px] font-medium truncate text-zinc-700 dark:text-zinc-200">
+                        {t.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="border-t border-zinc-100 dark:border-zinc-800 pt-1.5 space-y-1">
@@ -2153,20 +2222,6 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
             </span>
           )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setShowHeaderMenu(false);
-              setShowThemes(false);
-              setStatusPopupOpen(true);
-            }}
-            aria-label="Set my presence status"
-            title={`My status: ${myPresence?.emoji || '🟢'} ${myPresence?.label || 'Active Now'}`}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/80 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-[11px] font-medium transition-colors"
-          >
-            <span className="leading-none">{myPresence?.emoji || '🟢'}</span>
-            <span className="hidden md:inline max-w-[96px] truncate">{myPresence?.label || 'Active Now'}</span>
-          </button>
 
           {partner?.id && (
             <>
@@ -2214,23 +2269,6 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
               onClick={(e) => e.stopPropagation()}
               className="absolute right-0 top-12 z-40 w-60 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md p-1.5 shadow-2xl space-y-0.5 animate-modal-in"
             >
-              <button
-                type="button"
-                onClick={() => {
-                  setShowHeaderMenu(false);
-                  setStatusPopupOpen(true);
-                }}
-                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className="text-sm leading-none shrink-0">{myPresence?.emoji || '🟢'}</span>
-                  <span className="truncate">My Status &amp; Privacy</span>
-                </span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 max-w-[84px] truncate">
-                  {myPresence?.label || 'Active Now'}
-                </span>
-              </button>
-
               <button
                 type="button"
                 onClick={() => {
@@ -2421,16 +2459,8 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
         </div>
       )}
 
-      {/* Chat Wallpaper, Effects & Messages */}
-      <div
-        className={`relative flex-1 flex flex-col min-h-0 transition-colors duration-300 ${
-          customWallpaper ? 'bg-cover bg-center' : theme.bgClass
-        }`}
-        style={customWallpaper ? { backgroundImage: `url(${customWallpaper})` } : undefined}
-      >
-        {customWallpaper && (
-          <div className="pointer-events-none absolute inset-0 bg-black/25 dark:bg-black/45 z-0" />
-        )}
+      {/* Chat Effects & Messages (seamless over outer theme wallpaper) */}
+      <div className="relative flex-1 flex flex-col min-h-0 bg-transparent">
         <ChatEffects effect={chatEffect} />
 
         {floatingBanner?.text && (
@@ -2704,6 +2734,9 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
 
               <div
                 data-swipe-reply="true"
+                onDoubleClick={() => {
+                  if (!msg.isDeleted) triggerQuickHeartReaction(msg);
+                }}
                 onTouchStart={(e) => {
                   if (msg.isDeleted || e.touches.length !== 1) return;
                   const t = e.touches[0];
@@ -2749,6 +2782,14 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                   }
                   if (st.offset >= 48) {
                     startReply(msg);
+                  } else if (st.offset <= 8 && !msg.isDeleted) {
+                    const now = Date.now();
+                    if (lastTapRef.current.msgId === msg.id && now - lastTapRef.current.at < 320) {
+                      lastTapRef.current = { msgId: null, at: 0 };
+                      triggerQuickHeartReaction(msg);
+                    } else {
+                      lastTapRef.current = { msgId: msg.id, at: now };
+                    }
                   }
                   swipeRef.current = { msgId: null, startX: 0, startY: 0, axis: null, triggered: false, offset: 0 };
                   setSwipeState({ msgId: null, offset: 0 });
@@ -2763,6 +2804,14 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                 }}
                 className={`relative group touch-pan-y flex items-end gap-1.5 animate-msg-in ${isMine ? 'justify-end' : 'justify-start'}`}
               >
+                {doubleTapHeartMsgId === msg.id && (
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute -top-3 ${isMine ? 'right-4' : 'left-4'} z-30 text-2xl drop-shadow-lg animate-bounce`}
+                  >
+                    ❤️
+                  </span>
+                )}
                 {swipeOffset > 6 && (
                   <div
                     style={{
@@ -3422,7 +3471,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
       {/* WhatsApp-style Floating Input Bar / Voice Recorder */}
       {recording ? (
         <div className="px-2.5 sm:px-4 pb-2.5 pt-1 bg-transparent flex items-center justify-between gap-2">
-          <div className="flex-1 flex items-center justify-between gap-3 rounded-full bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md shadow-lg border border-black/5 dark:border-white/10 px-3 py-2">
+          <div className="flex-1 flex items-center justify-between gap-3 rounded-full nx-chat-composer px-3 py-2">
             <button
               type="button"
               onClick={() => stopVoiceRecording(false)}
@@ -3575,7 +3624,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
             className="hidden"
           />
 
-          <div className="relative flex-1 min-w-0 flex items-end gap-0.5 sm:gap-1 rounded-[28px] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md shadow-lg border border-black/5 dark:border-white/10 px-2 sm:px-2.5 py-1 transition-shadow focus-within:shadow-xl">
+          <div className="relative flex-1 min-w-0 flex items-end gap-0.5 sm:gap-1 rounded-[26px] nx-chat-composer px-2 sm:px-2.5 py-1">
             <button
               type="button"
               onClick={() => {
@@ -3658,22 +3707,13 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
               onClick={startVoiceRecording}
               disabled={sending}
               aria-label="Record voice note"
-              className="shrink-0 p-2.5 rounded-full bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-sm hover:opacity-90 transition-opacity"
+              className="shrink-0 p-2.5 rounded-full nx-chat-mic shadow-md hover:opacity-95 active:scale-95 transition-all"
             >
               <Mic className="h-5 w-5" />
             </button>
           )}
         </form>
       )}
-
-      <PresenceStatusPopup
-        open={statusPopupOpen}
-        onClose={() => setStatusPopupOpen(false)}
-        currentStatus={myPresence}
-        currentPrivacy={myPrivacy}
-        onStatusChanged={(avail) => setMyPresence(avail)}
-        onPrivacyChanged={(priv) => setMyPrivacy(priv)}
-      />
 
       {showMediaDocs && (
         <MediaDocsModal

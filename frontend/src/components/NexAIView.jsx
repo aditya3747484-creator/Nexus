@@ -41,6 +41,7 @@ const DEFAULT_PROVIDERS = [
   { id: 'gemini', name: 'Google Gemini', configured: true, models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-pro', 'gemini-2.5-flash-lite'] },
   { id: 'groq', name: 'Groq', configured: false, models: ['groq:llama-3.3-70b-versatile', 'groq:llama-3.1-8b-instant', 'groq:mixtral-8x7b-32768', 'groq:qwen/qwen3-32b'] },
   { id: 'openrouter', name: 'OpenRouter', configured: false, models: ['openrouter:openrouter/free', 'openrouter:google/gemini-2.5-flash', 'openrouter:meta-llama/llama-3.3-70b-instruct', 'openrouter:deepseek/deepseek-chat-v3-0324', 'openrouter:openai/gpt-4o-mini', 'openrouter:anthropic/claude-3.5-sonnet'] },
+  { id: 'deepseek', name: 'DeepSeek', configured: false, models: ['deepseek:deepseek-chat', 'deepseek:deepseek-reasoner'] },
   { id: 'openai', name: 'OpenAI', configured: false, models: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'o4-mini'] }
 ];
 
@@ -84,14 +85,14 @@ function CodeBlock({ lang, code }) {
   const [copied, setCopied] = useState(false);
   const ext = LANG_EXT[String(lang || '').trim().toLowerCase()] || 'txt';
   return (
-    <div className="my-2.5 rounded-xl overflow-hidden border border-cyan-500/20 bg-[#040812]">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#0B1324] border-b border-white/10 text-[10px] text-cyan-300/80 font-mono">
+    <div className="my-2.5 rounded-xl overflow-hidden border border-[var(--nx-border)] nx-subtle">
+      <div className="flex items-center justify-between px-3 py-1.5 nx-surface border-b border-white/10 text-[10px] nx-text-muted font-mono">
         <span className="uppercase tracking-wider">{lang || 'code'}</span>
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => triggerTextDownload(`nexai-file.${ext}`, code)}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-white/10 text-slate-300 transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-white/10 nx-text-muted transition-colors"
             title={`Download as .${ext}`}
           >
             <Download className="h-3 w-3" />
@@ -104,14 +105,14 @@ function CodeBlock({ lang, code }) {
               setCopied(true);
               setTimeout(() => setCopied(false), 1500);
             }}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-white/10 text-slate-300 transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-white/10 nx-text-muted transition-colors"
           >
             {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
         </div>
       </div>
-      <pre className="p-3 overflow-x-auto text-[12px] font-mono leading-relaxed text-slate-200">
+      <pre className="p-3 overflow-x-auto text-[12px] font-mono leading-relaxed text-[var(--nx-text)]">
         <code>{code}</code>
       </pre>
     </div>
@@ -129,14 +130,14 @@ function renderInlineFormatting(line) {
           <img
             src={imgMatch[2]}
             alt={imgMatch[1] || 'Image'}
-            className="max-h-72 rounded-xl border border-cyan-500/20 object-contain bg-black/30"
+            className="max-h-72 rounded-xl border border-[var(--nx-border)] object-contain bg-black/30"
           />
           <a
             href={imgMatch[2]}
             download="nexai-image.png"
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-1 inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:underline"
+            className="mt-1 inline-flex items-center gap-1 text-[11px] text-[var(--nx-accent)] hover:underline"
           >
             <Download className="h-3 w-3" />
             <span>Download Image</span>
@@ -151,7 +152,7 @@ function renderInlineFormatting(line) {
       if (html) {
         return <span key={i} className={isDisp ? 'block my-2 overflow-x-auto' : 'inline-block align-middle px-0.5'} dangerouslySetInnerHTML={{ __html: html }} />;
       }
-      return <code key={i} className="px-1.5 py-0.5 rounded bg-cyan-950/50 text-cyan-200 font-mono text-xs">{expr}</code>;
+      return <code key={i} className="px-1.5 py-0.5 rounded nx-subtle text-[var(--nx-accent)] font-mono text-xs">{expr}</code>;
     }
     const linkMatch = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
     if (linkMatch) {
@@ -161,7 +162,7 @@ function renderInlineFormatting(line) {
           href={linkMatch[2]}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-cyan-400 underline underline-offset-2 hover:text-cyan-300 break-all"
+          className="text-cyan-400 underline underline-offset-2 hover:text-[var(--nx-accent)] break-all"
         >
           {linkMatch[1]}
         </a>
@@ -171,11 +172,11 @@ function renderInlineFormatting(line) {
       return <strong key={i} className="font-semibold text-white">{tok.slice(2, -2)}</strong>;
     }
     if (tok.startsWith('*') && tok.endsWith('*') && tok.length > 2) {
-      return <em key={i} className="italic text-slate-200">{tok.slice(1, -1)}</em>;
+      return <em key={i} className="italic text-[var(--nx-text)]">{tok.slice(1, -1)}</em>;
     }
     if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
       return (
-        <code key={i} className="px-1.5 py-0.5 rounded-md bg-cyan-950/60 border border-cyan-500/20 text-cyan-200 font-mono text-[11px] break-all">
+        <code key={i} className="px-1.5 py-0.5 rounded-md nx-subtle border border-[var(--nx-border)] text-[var(--nx-accent)] font-mono text-[11px] break-all">
           {tok.slice(1, -1)}
         </code>
       );
@@ -187,7 +188,7 @@ function renderInlineFormatting(line) {
 function RichMarkdown({ text = '' }) {
   const parts = String(text).split(/(```[\s\S]*?```)/g);
   return (
-    <div className="min-w-0 max-w-full space-y-2 break-words [overflow-wrap:anywhere] text-[13.5px] leading-relaxed text-slate-100">
+    <div className="min-w-0 max-w-full space-y-2 break-words [overflow-wrap:anywhere] text-[13.5px] leading-relaxed text-[var(--nx-text)]">
       {parts.map((part, idx) => {
         if (part.startsWith('```') && part.endsWith('```')) {
           const raw = part.slice(3, -3);
@@ -218,13 +219,13 @@ function RichMarkdown({ text = '' }) {
             }
             const csvText = [headerCells, ...rows].map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
             blocks.push(
-              <div key={`tbl-${i}`} className="my-2 overflow-hidden rounded-xl border border-cyan-500/20 bg-[#081020]">
-                <div className="flex items-center justify-between px-3 py-1 bg-[#0B1324] border-b border-white/10 text-[10px] text-cyan-300/80">
+              <div key={`tbl-${i}`} className="my-2 overflow-hidden rounded-xl border border-[var(--nx-border)] nx-subtle">
+                <div className="flex items-center justify-between px-3 py-1 nx-surface border-b border-white/10 text-[10px] nx-text-muted">
                   <span>Table ({rows.length} rows)</span>
                   <button
                     type="button"
                     onClick={() => triggerTextDownload('nexai-table.csv', csvText, 'text/csv;charset=utf-8')}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-white/10 text-slate-300"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-white/10 nx-text-muted"
                   >
                     <Download className="h-3 w-3" />
                     <span>CSV</span>
@@ -233,9 +234,9 @@ function RichMarkdown({ text = '' }) {
                 <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="bg-cyan-500/10 border-b border-cyan-500/20">
+                    <tr className="nx-accent-pill border-b border-[var(--nx-border)]">
                       {headerCells.map((h, hi) => (
-                        <th key={hi} className="px-3 py-2 font-semibold text-cyan-200 whitespace-nowrap">
+                        <th key={hi} className="px-3 py-2 font-semibold text-[var(--nx-accent)] whitespace-nowrap">
                           {renderInlineFormatting(h)}
                         </th>
                       ))}
@@ -245,7 +246,7 @@ function RichMarkdown({ text = '' }) {
                     {rows.map((r, ri) => (
                       <tr key={ri} className="hover:bg-white/[0.02]">
                         {headerCells.map((_, ci) => (
-                          <td key={ci} className="px-3 py-2 text-slate-200 align-top">
+                          <td key={ci} className="px-3 py-2 text-[var(--nx-text)] align-top">
                             {renderInlineFormatting(r[ci] ?? '')}
                           </td>
                         ))}
@@ -281,7 +282,7 @@ function RichMarkdown({ text = '' }) {
               html ? (
                 <div key={`math-${i}`} className="my-2 overflow-x-auto py-1 text-center" dangerouslySetInnerHTML={{ __html: html }} />
               ) : (
-                <pre key={`math-${i}`} className="my-2 p-2.5 rounded-xl bg-[#081020] text-cyan-200 font-mono text-xs overflow-x-auto">{mathBuf.trim()}</pre>
+                <pre key={`math-${i}`} className="my-2 p-2.5 rounded-xl nx-subtle text-[var(--nx-accent)] font-mono text-xs overflow-x-auto">{mathBuf.trim()}</pre>
               )
             );
             continue;
@@ -290,21 +291,21 @@ function RichMarkdown({ text = '' }) {
           if (!line.trim()) {
             blocks.push(<div key={`sp-${i}`} className="h-1" />);
           } else if (line.startsWith('### ')) {
-            blocks.push(<h4 key={`h3-${i}`} className="text-sm font-bold text-cyan-200 pt-1.5">{renderInlineFormatting(line.slice(4))}</h4>);
+            blocks.push(<h4 key={`h3-${i}`} className="text-sm font-bold text-[var(--nx-accent)] pt-1.5">{renderInlineFormatting(line.slice(4))}</h4>);
           } else if (line.startsWith('## ')) {
             blocks.push(<h3 key={`h2-${i}`} className="text-[15px] font-bold text-white pt-2">{renderInlineFormatting(line.slice(3))}</h3>);
           } else if (line.startsWith('# ')) {
             blocks.push(<h2 key={`h1-${i}`} className="text-base font-extrabold text-white pt-2">{renderInlineFormatting(line.slice(2))}</h2>);
           } else if (line.startsWith('> ')) {
             blocks.push(
-              <blockquote key={`bq-${i}`} className="border-l-2 border-cyan-400/60 pl-3 py-0.5 text-slate-300 italic">
+              <blockquote key={`bq-${i}`} className="border-l-2 border-cyan-400/60 pl-3 py-0.5 nx-text-muted italic">
                 {renderInlineFormatting(line.slice(2))}
               </blockquote>
             );
           } else if (/^\s*[-*]\s+/.test(line)) {
             blocks.push(
               <div key={`ul-${i}`} className="flex items-start gap-2 pl-1">
-                <span className="mt-2 h-1.5 w-1.5 rounded-full bg-cyan-400 shrink-0" />
+                <span className="mt-2 h-1.5 w-1.5 rounded-full bg-[var(--nx-accent)] shrink-0" />
                 <div className="min-w-0 flex-1">{renderInlineFormatting(line.replace(/^\s*[-*]\s+/, ''))}</div>
               </div>
             );
@@ -312,7 +313,7 @@ function RichMarkdown({ text = '' }) {
             const numMatch = line.match(/^\s*(\d+\.)\s+(.*)$/);
             blocks.push(
               <div key={`ol-${i}`} className="flex items-start gap-2 pl-1">
-                <span className="font-semibold text-cyan-300 shrink-0">{numMatch?.[1]}</span>
+                <span className="font-semibold text-[var(--nx-accent)] shrink-0">{numMatch?.[1]}</span>
                 <div className="min-w-0 flex-1">{renderInlineFormatting(numMatch?.[2] || line)}</div>
               </div>
             );
@@ -671,9 +672,9 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
   };
 
   return (
-    <div className="flex-1 flex h-full min-h-0 bg-[#060B17] text-slate-100 relative overflow-hidden">
+    <div className="flex-1 flex h-full min-h-0 bg-transparent text-[var(--nx-text)] relative overflow-hidden">
       {/* Subtle Cyan/Blue Ambient Glow */}
-      <div className="pointer-events-none absolute -top-28 left-1/3 h-72 w-72 rounded-full bg-cyan-500/10 blur-3xl" />
+      <div className="pointer-events-none absolute -top-28 left-1/3 h-72 w-72 rounded-full nx-accent-pill blur-3xl" />
       <div className="pointer-events-none absolute bottom-0 right-1/4 h-72 w-72 rounded-full bg-blue-600/10 blur-3xl" />
 
       {/* Mobile Sidebar Backdrop */}
@@ -688,9 +689,9 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
       <aside
         className={`${
           showSidebar ? 'fixed inset-y-0 left-0 z-40 flex shadow-2xl' : 'hidden md:flex'
-        } w-72 shrink-0 flex-col border-r border-cyan-500/15 bg-[#080F1F]/95 backdrop-blur-xl`}
+        } w-72 shrink-0 flex-col border-r border-[var(--nx-border)] nx-surface/90 backdrop-blur-xl`}
       >
-        <div className="p-3.5 border-b border-cyan-500/15 space-y-3">
+        <div className="p-3.5 border-b border-[var(--nx-border)] space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-blue-600 text-white flex items-center justify-center shadow-md shadow-cyan-500/20">
@@ -698,7 +699,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
               </div>
               <div>
                 <div className="text-sm font-bold tracking-tight text-white">{personalization.assistantName || 'NexAI'}</div>
-                <div className="text-[10px] text-cyan-300/75 font-medium">Nexus 2.0 Intelligence</div>
+                <div className="text-[10px] text-[var(--nx-accent)]/75 font-medium">Nexus 2.0 Intelligence</div>
               </div>
             </div>
             <div className="flex items-center gap-1">
@@ -710,7 +711,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                   setPanelMode('chat');
                   setShowSidebar(false);
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-[11px] font-semibold transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl nx-accent-pill hover:nx-accent-pill border border-[var(--nx-border-strong)] text-[var(--nx-accent)] text-[11px] font-semibold transition-colors"
                 title="New Chat"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -733,14 +734,14 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
               value={convSearch}
               onChange={(e) => setConvSearch(e.target.value)}
               placeholder="Search chats..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#0D162B] border border-white/10 text-xs text-slate-200 placeholder:text-slate-500 outline-none focus:border-cyan-500/50"
+              className="w-full pl-8 pr-3 py-1.5 rounded-xl nx-card border border-white/10 text-xs text-[var(--nx-text)] placeholder:nx-text-muted outline-none focus:border-[var(--nx-accent)]"
             />
           </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
           {filteredConversations.length === 0 ? (
-            <p className="text-xs text-slate-500 p-4 text-center">
+            <p className="text-xs nx-text-muted p-4 text-center">
               {convSearch ? 'No matching chats.' : 'Start a new conversation.'}
             </p>
           ) : (
@@ -757,8 +758,8 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                   }}
                   className={`group flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-2 text-xs cursor-pointer transition-all ${
                     isActive
-                      ? 'bg-cyan-500/15 border border-cyan-500/30 text-white font-semibold'
-                      : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200 border border-transparent'
+                      ? 'nx-accent-pill border border-[var(--nx-border-strong)] text-white font-semibold'
+                      : 'text-slate-400 hover:bg-white/[0.04] hover:text-[var(--nx-text)] border border-transparent'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -774,7 +775,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                           else if (e.key === 'Escape') setRenamingId(null);
                         }}
                         onClick={(e) => e.stopPropagation()}
-                        className="w-full bg-[#060B17] border border-cyan-500/40 rounded px-1.5 py-0.5 text-xs text-white outline-none"
+                        className="w-full nx-bg border border-[var(--nx-accent)] rounded px-1.5 py-0.5 text-xs text-white outline-none"
                       />
                     ) : (
                       <span className="truncate">{c.title || 'New Chat'}</span>
@@ -817,7 +818,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                           setRenamingId(c.id);
                           setRenameText(c.title || 'New Chat');
                         }}
-                        className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-cyan-300"
+                        className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-[var(--nx-accent)]"
                         title="Rename chat"
                       >
                         <Pencil className="h-3 w-3" />
@@ -841,7 +842,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
           )}
         </div>
 
-        <div className="p-3 border-t border-cyan-500/15 grid grid-cols-2 gap-2">
+        <div className="p-3 border-t border-[var(--nx-border)] grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => {
@@ -850,8 +851,8 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
             }}
             className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-[11px] font-semibold border transition-colors ${
               panelMode === 'memory'
-                ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-200'
-                : 'border-white/10 bg-[#0C1427] text-slate-300 hover:border-cyan-500/30'
+                ? 'nx-accent-pill border-[var(--nx-accent)] text-[var(--nx-accent)]'
+                : 'border-white/10 nx-card nx-text-muted hover:border-[var(--nx-border-strong)]'
             }`}
           >
             <Brain className="h-3.5 w-3.5" />
@@ -865,8 +866,8 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
             }}
             className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-[11px] font-semibold border transition-colors ${
               panelMode === 'settings'
-                ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-200'
-                : 'border-white/10 bg-[#0C1427] text-slate-300 hover:border-cyan-500/30'
+                ? 'nx-accent-pill border-[var(--nx-accent)] text-[var(--nx-accent)]'
+                : 'border-white/10 nx-card nx-text-muted hover:border-[var(--nx-border-strong)]'
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -878,13 +879,13 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
       {/* Main Column */}
       <div className="relative z-10 flex-1 flex flex-col min-w-0 h-full">
         {/* Header */}
-        <header className="shrink-0 border-b border-cyan-500/15 bg-[#080F1F]/80 backdrop-blur-xl px-4 py-2.5 flex items-center justify-between gap-2">
+        <header className="shrink-0 border-b border-[var(--nx-border)] bg-[#080F1F]/80 backdrop-blur-xl px-4 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {onBack && (
               <button
                 type="button"
                 onClick={onBack}
-                className="p-2 rounded-xl border border-white/10 bg-[#0D162B] hover:border-cyan-500/30 text-slate-300"
+                className="p-2 rounded-xl border border-white/10 nx-card hover:border-[var(--nx-border-strong)] nx-text-muted"
                 aria-label="Back to Hub"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -893,7 +894,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
             <button
               type="button"
               onClick={() => setShowSidebar(true)}
-              className="md:hidden p-2 rounded-xl border border-white/10 bg-[#0D162B] text-slate-300"
+              className="md:hidden p-2 rounded-xl border border-white/10 nx-card nx-text-muted"
               aria-label="Conversations"
             >
               <Menu className="h-4 w-4" />
@@ -903,7 +904,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                 <h1 className="text-sm font-bold tracking-tight text-white truncate">
                   {personalization.assistantName || 'NexAI'}
                 </h1>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/25 max-w-[135px] sm:max-w-none">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold nx-accent-pill text-[var(--nx-accent)] border border-cyan-500/25 max-w-[135px] sm:max-w-none">
                   <Cloud className="h-2.5 w-2.5 shrink-0" />
                   <span className="truncate">{settings.model}</span>
                 </span>
@@ -914,7 +915,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
           <button
             type="button"
             onClick={() => setPanelMode((m) => (m === 'settings' ? 'chat' : 'settings'))}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-white/10 bg-[#0D162B] hover:border-cyan-500/30 text-xs font-medium text-slate-200 shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-white/10 nx-card hover:border-[var(--nx-border-strong)] text-xs font-medium text-[var(--nx-text)] shrink-0"
           >
             <Cpu className="h-3.5 w-3.5 text-cyan-400" />
             <span className="hidden sm:inline">Model &amp; Style</span>
@@ -933,24 +934,24 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                 <button
                   type="button"
                   onClick={() => setPanelMode('chat')}
-                  className="px-3 py-1.5 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold"
+                  className="px-3 py-1.5 rounded-xl nx-accent-pill border border-[var(--nx-border-strong)] text-[var(--nx-accent)] text-xs font-semibold"
                 >
                   Back to Chat
                 </button>
               </div>
               {memories.length === 0 ? (
-                <div className="rounded-2xl border border-white/10 bg-[#0B1324] p-8 text-center text-xs text-slate-400">
+                <div className="rounded-2xl border border-white/10 nx-surface p-8 text-center text-xs text-slate-400">
                   No saved memories yet. Ask NexAI to remember your preferences anytime!
                 </div>
               ) : (
                 <div className="space-y-2">
                   {memories.map((mem) => (
-                    <div key={mem.id} className="rounded-2xl border border-white/10 bg-[#0B1324] p-3.5 flex items-start justify-between gap-3">
+                    <div key={mem.id} className="rounded-2xl border border-white/10 nx-surface p-3.5 flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-cyan-500/15 text-cyan-300">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase nx-accent-pill text-[var(--nx-accent)]">
                           {mem.category}
                         </span>
-                        <p className="text-xs sm:text-sm mt-1.5 text-slate-200">{mem.fact}</p>
+                        <p className="text-xs sm:text-sm mt-1.5 text-[var(--nx-text)]">{mem.fact}</p>
                       </div>
                       <button
                         type="button"
@@ -980,15 +981,15 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                 <button
                   type="button"
                   onClick={() => setPanelMode('chat')}
-                  className="px-3 py-1.5 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold"
+                  className="px-3 py-1.5 rounded-xl nx-accent-pill border border-[var(--nx-border-strong)] text-[var(--nx-accent)] text-xs font-semibold"
                 >
                   Back to Chat
                 </button>
               </div>
 
               {/* Provider & Model */}
-              <div className="rounded-2xl border border-cyan-500/15 bg-[#0B1324] p-5 space-y-4">
-                <div className="text-xs font-bold uppercase tracking-wider text-cyan-300">Provider &amp; Model</div>
+              <div className="rounded-2xl border border-[var(--nx-border)] nx-surface p-5 space-y-4">
+                <div className="text-xs font-bold uppercase tracking-wider text-[var(--nx-accent)]">Provider &amp; Model</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {providers.map((prov) => (
                     <div
@@ -1015,7 +1016,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                             className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-colors disabled:cursor-not-allowed ${
                               settings.model === m
                                 ? 'bg-cyan-500 text-slate-950 font-bold'
-                                : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                                : 'bg-white/5 nx-text-muted hover:bg-white/10'
                             }`}
                           >
                             {m.replace(/^(groq|openrouter):/, '')}
@@ -1038,8 +1039,8 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
               </div>
 
               {/* Personalization */}
-              <div className="rounded-2xl border border-cyan-500/15 bg-[#0B1324] p-5 space-y-3.5">
-                <div className="text-xs font-bold uppercase tracking-wider text-cyan-300">Personalization</div>
+              <div className="rounded-2xl border border-[var(--nx-border)] nx-surface p-5 space-y-3.5">
+                <div className="text-xs font-bold uppercase tracking-wider text-[var(--nx-accent)]">Personalization</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[11px] text-slate-400 block mb-1">Assistant Name</label>
@@ -1048,7 +1049,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                       maxLength={32}
                       value={personalization.assistantName}
                       onChange={(e) => setPersonalization((p) => ({ ...p, assistantName: e.target.value }))}
-                      className="w-full rounded-xl bg-[#060B17] border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500"
+                      className="w-full rounded-xl nx-bg border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500"
                     />
                   </div>
                   <div>
@@ -1058,7 +1059,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                       maxLength={32}
                       value={personalization.language}
                       onChange={(e) => setPersonalization((p) => ({ ...p, language: e.target.value }))}
-                      className="w-full rounded-xl bg-[#060B17] border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500"
+                      className="w-full rounded-xl nx-bg border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500"
                     />
                   </div>
                   <div>
@@ -1066,7 +1067,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                     <select
                       value={personalization.responseStyle}
                       onChange={(e) => setPersonalization((p) => ({ ...p, responseStyle: e.target.value }))}
-                      className="w-full rounded-xl bg-[#060B17] border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500"
+                      className="w-full rounded-xl nx-bg border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500"
                     >
                       <option value="balanced">Balanced</option>
                       <option value="friendly">Friendly</option>
@@ -1079,7 +1080,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                     <select
                       value={personalization.responseLength}
                       onChange={(e) => setPersonalization((p) => ({ ...p, responseLength: e.target.value }))}
-                      className="w-full rounded-xl bg-[#060B17] border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500"
+                      className="w-full rounded-xl nx-bg border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500"
                     >
                       <option value="concise">Concise</option>
                       <option value="balanced">Balanced</option>
@@ -1095,13 +1096,13 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                     value={personalization.customInstructions}
                     onChange={(e) => setPersonalization((p) => ({ ...p, customInstructions: e.target.value }))}
                     placeholder="e.g. Always include examples, explain step-by-step, or keep replies crisp..."
-                    className="w-full rounded-xl bg-[#060B17] border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500 resize-none"
+                    className="w-full rounded-xl nx-bg border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500 resize-none"
                   />
                 </div>
               </div>
 
               {/* Usage & Worker URL */}
-              <div className="rounded-2xl border border-white/10 bg-[#0B1324] p-5 space-y-3">
+              <div className="rounded-2xl border border-white/10 nx-surface p-5 space-y-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-400">Daily Tokens: <strong className="text-white">{usage.dailyTokens.toLocaleString()}</strong> / {settings.daily_token_limit.toLocaleString()}</span>
                   <span className="text-slate-400">Monthly: <strong className="text-white">{usage.monthlyTokens.toLocaleString()}</strong></span>
@@ -1112,7 +1113,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                     type="url"
                     value={workerUrlInput}
                     onChange={(e) => setWorkerUrlInput(e.target.value)}
-                    className="w-full rounded-xl bg-[#060B17] border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500"
+                    className="w-full rounded-xl nx-bg border border-white/10 px-3 py-2 text-xs text-white outline-none focus:border-cyan-500"
                   />
                 </div>
                 {settingsSavedMsg && <p className="text-xs text-emerald-400">{settingsSavedMsg}</p>}
@@ -1168,9 +1169,9 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                           key={s.label}
                           type="button"
                           onClick={() => runPrompt(s.prompt)}
-                          className="rounded-2xl border border-cyan-500/15 bg-[#0B1324] hover:border-cyan-400/40 hover:bg-[#0F1B33] p-3.5 transition-all"
+                          className="rounded-2xl border border-[var(--nx-border)] nx-surface hover:border-cyan-400/40 hover:bg-[#0F1B33] p-3.5 transition-all"
                         >
-                          <div className="text-xs font-semibold text-cyan-200">{s.label}</div>
+                          <div className="text-xs font-semibold text-[var(--nx-accent)]">{s.label}</div>
                           <div className="text-[11px] text-slate-400 mt-0.5 line-clamp-1">{s.prompt}</div>
                         </button>
                       ))}
@@ -1195,7 +1196,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                             className={`rounded-2xl px-4 py-3 ${
                               isUser
                                 ? 'bg-gradient-to-br from-cyan-600 to-blue-700 text-white shadow-md'
-                                : 'bg-[#0B1324]/90 border border-cyan-500/15 text-slate-100'
+                                : 'nx-surface/90 border border-[var(--nx-border)] text-[var(--nx-text)]'
                             }`}
                           >
                             {isUser ? (
@@ -1226,8 +1227,8 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                                 {m.content ? (
                                   <RichMarkdown text={m.content} />
                                 ) : isLastStreamingAi ? (
-                                  <div className="flex items-center gap-2 text-xs text-cyan-300">
-                                    <span className="h-2 w-2 rounded-full bg-cyan-400 animate-ping" />
+                                  <div className="flex items-center gap-2 text-xs text-[var(--nx-accent)]">
+                                    <span className="h-2 w-2 rounded-full bg-[var(--nx-accent)] animate-ping" />
                                     <span>{toolStatus || 'Thinking...'}</span>
                                   </div>
                                 ) : null}
@@ -1243,12 +1244,12 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                                           if (m.mediaResults.mediaType === 'music') onPlayMusic?.(item);
                                           else onPlayVideo?.(item);
                                         }}
-                                        className="flex items-center gap-2.5 p-2 rounded-xl bg-[#060B17] border border-cyan-500/20 hover:border-cyan-400/50 text-left transition-colors"
+                                        className="flex items-center gap-2.5 p-2 rounded-xl nx-bg border border-[var(--nx-border)] hover:border-cyan-400/50 text-left transition-colors"
                                       >
                                         {item.thumbnailUrl ? (
                                           <img src={item.thumbnailUrl} alt="" className="h-11 w-14 rounded-lg object-cover shrink-0" />
                                         ) : (
-                                          <div className="h-11 w-14 rounded-lg bg-cyan-500/15 flex items-center justify-center shrink-0">
+                                          <div className="h-11 w-14 rounded-lg nx-accent-pill flex items-center justify-center shrink-0">
                                             {m.mediaResults.mediaType === 'music' ? <Music className="h-4 w-4 text-cyan-400" /> : <Tv className="h-4 w-4 text-cyan-400" />}
                                           </div>
                                         )}
@@ -1276,7 +1277,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                                   setTimeout(() => setCopiedId(null), 1500);
                                 }}
                                 title="Copy response"
-                                className="p-1.5 rounded-lg hover:bg-white/5 hover:text-cyan-300 transition-colors"
+                                className="p-1.5 rounded-lg hover:bg-white/5 hover:text-[var(--nx-accent)] transition-colors"
                               >
                                 {copiedId === (m.id || idx) ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                               </button>
@@ -1284,7 +1285,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                                 type="button"
                                 onClick={() => handleRegenerate(idx)}
                                 title="Regenerate response"
-                                className="p-1.5 rounded-lg hover:bg-white/5 hover:text-cyan-300 transition-colors"
+                                className="p-1.5 rounded-lg hover:bg-white/5 hover:text-[var(--nx-accent)] transition-colors"
                               >
                                 <RotateCcw className="h-3.5 w-3.5" />
                               </button>
@@ -1308,12 +1309,12 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                                 type="button"
                                 onClick={() => toggleSpeak(m.id || idx, m.content)}
                                 title={speakingId === (m.id || idx) ? 'Stop reading' : 'Read aloud'}
-                                className="p-1.5 rounded-lg hover:bg-white/5 hover:text-cyan-300 transition-colors"
+                                className="p-1.5 rounded-lg hover:bg-white/5 hover:text-[var(--nx-accent)] transition-colors"
                               >
                                 {speakingId === (m.id || idx) ? <VolumeX className="h-3.5 w-3.5 text-cyan-400" /> : <Volume2 className="h-3.5 w-3.5" />}
                               </button>
                               {m.created_at && (
-                                <span className="ml-auto text-[10px] text-slate-500">
+                                <span className="ml-auto text-[10px] nx-text-muted">
                                   {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                 </span>
                               )}
@@ -1338,18 +1339,18 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
             )}
 
             {/* Modern Composer */}
-            <div className="shrink-0 border-t border-cyan-500/15 bg-[#080F1F]/90 backdrop-blur-xl px-3 sm:px-6 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div className="shrink-0 border-t border-[var(--nx-border)] bg-[#080F1F]/90 backdrop-blur-xl px-3 sm:px-6 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <form onSubmit={handleSend} className="max-w-3xl mx-auto space-y-2">
                 {attachments.length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {attachments.map((att) => (
-                      <div key={att.id} className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#0D162B] border border-cyan-500/25 text-xs">
+                      <div key={att.id} className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl nx-card border border-cyan-500/25 text-xs">
                         {att.isImage && att.previewUrl ? (
                           <img src={att.previewUrl} alt="" className="h-6 w-6 rounded object-cover" />
                         ) : (
                           <FileText className="h-3.5 w-3.5 text-cyan-400" />
                         )}
-                        <span className="max-w-[140px] truncate text-slate-200">{att.name}</span>
+                        <span className="max-w-[140px] truncate text-[var(--nx-text)]">{att.name}</span>
                         <button
                           type="button"
                           onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
@@ -1362,25 +1363,25 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                   </div>
                 )}
 
-                <div className="flex items-end gap-2 rounded-2xl border border-cyan-500/25 bg-[#0B1324] px-2.5 py-2 focus-within:border-cyan-400/60 transition-colors">
+                <div className="flex items-end gap-2 rounded-2xl border border-cyan-500/25 nx-surface px-2.5 py-2 focus-within:border-cyan-400/60 transition-colors">
                   <div className="relative">
                     <button
                       type="button"
                       onClick={() => setShowAttachMenu((v) => !v)}
-                      className="p-2 rounded-xl text-slate-400 hover:text-cyan-300 hover:bg-white/5 transition-colors"
+                      className="p-2 rounded-xl text-slate-400 hover:text-[var(--nx-accent)] hover:bg-white/5 transition-colors"
                       title="Attach image, PDF, or text file"
                     >
                       <Paperclip className="h-4 w-4" />
                     </button>
                     {showAttachMenu && (
-                      <div className="absolute bottom-12 left-0 z-30 w-44 rounded-2xl border border-cyan-500/20 bg-[#0D162B] p-1.5 shadow-2xl space-y-1">
+                      <div className="absolute bottom-12 left-0 z-30 w-44 rounded-2xl border border-[var(--nx-border)] nx-card p-1.5 shadow-2xl space-y-1">
                         <button
                           type="button"
                           onClick={() => {
                             setShowAttachMenu(false);
                             imageInputRef.current?.click();
                           }}
-                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-slate-200 hover:bg-white/5"
+                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-[var(--nx-text)] hover:bg-white/5"
                         >
                           <ImagePlus className="h-3.5 w-3.5 text-cyan-400" />
                           <span>Upload Image</span>
@@ -1391,7 +1392,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                             setShowAttachMenu(false);
                             fileInputRef.current?.click();
                           }}
-                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-slate-200 hover:bg-white/5"
+                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-[var(--nx-text)] hover:bg-white/5"
                         >
                           <FileText className="h-3.5 w-3.5 text-cyan-400" />
                           <span>Upload PDF / Text</span>
@@ -1434,7 +1435,7 @@ export default function NexAIView({ currentUser, disguised = false, onBack, onPl
                       }
                     }}
                     placeholder={`Message ${personalization.assistantName || 'NexAI'}...`}
-                    className="flex-1 bg-transparent text-[13.5px] text-white placeholder:text-slate-500 outline-none resize-none max-h-[150px] py-1.5"
+                    className="flex-1 bg-transparent text-[13.5px] text-white placeholder:nx-text-muted outline-none resize-none max-h-[150px] py-1.5"
                   />
 
                   {streaming ? (

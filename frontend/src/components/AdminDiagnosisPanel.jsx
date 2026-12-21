@@ -14,9 +14,13 @@ import {
   RefreshCw,
   Server,
   Trash2,
-  Zap
+  Zap,
+  Cloud,
+  ShieldCheck,
+  Play
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
+import { getActiveServerTarget, getSecondaryConfig } from '../utils/serverConfig.js';
 
 function formatUptime(sec = 0) {
   const s = Math.max(0, Number(sec) || 0);
@@ -39,6 +43,74 @@ export default function AdminDiagnosisPanel() {
   const [expandedErrId, setExpandedErrId] = useState(null);
   const [errFilter, setErrFilter] = useState('all'); // 'all' | 'error' | 'warn'
   const [feedback, setFeedback] = useState(null);
+  const [runningScriptId, setRunningScriptId] = useState('');
+  const [scriptResult, setScriptResult] = useState(null);
+  const [cacheScan, setCacheScan] = useState(null);
+  const [securityInfo, setSecurityInfo] = useState(null);
+  const [cleanerBusy, setCleanerBusy] = useState(false);
+
+  const handleScanCache = async () => {
+    setCleanerBusy(true);
+    try {
+      const res = await apiFetch('/api/admin/cleaner/scan');
+      setCacheScan(res?.scan || null);
+      setSecurityInfo(res?.security || null);
+      setFeedback({ type: 'ok', text: `Scan done: ${res?.scan?.totalItems ?? 0} cleanable item(s) found.` });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err?.message || 'Cache scan failed.' });
+    } finally {
+      setCleanerBusy(false);
+    }
+  };
+
+  const handleRunCleaner = async () => {
+    setCleanerBusy(true);
+    try {
+      const res = await apiFetch('/api/admin/cleaner/run', { method: 'POST' });
+      setCacheScan(res?.scan || null);
+      setSecurityInfo(res?.security || null);
+      const s = res?.summary;
+      setFeedback({
+        type: 'ok',
+        text: `Cleaned ${s?.totalRemoved ?? 0} stale item(s)${s?.freedMb ? ` (${s.freedMb} MB freed)` : ''}!`
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err?.message || 'Cleanup failed.' });
+    } finally {
+      setCleanerBusy(false);
+    }
+  };
+  const activeTarget = getActiveServerTarget();
+  const secondaryCfg = getSecondaryConfig();
+
+  const DIAGNOSTIC_SCRIPTS = [
+    { id: 'full_audit', label: 'Full Audit', desc: 'Checks everything at once', icon: ShieldCheck, color: 'text-emerald-400' },
+    { id: 'secondary_check', label: 'Secondary Server', desc: 'Ping Render & bridge route', icon: Server, color: 'text-sky-400' },
+    { id: 'b2_storage', label: 'Backblaze B2', desc: 'Keys + live bucket test', icon: Cloud, color: 'text-violet-400' },
+    { id: 'database_deep', label: 'Database', desc: 'Speed, size & connections', icon: Database, color: 'text-cyan-400' },
+    { id: 'errors_summary', label: 'Error Scan', desc: 'Last 24h repeating issues', icon: AlertCircle, color: 'text-rose-400' },
+    { id: 'services_probe', label: 'Services & Workers', desc: 'Frontend, Relay & NexAI', icon: Globe, color: 'text-indigo-400' },
+    { id: 'disk_memory', label: 'RAM & Disk', desc: 'Low space & memory alerts', icon: HardDrive, color: 'text-amber-400' },
+    { id: 'env_audit', label: 'Env Keys Audit', desc: 'SET/MISSING (no secrets)', icon: Zap, color: 'text-teal-400' }
+  ];
+
+  const handleRunScript = async (scriptId) => {
+    setRunningScriptId(scriptId);
+    setFeedback(null);
+    try {
+      const res = await apiFetch('/api/admin/diagnostics/run-script', {
+        method: 'POST',
+        body: JSON.stringify({ scriptId, secondaryUrl: secondaryCfg.secondaryUrl })
+      });
+      if (res?.result) {
+        setScriptResult(res.result);
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Could not run diagnostic script.' });
+    } finally {
+      setRunningScriptId('');
+    }
+  };
 
   const loadDiagnostics = useCallback(async (isManual = false) => {
     if (isManual) setScanning(true);
@@ -143,9 +215,9 @@ export default function AdminDiagnosisPanel() {
       )}
 
       {/* Top Health Score & Action Bar */}
-      <section className="rounded-2xl border nx-card p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
+      <section className="rounded-2xl border nx-card p-4 sm:p-5 space-y-4 overflow-hidden">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 min-w-0">
+          <div className="flex items-center gap-3.5 min-w-0 flex-1">
             <div
               className={`h-14 w-14 rounded-2xl flex flex-col items-center justify-center shrink-0 font-bold border ${
                 status === 'healthy'
@@ -161,6 +233,15 @@ export default function AdminDiagnosisPanel() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm sm:text-base font-bold">Server Diagnosis Mode</h2>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    activeTarget === 'secondary'
+                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
+                      : 'bg-sky-500/20 text-sky-300 border border-sky-500/35'
+                  }`}
+                >
+                  {activeTarget === 'secondary' ? 'Viewing: Render Secondary' : 'Viewing: Fedora Primary'}
+                </span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                     status === 'healthy'
@@ -179,7 +260,7 @@ export default function AdminDiagnosisPanel() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => loadDiagnostics(true)}
@@ -217,7 +298,172 @@ export default function AdminDiagnosisPanel() {
           </div>
         </div>
 
-        {/* Automated Issue Analyzer Findings */}
+        {/* Security Shield & Automatic Cache Cleaner */}
+        <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-3.5 sm:p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm font-bold truncate">Security Shield & Cache Cleaner</h3>
+                <p className="text-[11px] text-zinc-400 truncate">
+                  Auto-cleans expired cache every 6h · Blocks bots, probes & brute-force logins
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleScanCache}
+                disabled={cleanerBusy}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${cleanerBusy ? 'animate-spin' : ''}`} />
+                Scan Cache
+              </button>
+              <button
+                type="button"
+                onClick={handleRunCleaner}
+                disabled={cleanerBusy}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Clean Now
+              </button>
+            </div>
+          </div>
+
+          {securityInfo && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+              <div className="rounded-xl border border-emerald-500/20 bg-black/20 px-2.5 py-2">
+                <div className="text-zinc-400">Rate Limiting</div>
+                <div className="font-bold text-emerald-400">{securityInfo.rateLimitingActive ? 'Active' : 'Off'}</div>
+              </div>
+              <div className="rounded-xl border border-emerald-500/20 bg-black/20 px-2.5 py-2">
+                <div className="text-zinc-400">Probe Blocker</div>
+                <div className="font-bold text-emerald-400">{securityInfo.probeBlockerActive ? 'Active' : 'Off'}</div>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-black/20 px-2.5 py-2">
+                <div className="text-zinc-400">Blocked Probes</div>
+                <div className="font-bold text-white">{securityInfo.blockedProbes ?? 0}</div>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-black/20 px-2.5 py-2">
+                <div className="text-zinc-400">Rate-Limited</div>
+                <div className="font-bold text-white">{securityInfo.rateLimited ?? 0}</div>
+              </div>
+            </div>
+          )}
+
+          {cacheScan && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+              {(cacheScan.buckets || []).map((b) => (
+                <div key={b.id} className="rounded-xl border border-white/10 bg-black/20 px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-zinc-100 truncate">{b.label}</div>
+                    <div className="text-[10px] text-zinc-400 truncate">{b.safeNote}</div>
+                  </div>
+                  <span className="shrink-0 px-2 py-0.5 rounded-full bg-white/10 font-bold text-emerald-300">
+                    {b.count}{b.sizeMb ? ` (${b.sizeMb} MB)` : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* One-Click Diagnostic Script Pack */}
+      <div className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
+              <Play className="h-3.5 w-3.5 text-emerald-400" />
+              Diagnostic Script Pack (One-Click)
+            </h3>
+            <p className="text-[11px] nx-text-muted mt-0.5">
+              Tap any check to run an instant safe report — checks Primary Fedora, Secondary Render, Backblaze B2, DB, errors & env keys.
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {DIAGNOSTIC_SCRIPTS.map((sc) => {
+            const Icon = sc.icon;
+            const running = runningScriptId === sc.id;
+            return (
+              <button
+                key={sc.id}
+                type="button"
+                disabled={Boolean(runningScriptId)}
+                onClick={() => handleRunScript(sc.id)}
+                className="text-left rounded-xl border border-[var(--nx-border)] nx-card hover:border-[var(--nx-accent)] px-3 py-2.5 transition-colors disabled:opacity-60 flex items-start gap-2"
+              >
+                <Icon className={`h-4 w-4 shrink-0 mt-0.5 ${running ? 'animate-spin' : sc.color}`} />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate">{running ? 'Running…' : sc.label}</div>
+                  <div className="text-[10px] nx-text-muted truncate">{sc.desc}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {scriptResult && (
+          <div className="rounded-2xl border border-[var(--nx-border)] nx-card p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs sm:text-sm font-bold">{scriptResult.title}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      scriptResult.summary?.verdict === 'healthy'
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : scriptResult.summary?.verdict === 'warning'
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'bg-rose-500/20 text-rose-300'
+                    }`}
+                  >
+                    {scriptResult.summary?.verdictLabel}
+                  </span>
+                </div>
+                <p className="text-xs nx-text-muted mt-0.5">{scriptResult.summary?.summary}</p>
+                <p className="text-[10px] nx-text-muted mt-0.5">{scriptResult.hostLabel} · {new Date(scriptResult.ranAt).toLocaleTimeString()}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => copyText('script', scriptResult.markdown)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--nx-border)] nx-subtle text-[11px] font-semibold hover:border-cyan-500/40 shrink-0"
+              >
+                {copiedKey === 'script' ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{copiedKey === 'script' ? 'Copied!' : 'Copy Report'}</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {(scriptResult.checks || []).map((c, idx) => (
+                <div
+                  key={`${c.name}-${idx}`}
+                  className={`rounded-xl border p-2.5 text-xs space-y-0.5 ${
+                    c.status === 'fail'
+                      ? 'border-rose-500/40 bg-rose-500/10'
+                      : c.status === 'warn'
+                      ? 'border-amber-500/40 bg-amber-500/10'
+                      : 'border-emerald-500/30 bg-emerald-500/10'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold truncate">
+                      {c.status === 'fail' ? '❌ ' : c.status === 'warn' ? '⚠️ ' : '✅ '}
+                      {c.name}
+                    </span>
+                    <span className="text-[10px] font-mono opacity-85 shrink-0">{c.metric}</span>
+                  </div>
+                  <div className="text-[11px] opacity-90">{c.detail}</div>
+                  {c.advice && <div className="text-[10px] opacity-75 italic">Tip: {c.advice}</div>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Automated Issue Analyzer Findings */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {(diag?.findings || []).map((f, idx) => (
             <div

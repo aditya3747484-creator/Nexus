@@ -48,6 +48,7 @@ import { saveSecondaryConfig } from '../utils/serverConfig.js';
 import { applyRoutingModeNow, checkServerHealthNow } from '../utils/serverHealth.js';
 import { APP_VERSION } from '../utils/appVersion.js';
 import AdminDiagnosisPanel from './AdminDiagnosisPanel.jsx';
+import NexusGuardianPanel from './NexusGuardianPanel.jsx';
 import AdminB2Manager from './AdminB2Manager.jsx';
 
 function DeviceIcon({ type = '' }) {
@@ -564,6 +565,7 @@ export default function AdminDashboard() {
       items: [
         { id: 'overview', label: 'Overview', icon: Activity },
         { id: 'secondary', label: 'Secondary Server', icon: Server, badge: secondaryState?.probe?.configured ? (secondaryState?.probe?.online ? 'ON' : 'OFF') : null },
+        { id: 'guardian', label: 'Nexus Guardian', icon: ShieldCheck },
         { id: 'diagnosis', label: 'Diagnosis Mode', icon: HardDrive },
         { id: 'b2', label: 'Backblaze B2', icon: Cloud },
         { id: 'database', label: 'Database & Cleanup', icon: Database }
@@ -3119,6 +3121,7 @@ export default function AdminDashboard() {
           </section>
         </div>
       )}
+      {subTab === 'guardian' && <NexusGuardianPanel />}
       {subTab === 'diagnosis' && <AdminDiagnosisPanel />}
       {subTab === 'b2' && <AdminB2Manager />}
         </div>

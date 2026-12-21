@@ -253,10 +253,10 @@ export default function CollectionsView({ currentUser }) {
                     key={card.id}
                     type="button"
                     onClick={() => setActiveSection(card.id)}
-                    className="group text-left rounded-3xl border nx-card-interactive p-5 sm:p-6 shadow-xs hover:shadow-lg transition-all flex flex-col justify-between gap-5 min-h-[168px]"
+                    className="group text-left rounded-2xl border nx-card-interactive p-4 sm:p-5 transition-all flex flex-col justify-between gap-3.5 min-h-[120px]"
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="h-14 w-14 rounded-2xl nx-accent-pill border border-[var(--nx-border)] flex items-center justify-center group-hover:scale-105 transition-transform">
+                      <div className="h-11 w-11 rounded-xl nx-accent-pill border border-[var(--nx-border)] flex items-center justify-center group-hover:scale-105 transition-transform">
                         <Icon className="h-7 w-7" />
                       </div>
                       {card.badge && (

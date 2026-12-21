@@ -23,6 +23,7 @@ import {
   Check
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
+import { addToLocalQueue } from '../utils/musicQueue.js';
 import { QUICK_REACT_EMOJIS, triggerEmojiBurst } from '../utils/emojiBurst.js';
 import { recordActivity, getActiveUserId, getSyncStatusSummary, runSyncCycle } from '../utils/syncEngine.js';
 import { getEssentialCache, setEssentialCache, getLocalModel } from '../utils/nexusLocalDb.js';
@@ -652,6 +653,19 @@ export default function NexTuneView({
                   <span>{active && listenTogether ? 'Synced with partner' : 'Sync with partner'}</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenuKey(null);
+                  const track = toPlayableTrack(item);
+                  addToLocalQueue(track);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 text-left"
+              >
+                <Plus className="h-4 w-4 text-violet-400" />
+                <span>Add to queue</span>
+              </button>
 
               <button
                 type="button"

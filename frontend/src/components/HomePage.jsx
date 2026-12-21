@@ -436,8 +436,8 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
     ...(currentUser?.activityAllowed
       ? [{ id: 'activity', label: 'Partner Activity', desc: 'Live app status & Disguised mode indicator', icon: Eye, color: 'text-cyan-500 bg-cyan-500/10' }]
       : []),
-    { id: 'together', label: 'Together', desc: 'Memories, journal & shared moments', icon: Heart, color: 'text-rose-500 bg-rose-500/10' },
-    { id: 'plans', label: 'Plans & Bucket List', desc: 'Trips, dates & future milestones', icon: Calendar, color: 'text-amber-500 bg-amber-500/10' },
+    { id: 'together', label: 'Together', desc: 'Journey, journal & shared moments', icon: Heart, color: 'text-rose-500 bg-rose-500/10' },
+    { id: 'plans', label: 'Plans & To-Do', desc: 'Trips, dates & future milestones', icon: Calendar, color: 'text-amber-500 bg-amber-500/10' },
     { id: 'collections', label: 'Collections', desc: 'Saved links, YouTube & favourite messages', icon: LayoutGrid, color: 'text-sky-500 bg-sky-500/10' },
     { id: 'calls', label: 'NexCall History', desc: 'Encrypted voice & video call logs', icon: Phone, color: 'text-emerald-500 bg-emerald-500/10' },
     { id: 'cloud-files', label: 'Cloud Files (B2)', desc: 'Account-wise 10 GB Backblaze B2 drive', icon: Cloud, color: 'text-sky-400 bg-sky-500/10' },

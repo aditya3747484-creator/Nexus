@@ -48,12 +48,12 @@
 :root[data-theme="paper"] {
   --nx-bg-gradient: radial-gradient(circle at 80% 10%, rgba(59, 130, 246, 0.08), transparent 45%), linear-gradient(180deg, #f5f6f8 0%, #eef2f9 100%);
   color-scheme: light;
-  --nx-bg: #f5f6f8;
-  --nx-surface: #ffffff;
-  --nx-card: #ffffff;
-  --nx-card-hover: #f0f5fc;
-  --nx-subtle: #eef1f5;
-  --nx-border: #e2e6ed;
+  --nx-bg: #b7c8e0;
+  --nx-surface: #c8d5e7;
+  --nx-card: #d5e0ee;
+  --nx-card-hover: #c6d4e6;
+  --nx-subtle: #bdcce0;
+  --nx-border: #9cb0ca;
   --nx-border-strong: rgba(59, 130, 246, 0.45);
   --nx-text: #111827;
   --nx-text-muted: #5b6472;
@@ -96,12 +96,12 @@
 :root[data-theme="warm"] {
   --nx-bg-gradient: radial-gradient(circle at 20% 15%, rgba(192, 86, 60, 0.10), transparent 45%), linear-gradient(180deg, #f6f0e6 0%, #efe5d6 100%);
   color-scheme: light;
-  --nx-bg: #f6f0e6;
-  --nx-surface: #fbf7f0;
-  --nx-card: #fcf9f3;
-  --nx-card-hover: #f3eadc;
-  --nx-subtle: #ede2d0;
-  --nx-border: #dfd1bc;
+  --nx-bg: #cfa884;
+  --nx-surface: #d9b897;
+  --nx-card: #e5ccb0;
+  --nx-card-hover: #d8ba98;
+  --nx-subtle: #cfb08c;
+  --nx-border: #b38c65;
   --nx-border-strong: rgba(192, 86, 60, 0.45);
   --nx-text: #2d221b;
   --nx-text-muted: #6e5a4b;
@@ -217,12 +217,12 @@
 :root[data-theme="lavender"] {
   --nx-bg-gradient: radial-gradient(circle at 20% 15%, rgba(139, 92, 246, 0.16), transparent 45%), radial-gradient(circle at 85% 85%, rgba(168, 85, 247, 0.12), transparent 50%), linear-gradient(180deg, #f5f2fb 0%, #ebe2fa 100%);
   color-scheme: light;
-  --nx-bg: #f5f2fb;
-  --nx-surface: #ffffff;
-  --nx-card: #ffffff;
-  --nx-card-hover: #f3ecff;
-  --nx-subtle: #ede6fa;
-  --nx-border: #e1d7f5;
+  --nx-bg: #b8a4e3;
+  --nx-surface: #cbb9ee;
+  --nx-card: #d8caf4;
+  --nx-card-hover: #c7b4ec;
+  --nx-subtle: #beaae8;
+  --nx-border: #9e84d1;
   --nx-border-strong: rgba(139, 92, 246, 0.45);
   --nx-text: #1f1635;
   --nx-text-muted: #6b5b8d;
@@ -275,17 +275,26 @@
 }
 
 .nx-card {
-  background-color: var(--nx-card);
+  background-color: color-mix(in srgb, var(--nx-card) 82%, transparent);
   border-color: var(--nx-border);
+  backdrop-filter: blur(18px) saturate(1.3);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08), 0 8px 28px -18px rgba(0, 0, 0, 0.45);
 }
 
 .nx-card-interactive {
-  background-color: var(--nx-card);
+  background-color: color-mix(in srgb, var(--nx-card) 78%, transparent);
   border-color: var(--nx-border);
+  backdrop-filter: blur(18px) saturate(1.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.09), 0 10px 30px -18px rgba(0, 0, 0, 0.5);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
 }
 .nx-card-interactive:hover {
-  background-color: var(--nx-card-hover);
+  background-color: color-mix(in srgb, var(--nx-card-hover) 88%, transparent);
   border-color: var(--nx-border-strong);
+  transform: translateY(-2px);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.14), 0 16px 36px -18px rgba(0, 0, 0, 0.58);
 }
 
 .nx-subtle {
@@ -364,52 +373,281 @@
   border-color: var(--nx-border);
 }
 
-/* Clean Modern Chat Wallpaper Themes */
+/* Upgraded Modern Chat Wallpaper Themes (2026 Glass & Cozy Mesh) */
 .chat-theme-default {
-  background-color: var(--nx-bg, #f4f4f6);
+  --nx-chat-bar-bg: rgba(255, 255, 255, 0.72);
+  --nx-chat-bar-border: rgba(99, 102, 241, 0.16);
+  --nx-chat-bar-shadow: 0 8px 28px -12px rgba(79, 70, 229, 0.22);
+  --nx-chat-composer-bg: rgba(255, 255, 255, 0.78);
+  --nx-chat-composer-ring: rgba(99, 102, 241, 0.28);
+  --nx-chat-mic-bg: linear-gradient(135deg, #4f46e5, #7c3aed);
+  background-color: var(--nx-bg, #f4f4f7);
+  background-image:
+    radial-gradient(circle at 12% 18%, rgba(99, 102, 241, 0.13), transparent 42%),
+    radial-gradient(circle at 88% 82%, rgba(168, 85, 247, 0.10), transparent 44%),
+    radial-gradient(rgba(99, 102, 241, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
 }
 .dark .chat-theme-default {
-  background-color: var(--nx-bg, #09090b);
+  --nx-chat-bar-bg: rgba(18, 18, 28, 0.68);
+  --nx-chat-bar-border: rgba(129, 140, 248, 0.22);
+  --nx-chat-bar-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
+  --nx-chat-composer-bg: rgba(18, 18, 28, 0.74);
+  --nx-chat-composer-ring: rgba(129, 140, 248, 0.36);
+  background-color: var(--nx-bg, #09090d);
+  background-image:
+    radial-gradient(circle at 15% 15%, rgba(99, 102, 241, 0.18), transparent 44%),
+    radial-gradient(circle at 86% 84%, rgba(139, 92, 246, 0.14), transparent 45%),
+    radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
 }
 
 .chat-theme-obsidian {
-  background: radial-gradient(circle at 18% 15%, rgba(99, 102, 241, 0.16), transparent 45%),
-    radial-gradient(circle at 85% 82%, rgba(168, 85, 247, 0.14), transparent 48%),
-    linear-gradient(180deg, #07080d 0%, #0f121d 100%);
+  --nx-chat-bar-bg: rgba(11, 13, 24, 0.72);
+  --nx-chat-bar-border: rgba(129, 140, 248, 0.26);
+  --nx-chat-bar-shadow: 0 10px 34px -10px rgba(67, 56, 202, 0.42);
+  --nx-chat-composer-bg: rgba(12, 15, 28, 0.78);
+  --nx-chat-composer-ring: rgba(168, 85, 247, 0.42);
+  --nx-chat-mic-bg: linear-gradient(135deg, #4f46e5, #9333ea);
+  background-color: #05060b;
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(99, 102, 241, 0.24), transparent 44%),
+    radial-gradient(circle at 82% 86%, rgba(168, 85, 247, 0.20), transparent 46%),
+    radial-gradient(circle at 50% 48%, rgba(56, 189, 248, 0.06), transparent 52%),
+    radial-gradient(rgba(165, 180, 252, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 28px 28px;
 }
 
 .chat-theme-whatsapp {
-  background-color: #efeae2;
+  --nx-chat-bar-bg: rgba(247, 245, 239, 0.78);
+  --nx-chat-bar-border: rgba(0, 168, 132, 0.22);
+  --nx-chat-bar-shadow: 0 8px 26px -12px rgba(0, 128, 105, 0.22);
+  --nx-chat-composer-bg: rgba(255, 255, 255, 0.84);
+  --nx-chat-composer-ring: rgba(0, 168, 132, 0.34);
+  --nx-chat-mic-bg: linear-gradient(135deg, #00a884, #059669);
+  background-color: #ece6dc;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(0, 168, 132, 0.09), transparent 46%),
+    radial-gradient(circle at 80% 80%, rgba(16, 185, 129, 0.07), transparent 48%),
+    radial-gradient(rgba(0, 100, 80, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 20px 20px;
 }
 .dark .chat-theme-whatsapp {
+  --nx-chat-bar-bg: rgba(14, 28, 35, 0.74);
+  --nx-chat-bar-border: rgba(0, 168, 132, 0.28);
+  --nx-chat-bar-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
+  --nx-chat-composer-bg: rgba(16, 33, 41, 0.8);
+  --nx-chat-composer-ring: rgba(0, 168, 132, 0.4);
   background-color: #0b141a;
+  background-image:
+    radial-gradient(circle at 20% 16%, rgba(0, 168, 132, 0.14), transparent 46%),
+    radial-gradient(circle at 84% 84%, rgba(5, 150, 105, 0.11), transparent 48%),
+    radial-gradient(rgba(167, 243, 208, 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 22px 22px;
 }
 
 .chat-theme-midnight {
-  background: radial-gradient(circle at 80% 15%, rgba(56, 189, 248, 0.16), transparent 45%),
-    linear-gradient(180deg, #eef2ff 0%, #e0e7ff 100%);
+  --nx-chat-bar-bg: rgba(238, 244, 255, 0.74);
+  --nx-chat-bar-border: rgba(56, 189, 248, 0.28);
+  --nx-chat-bar-shadow: 0 8px 28px -12px rgba(2, 132, 199, 0.24);
+  --nx-chat-composer-bg: rgba(248, 251, 255, 0.82);
+  --nx-chat-composer-ring: rgba(14, 165, 233, 0.36);
+  --nx-chat-mic-bg: linear-gradient(135deg, #0284c7, #2563eb);
+  background-color: #e6eefc;
+  background-image:
+    radial-gradient(circle at 82% 14%, rgba(56, 189, 248, 0.22), transparent 44%),
+    radial-gradient(circle at 14% 84%, rgba(59, 130, 246, 0.16), transparent 46%),
+    linear-gradient(160deg, #eef4ff 0%, #dbeafe 100%);
 }
 .dark .chat-theme-midnight {
-  background: radial-gradient(circle at 80% 15%, rgba(56, 189, 248, 0.14), transparent 45%),
-    linear-gradient(180deg, #060b16 0%, #0c162c 100%);
+  --nx-chat-bar-bg: rgba(8, 18, 38, 0.72);
+  --nx-chat-bar-border: rgba(56, 189, 248, 0.28);
+  --nx-chat-bar-shadow: 0 10px 32px -12px rgba(2, 132, 199, 0.35);
+  --nx-chat-composer-bg: rgba(10, 22, 44, 0.78);
+  --nx-chat-composer-ring: rgba(56, 189, 248, 0.42);
+  background-color: #050b18;
+  background-image:
+    radial-gradient(circle at 80% 14%, rgba(56, 189, 248, 0.22), transparent 42%),
+    radial-gradient(circle at 16% 82%, rgba(37, 99, 235, 0.20), transparent 46%),
+    radial-gradient(rgba(186, 230, 253, 0.05) 1px, transparent 1px),
+    linear-gradient(165deg, #050a16 0%, #0b1933 100%);
+  background-size: 100% 100%, 100% 100%, 26px 26px, 100% 100%;
 }
 
 .chat-theme-rose {
-  background: radial-gradient(circle at 20% 20%, rgba(244, 63, 94, 0.12), transparent 45%),
-    linear-gradient(180deg, #fdf2f8 0%, #fce7f3 100%);
+  --nx-chat-bar-bg: rgba(255, 244, 248, 0.76);
+  --nx-chat-bar-border: rgba(244, 63, 94, 0.22);
+  --nx-chat-bar-shadow: 0 8px 28px -12px rgba(225, 29, 72, 0.2);
+  --nx-chat-composer-bg: rgba(255, 249, 251, 0.84);
+  --nx-chat-composer-ring: rgba(244, 63, 94, 0.32);
+  --nx-chat-mic-bg: linear-gradient(135deg, #f43f5e, #db2777);
+  background-color: #fceaf3;
+  background-image:
+    radial-gradient(circle at 18% 18%, rgba(244, 63, 94, 0.16), transparent 44%),
+    radial-gradient(circle at 84% 80%, rgba(236, 72, 153, 0.14), transparent 46%),
+    radial-gradient(rgba(244, 63, 94, 0.055) 1px, transparent 1px),
+    linear-gradient(165deg, #fdf2f8 0%, #fae2ee 100%);
+  background-size: 100% 100%, 100% 100%, 24px 24px, 100% 100%;
 }
 .dark .chat-theme-rose {
-  background: radial-gradient(circle at 20% 20%, rgba(244, 63, 94, 0.15), transparent 45%),
-    linear-gradient(180deg, #120810 0%, #1d0c18 100%);
+  --nx-chat-bar-bg: rgba(30, 12, 24, 0.72);
+  --nx-chat-bar-border: rgba(251, 113, 133, 0.26);
+  --nx-chat-bar-shadow: 0 10px 32px -12px rgba(225, 29, 72, 0.34);
+  --nx-chat-composer-bg: rgba(34, 14, 27, 0.78);
+  --nx-chat-composer-ring: rgba(251, 113, 133, 0.4);
+  background-color: #130710;
+  background-image:
+    radial-gradient(circle at 18% 16%, rgba(244, 63, 94, 0.22), transparent 44%),
+    radial-gradient(circle at 84% 84%, rgba(219, 39, 119, 0.18), transparent 46%),
+    radial-gradient(rgba(253, 164, 175, 0.045) 1px, transparent 1px),
+    linear-gradient(165deg, #120710 0%, #240e1d 100%);
+  background-size: 100% 100%, 100% 100%, 24px 24px, 100% 100%;
 }
 
 .chat-theme-ocean {
-  background: radial-gradient(circle at 75% 20%, rgba(20, 184, 166, 0.14), transparent 45%),
-    linear-gradient(180deg, #ecfeff 0%, #cffafe 100%);
+  --nx-chat-bar-bg: rgba(236, 254, 255, 0.74);
+  --nx-chat-bar-border: rgba(20, 184, 166, 0.24);
+  --nx-chat-bar-shadow: 0 8px 28px -12px rgba(13, 148, 136, 0.22);
+  --nx-chat-composer-bg: rgba(245, 255, 255, 0.82);
+  --nx-chat-composer-ring: rgba(20, 184, 166, 0.34);
+  --nx-chat-mic-bg: linear-gradient(135deg, #0d9488, #0891b2);
+  background-color: #dcf7f9;
+  background-image:
+    radial-gradient(circle at 78% 16%, rgba(20, 184, 166, 0.19), transparent 44%),
+    radial-gradient(circle at 16% 84%, rgba(6, 182, 212, 0.15), transparent 46%),
+    radial-gradient(rgba(13, 148, 136, 0.055) 1px, transparent 1px),
+    linear-gradient(165deg, #ecfeff 0%, #d2f4f8 100%);
+  background-size: 100% 100%, 100% 100%, 24px 24px, 100% 100%;
 }
 .dark .chat-theme-ocean {
-  background: radial-gradient(circle at 75% 20%, rgba(45, 212, 191, 0.14), transparent 45%),
-    linear-gradient(180deg, #051316 0%, #091e23 100%);
+  --nx-chat-bar-bg: rgba(6, 26, 30, 0.72);
+  --nx-chat-bar-border: rgba(45, 212, 191, 0.26);
+  --nx-chat-bar-shadow: 0 10px 32px -12px rgba(13, 148, 136, 0.36);
+  --nx-chat-composer-bg: rgba(8, 30, 35, 0.78);
+  --nx-chat-composer-ring: rgba(45, 212, 191, 0.4);
+  background-color: #041215;
+  background-image:
+    radial-gradient(circle at 78% 16%, rgba(45, 212, 191, 0.20), transparent 44%),
+    radial-gradient(circle at 18% 82%, rgba(6, 182, 212, 0.16), transparent 46%),
+    radial-gradient(rgba(153, 246, 228, 0.045) 1px, transparent 1px),
+    linear-gradient(165deg, #041114 0%, #092228 100%);
+  background-size: 100% 100%, 100% 100%, 24px 24px, 100% 100%;
+}
+
+/* NEW: Aurora Glow */
+.chat-theme-aurora {
+  --nx-chat-bar-bg: rgba(242, 246, 255, 0.72);
+  --nx-chat-bar-border: rgba(139, 92, 246, 0.24);
+  --nx-chat-bar-shadow: 0 10px 30px -12px rgba(124, 58, 237, 0.22);
+  --nx-chat-composer-bg: rgba(248, 250, 255, 0.8);
+  --nx-chat-composer-ring: rgba(16, 185, 129, 0.32);
+  --nx-chat-mic-bg: linear-gradient(135deg, #10b981, #6366f1);
+  background-color: #eef2ff;
+  background-image:
+    radial-gradient(ellipse at 15% 15%, rgba(16, 185, 129, 0.20), transparent 48%),
+    radial-gradient(ellipse at 85% 20%, rgba(139, 92, 246, 0.20), transparent 46%),
+    radial-gradient(ellipse at 50% 90%, rgba(56, 189, 248, 0.18), transparent 50%),
+    linear-gradient(160deg, #f0fdfa 0%, #eef2ff 50%, #f5f3ff 100%);
+}
+.dark .chat-theme-aurora {
+  --nx-chat-bar-bg: rgba(10, 14, 28, 0.68);
+  --nx-chat-bar-border: rgba(52, 211, 153, 0.24);
+  --nx-chat-bar-shadow: 0 10px 34px -12px rgba(16, 185, 129, 0.28);
+  --nx-chat-composer-bg: rgba(12, 16, 32, 0.74);
+  --nx-chat-composer-ring: rgba(167, 139, 250, 0.42);
+  background-color: #060913;
+  background-image:
+    radial-gradient(ellipse at 15% 12%, rgba(16, 185, 129, 0.24), transparent 46%),
+    radial-gradient(ellipse at 86% 18%, rgba(139, 92, 246, 0.24), transparent 46%),
+    radial-gradient(ellipse at 50% 92%, rgba(56, 189, 248, 0.18), transparent 50%),
+    linear-gradient(160deg, #061214 0%, #090d1f 52%, #130b24 100%);
+}
+
+/* NEW: Sunset Dusk */
+.chat-theme-sunset {
+  --nx-chat-bar-bg: rgba(255, 245, 238, 0.76);
+  --nx-chat-bar-border: rgba(249, 115, 22, 0.24);
+  --nx-chat-bar-shadow: 0 8px 28px -12px rgba(234, 88, 12, 0.2);
+  --nx-chat-composer-bg: rgba(255, 249, 244, 0.84);
+  --nx-chat-composer-ring: rgba(249, 115, 22, 0.34);
+  --nx-chat-mic-bg: linear-gradient(135deg, #f97316, #e11d48);
+  background-color: #f6e7dc;
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(251, 146, 60, 0.24), transparent 46%),
+    radial-gradient(circle at 86% 78%, rgba(244, 63, 94, 0.16), transparent 46%),
+    linear-gradient(170deg, #fff1e6 0%, #fae1d8 52%, #f1d8e8 100%);
+}
+.dark .chat-theme-sunset {
+  --nx-chat-bar-bg: rgba(28, 16, 22, 0.72);
+  --nx-chat-bar-border: rgba(251, 146, 60, 0.26);
+  --nx-chat-bar-shadow: 0 10px 32px -12px rgba(234, 88, 12, 0.3);
+  --nx-chat-composer-bg: rgba(32, 18, 25, 0.78);
+  --nx-chat-composer-ring: rgba(251, 146, 60, 0.4);
+  background-color: #140a10;
+  background-image:
+    radial-gradient(circle at 18% 14%, rgba(251, 146, 60, 0.22), transparent 46%),
+    radial-gradient(circle at 86% 80%, rgba(225, 29, 72, 0.20), transparent 48%),
+    linear-gradient(170deg, #1b0f10 0%, #1d0e1a 55%, #120b1f 100%);
+}
+
+/* NEW: Lavender Mist */
+.chat-theme-lavender {
+  --nx-chat-bar-bg: rgba(245, 240, 255, 0.76);
+  --nx-chat-bar-border: rgba(139, 92, 246, 0.24);
+  --nx-chat-bar-shadow: 0 8px 28px -12px rgba(124, 58, 237, 0.2);
+  --nx-chat-composer-bg: rgba(250, 247, 255, 0.84);
+  --nx-chat-composer-ring: rgba(139, 92, 246, 0.34);
+  --nx-chat-mic-bg: linear-gradient(135deg, #8b5cf6, #ec4899);
+  background-color: #e9e2fa;
+  background-image:
+    radial-gradient(circle at 16% 18%, rgba(167, 139, 250, 0.24), transparent 46%),
+    radial-gradient(circle at 84% 82%, rgba(232, 121, 249, 0.16), transparent 46%),
+    radial-gradient(rgba(124, 58, 237, 0.05) 1px, transparent 1px),
+    linear-gradient(165deg, #f1ebff 0%, #e4dbfa 100%);
+  background-size: 100% 100%, 100% 100%, 24px 24px, 100% 100%;
+}
+.dark .chat-theme-lavender {
+  --nx-chat-bar-bg: rgba(22, 15, 38, 0.72);
+  --nx-chat-bar-border: rgba(167, 139, 250, 0.28);
+  --nx-chat-bar-shadow: 0 10px 32px -12px rgba(124, 58, 237, 0.34);
+  --nx-chat-composer-bg: rgba(25, 17, 42, 0.78);
+  --nx-chat-composer-ring: rgba(192, 132, 252, 0.42);
+  background-color: #0e091a;
+  background-image:
+    radial-gradient(circle at 16% 16%, rgba(167, 139, 250, 0.24), transparent 46%),
+    radial-gradient(circle at 84% 82%, rgba(217, 70, 239, 0.18), transparent 46%),
+    radial-gradient(rgba(221, 214, 254, 0.045) 1px, transparent 1px),
+    linear-gradient(165deg, #0d0818 0%, #1c1033 100%);
+  background-size: 100% 100%, 100% 100%, 24px 24px, 100% 100%;
+}
+
+/* Theme-adaptive Floating Glass Chat Bars */
+.nx-chat-topbar {
+  background: var(--nx-chat-bar-bg, rgba(255, 255, 255, 0.76));
+  border: 1px solid var(--nx-chat-bar-border, rgba(148, 163, 184, 0.22));
+  box-shadow: var(--nx-chat-bar-shadow, 0 8px 28px -12px rgba(0, 0, 0, 0.18));
+  backdrop-filter: blur(20px) saturate(1.45);
+  -webkit-backdrop-filter: blur(20px) saturate(1.45);
+}
+
+.nx-chat-composer {
+  background: var(--nx-chat-composer-bg, rgba(255, 255, 255, 0.82));
+  border: 1px solid var(--nx-chat-bar-border, rgba(148, 163, 184, 0.22));
+  box-shadow: var(--nx-chat-bar-shadow, 0 10px 30px -12px rgba(0, 0, 0, 0.2));
+  backdrop-filter: blur(22px) saturate(1.5);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  transition: box-shadow 200ms ease, border-color 200ms ease;
+}
+
+.nx-chat-composer:focus-within {
+  border-color: var(--nx-chat-composer-ring, rgba(99, 102, 241, 0.42));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--nx-chat-composer-ring, rgba(99, 102, 241, 0.25)) 40%, transparent),
+    var(--nx-chat-bar-shadow, 0 10px 30px -12px rgba(0, 0, 0, 0.22));
+}
+
+.nx-chat-mic {
+  background: var(--nx-chat-mic-bg, linear-gradient(135deg, #4f46e5, #7c3aed));
+  color: #ffffff;
 }
 
 /* Smooth UI & Message Animations */
@@ -975,13 +1213,46 @@ html[data-layout="minimal"] .nx-card-interactive {
 }
 
 :root[data-theme-mode="light"] .nx-icon-luxe,
-.light .nx-icon-luxe {
-  color: #1e293b;
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.96) 0%, rgba(241, 245, 249, 0.88) 100%);
-  border: 1px solid rgba(15, 23, 42, 0.12);
+.light .nx-icon-luxe,
+:root[data-theme="paper"] .nx-icon-luxe:not(.is-active),
+:root[data-theme="warm"] .nx-icon-luxe:not(.is-active),
+:root[data-theme="lavender"] .nx-icon-luxe:not(.is-active) {
+  color: #0f172a !important;
+  background: rgba(15, 23, 42, 0.10) !important;
+  border: 1px solid rgba(15, 23, 42, 0.18) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 2px 8px rgba(15, 23, 42, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 6px rgba(15, 23, 42, 0.10) !important;
+}
+:root[data-theme="warm"] .nx-icon-luxe:not(.is-active) {
+  color: #2d1b0e !important;
+  background: rgba(68, 38, 16, 0.12) !important;
+  border-color: rgba(68, 38, 16, 0.22) !important;
+}
+:root[data-theme="lavender"] .nx-icon-luxe:not(.is-active) {
+  color: #2e1065 !important;
+  background: rgba(46, 16, 101, 0.11) !important;
+  border-color: rgba(46, 16, 101, 0.22) !important;
+}
+:root[data-theme="paper"] .nx-icon-luxe:not(.is-active) svg,
+:root[data-theme="warm"] .nx-icon-luxe:not(.is-active) svg,
+:root[data-theme="lavender"] .nx-icon-luxe:not(.is-active) svg {
+  color: inherit !important;
+  stroke: currentColor !important;
+  opacity: 1 !important;
+}
+:root[data-theme="paper"] .group:hover .nx-icon-luxe:not(.is-active),
+:root[data-theme="warm"] .group:hover .nx-icon-luxe:not(.is-active),
+:root[data-theme="lavender"] .group:hover .nx-icon-luxe:not(.is-active) {
+  color: #0f172a !important;
+  background: rgba(15, 23, 42, 0.16) !important;
+  border-color: rgba(15, 23, 42, 0.32) !important;
+}
+:root[data-theme="paper"] .nx-icon-luxe.is-active svg,
+:root[data-theme="warm"] .nx-icon-luxe.is-active svg,
+:root[data-theme="lavender"] .nx-icon-luxe.is-active svg {
+  color: #ffffff !important;
+  stroke: #ffffff !important;
 }
 
 .nx-icon-luxe::before {
@@ -1182,6 +1453,138 @@ html[data-layout="minimal"] .nx-card-interactive {
   .nx-cat-paw-bat,
   .nx-cat-ball-wrap,
   .nx-cat-ball-spin {
+    animation: none !important;
+  }
+}
+
+/* ThemeGlassBackdrop — lightweight frosted glass letting each theme's scenic SVG shine through */
+html:not(.has-wallpaper) .nx-bg {
+  background: transparent !important;
+}
+html:not(.has-wallpaper) .nx-surface {
+  background-color: color-mix(in srgb, var(--nx-surface) 64%, transparent) !important;
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+}
+html:not(.has-wallpaper) .nx-card,
+html:not(.has-wallpaper) .nx-card-interactive {
+  background-color: color-mix(in srgb, var(--nx-card) 58%, transparent) !important;
+  backdrop-filter: blur(16px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
+  border-color: color-mix(in srgb, var(--nx-border) 60%, rgba(255, 255, 255, 0.22)) !important;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+html:not(.has-wallpaper) .nx-card-interactive:hover {
+  background-color: color-mix(in srgb, var(--nx-card-hover) 68%, transparent) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-surface, .nx-card, .nx-card-interactive {
+    transition: none !important;
+  }
+}
+
+/* Cozy anti-flashbang surfaces & sharp icon contrast for Paper, Warm & Pastel Lavender */
+:root[data-theme="paper"] .nx-surface,
+:root[data-theme="warm"] .nx-surface,
+:root[data-theme="lavender"] .nx-surface {
+  background-color: color-mix(in srgb, var(--nx-surface) 78%, transparent) !important;
+  border-color: color-mix(in srgb, var(--nx-border) 90%, rgba(15, 23, 42, 0.16)) !important;
+  color: var(--nx-text);
+}
+:root[data-theme="paper"] .nx-card,
+:root[data-theme="paper"] .nx-card-interactive,
+:root[data-theme="warm"] .nx-card,
+:root[data-theme="warm"] .nx-card-interactive,
+:root[data-theme="lavender"] .nx-card,
+:root[data-theme="lavender"] .nx-card-interactive {
+  background-color: color-mix(in srgb, var(--nx-card) 72%, transparent) !important;
+  border-color: color-mix(in srgb, var(--nx-border) 90%, rgba(15, 23, 42, 0.16)) !important;
+  color: var(--nx-text);
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* Soften stark white inner panels/buttons on the 3 soft themes so nothing glares */
+:root[data-theme="paper"] .bg-white,
+:root[data-theme="warm"] .bg-white,
+:root[data-theme="lavender"] .bg-white {
+  background-color: color-mix(in srgb, var(--nx-card) 86%, transparent) !important;
+}
+
+/* Fix washed-out sidebar & button icons in Paper, Warm & Pastel Lavender */
+:root[data-theme="paper"] .nx-bg :is(.text-white, .text-zinc-100, .text-zinc-200, .text-zinc-300, .text-zinc-400):not(.nx-accent-bg):not(.bg-rose-500):not(.bg-rose-600):not(.bg-violet-500):not(.bg-violet-600):not(.bg-emerald-500):not(.bg-emerald-600):not(.bg-sky-500):not(.bg-blue-600),
+:root[data-theme="warm"] .nx-bg :is(.text-white, .text-zinc-100, .text-zinc-200, .text-zinc-300, .text-zinc-400):not(.nx-accent-bg):not(.bg-rose-500):not(.bg-rose-600):not(.bg-violet-500):not(.bg-violet-600):not(.bg-emerald-500):not(.bg-emerald-600):not(.bg-sky-500):not(.bg-blue-600),
+:root[data-theme="lavender"] .nx-bg :is(.text-white, .text-zinc-100, .text-zinc-200, .text-zinc-300, .text-zinc-400):not(.nx-accent-bg):not(.bg-rose-500):not(.bg-rose-600):not(.bg-violet-500):not(.bg-violet-600):not(.bg-emerald-500):not(.bg-emerald-600):not(.bg-sky-500):not(.bg-blue-600) {
+  color: var(--nx-text) !important;
+}
+
+/* Crisp dark icons inside sidebar nav & tinted icon boxes */
+:root[data-theme="paper"] .nx-surface svg,
+:root[data-theme="warm"] .nx-surface svg,
+:root[data-theme="lavender"] .nx-surface svg {
+  color: var(--nx-text) !important;
+  opacity: 0.92;
+}
+:root[data-theme="paper"] .nx-surface :is(button, a) > span:first-child,
+:root[data-theme="warm"] .nx-surface :is(button, a) > span:first-child,
+:root[data-theme="lavender"] .nx-surface :is(button, a) > span:first-child {
+  background-color: rgba(15, 23, 42, 0.08) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+}
+:root[data-theme="paper"] :is(.nx-accent-bg, .bg-violet-600, .bg-rose-500, .bg-rose-600, .bg-emerald-600) svg,
+:root[data-theme="warm"] :is(.nx-accent-bg, .bg-violet-600, .bg-rose-500, .bg-rose-600, .bg-emerald-600) svg,
+:root[data-theme="lavender"] :is(.nx-accent-bg, .bg-violet-600, .bg-rose-500, .bg-rose-600, .bg-emerald-600) svg {
+  color: #ffffff;
+}
+
+/* Replace faint white borders on light themes with crisp dark hairlines */
+:root[data-theme="paper"] .border-white\/10,
+:root[data-theme="paper"] .border-white\/15,
+:root[data-theme="warm"] .border-white\/10,
+:root[data-theme="warm"] .border-white\/15,
+:root[data-theme="lavender"] .border-white\/10,
+:root[data-theme="lavender"] .border-white\/15 {
+  border-color: rgba(15, 23, 42, 0.13) !important;
+}
+:root[data-theme="paper"] .bg-white\/\[0\.04\],
+:root[data-theme="paper"] .bg-white\/\[0\.05\],
+:root[data-theme="warm"] .bg-white\/\[0\.04\],
+:root[data-theme="warm"] .bg-white\/\[0\.05\],
+:root[data-theme="lavender"] .bg-white\/\[0\.04\],
+:root[data-theme="lavender"] .bg-white\/\[0\.05\] {
+  background-color: rgba(15, 23, 42, 0.05) !important;
+}
+
+/* === MOBILE PWA 60FPS GPU TURBO (v256) ===
+ * Desktop keeps full frosted blur(18-22px).
+ * Phones swap stacked card blurs & infinite card bobbing for crisp
+ * GPU-friendly translucent glass so scrolling stays silky-smooth 60fps.
+ */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .nx-card,
+  .nx-card-interactive {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: color-mix(in srgb, var(--nx-card) 90%, transparent) !important;
+    contain: layout style;
+  }
+
+  .nx-card-interactive {
+    animation: none !important;
+    transition: background-color 140ms ease, border-color 140ms ease !important;
+  }
+
+  .nx-card-interactive:hover {
+    transform: none !important;
+  }
+
+  .nx-chat-topbar,
+  .nx-chat-composer {
+    backdrop-filter: blur(8px) !important;
+    -webkit-backdrop-filter: blur(8px) !important;
+  }
+
+  /* Avoid expensive multi-layer full-screen blurs inside scroll areas */
+  html[data-effect]:not([data-effect="none"]) .nx-card-interactive {
     animation: none !important;
   }
 }
