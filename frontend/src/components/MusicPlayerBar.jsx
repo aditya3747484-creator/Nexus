@@ -209,8 +209,21 @@ export default function MusicPlayerBar({
 
       {/* Full-Screen Now Playing */}
       {expanded && (
-        <div className="fixed inset-0 z-50 nx-bg flex flex-col justify-between p-6 sm:p-8 animate-fade-in">
-          <div className="max-w-lg w-full mx-auto flex items-center justify-between">
+        <div className="fixed inset-0 z-[90] bg-[#07080f] text-white flex flex-col justify-between px-5 sm:px-8 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto animate-fade-in">
+          {/* Opaque Album-Art Blurred Backdrop (blocks Home/sidebar/effects from bleeding through) */}
+          {track.coverUrl ? (
+            <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+              <img
+                src={track.coverUrl}
+                alt=""
+                className="w-full h-full object-cover scale-110 blur-3xl opacity-40"
+              />
+              <div className="absolute inset-0 bg-gradient-to-b from-[#07080f]/80 via-[#07080f]/75 to-[#07080f]/95" />
+            </div>
+          ) : (
+            <div className="pointer-events-none fixed inset-0 z-0 bg-gradient-to-b from-indigo-950/80 via-[#07080f] to-[#07080f]" aria-hidden="true" />
+          )}
+          <div className="relative z-10 max-w-lg w-full mx-auto flex items-center justify-between">
             <button
               type="button"
               onClick={() => setExpanded(false)}
@@ -225,7 +238,7 @@ export default function MusicPlayerBar({
             <AddToPlaylistMenu track={track} buttonClassName="p-2 rounded-xl nx-card border nx-text-muted hover:text-[var(--nx-accent-text)]" />
           </div>
 
-          <div className="max-w-md w-full mx-auto flex flex-col items-center space-y-6 my-auto">
+          <div className="relative z-10 max-w-md w-full mx-auto flex flex-col items-center space-y-6 my-auto py-4">
             <div className="h-56 w-56 sm:h-64 sm:w-64 rounded-3xl nx-card border shadow-2xl flex items-center justify-center overflow-hidden">
               {track.coverUrl ? (
                 <img src={track.coverUrl} alt={track.title} className="h-full w-full object-cover" />
