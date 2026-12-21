@@ -14,6 +14,7 @@ import {
   Home,
   Calendar,
   LayoutGrid,
+  Images,
   Layers,
   Disc3,
   Gamepad2,
@@ -93,6 +94,12 @@ const SERVICE_ACCENTS = {
     glow: 'rgba(14, 165, 233, 0.55)',
     ambient: 'rgba(14, 165, 233, 0.13)',
     iconBg: 'from-sky-400 via-blue-500 to-cyan-400'
+  },
+  gallery: {
+    beam: 'linear-gradient(90deg, transparent, #ec4899, #8b5cf6, transparent)',
+    glow: 'rgba(236, 72, 153, 0.55)',
+    ambient: 'rgba(236, 72, 153, 0.13)',
+    iconBg: 'from-pink-500 via-fuchsia-500 to-violet-500'
   },
   nexai: {
     beam: 'linear-gradient(90deg, transparent, #8b5cf6, #06b6d4, #34d399, transparent)',
@@ -204,6 +211,10 @@ import GamesView from './components/GamesView.jsx';
 import JellyfinView from './components/JellyfinView.jsx';
 import NextcloudView from './components/NextcloudView.jsx';
 import CloudFilesView from './components/CloudFilesView.jsx';
+import GalleryView from './components/GalleryView.jsx';
+import JourneyView from './components/JourneyView.jsx';
+import ReelsView from './components/ReelsView.jsx';
+import ThemeGlassBackdrop from './components/ThemeGlassBackdrop.jsx';
 import AdminChatView from './components/AdminChatView.jsx';
 import NexAIView from './components/NexAIView.jsx';
 import ActivityView from './components/ActivityView.jsx';
@@ -234,6 +245,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [unreadAnnCount, setUnreadAnnCount] = useState(0);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [missedCallsCount, setMissedCallsCount] = useState(0);
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return sessionStorage.getItem('nexus_active_tab') || 'home';
@@ -632,7 +644,7 @@ export default function App() {
         }
         setActiveTab((prev) => {
           const adminTabs = ['admin', 'security', 'settings'];
-          const userTabs = ['home', 'chat', 'music', 'nextube', 'jellyfin', 'games', 'together', 'plans', 'collections', 'settings'];
+          const userTabs = ['home', 'chat', 'music', 'nextube', 'jellyfin', 'games', 'together', 'plans', 'collections', 'gallery', 'settings'];
           const allowed = data.user.role === 'admin' ? adminTabs : userTabs;
           return allowed.includes(prev) ? prev : (data.user.role === 'admin' ? 'admin' : 'home');
         });
@@ -654,7 +666,7 @@ export default function App() {
           setStealthLocked(parsed?.role === 'user' && loadDisguiseSettings(parsed.id).enabled && !unlockedSession);
           setActiveTab((prev) => {
             const adminTabs = ['admin', 'security', 'settings'];
-            const userTabs = ['home', 'chat', 'music', 'nextube', 'jellyfin', 'games', 'together', 'plans', 'collections', 'settings'];
+            const userTabs = ['home', 'chat', 'music', 'nextube', 'jellyfin', 'games', 'together', 'plans', 'collections', 'gallery', 'settings'];
             const allowed = parsed.role === 'admin' ? adminTabs : userTabs;
             return allowed.includes(prev) ? prev : (parsed.role === 'admin' ? 'admin' : 'home');
           });
@@ -716,7 +728,7 @@ export default function App() {
   useEffect(() => {
     const stealth = Boolean(user?.role === 'user' && stealthLocked);
     isStealthRef.current = stealth;
-    document.documentElement.setAttribute('data-effect', stealth ? 'none' : appEffect);
+    document.documentElement.setAttribute('data-effect', (stealth || activeTab === 'reels') ? 'none' : appEffect);
   }, [user?.role, stealthLocked, appEffect, activeTab]);
 
   useEffect(() => {
@@ -1642,6 +1654,32 @@ export default function App() {
     };
   }, [user?.id, user?.role, activeTab, stealthLocked, currentTrack?.title, isPlaying, activeNextubeVideo?.title]);
 
+  useEffect(() => {
+    if (!user || user.role !== 'user') return;
+    const seenKey = `nexus_last_seen_calls_${user.id}`;
+    if (activeTab === 'calls') {
+      try { localStorage.setItem(seenKey, new Date().toISOString()); } catch {}
+      setMissedCallsCount(0);
+      return;
+    }
+    let alive = true;
+    nexcallManager.fetchCallHistory?.()
+      .then((list) => {
+        if (!alive || !Array.isArray(list)) return;
+        let seenAt = 0;
+        try { seenAt = new Date(localStorage.getItem(seenKey) || 0).getTime() || 0; } catch {}
+        const missed = list.filter((c) => {
+          const isMissed = c.status === 'missed' || c.status === 'declined' || c.status === 'failed';
+          const isIncoming = c.direction === 'incoming' || (c.calleeId && c.calleeId === user.id);
+          const ts = new Date(c.startedAt || c.createdAt || 0).getTime() || 0;
+          return isMissed && isIncoming && ts > seenAt;
+        }).length;
+        setMissedCallsCount(Math.min(missed, 99));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [user, activeTab]);
+
   if (checkingAuth) {
     return (
       <div className="min-h-screen nx-bg flex flex-col items-center justify-center gap-4 px-4">
@@ -1713,7 +1751,7 @@ export default function App() {
   activeNextubeVideoRef.current = activeNextubeVideo;
 
   const isStealth = user.role === 'user' && stealthLocked;
-  const isFullScreenTab = user.role === 'user' && (activeTab === 'chat' || activeTab === 'music' || activeTab === 'nextube' || activeTab === 'admin-chat' || activeTab === 'nexai');
+  const isFullScreenTab = user.role === 'user' && (activeTab === 'chat' || activeTab === 'music' || activeTab === 'nextube' || activeTab === 'reels' || activeTab === 'admin-chat' || activeTab === 'nexai');
   const isTopBarLayout = appLayout === 'command' || appLayout === 'bento' || appLayout === 'cyberhud';
   const isDockLayout = appLayout === 'macos' || appLayout === 'minimal' || appLayout === 'pocket';
   const isRailLayout = appLayout === 'rail';
@@ -1729,13 +1767,16 @@ export default function App() {
           { id: 'chat', label: 'Chat', icon: MessageSquare },
           { id: 'calls', label: 'Calls', icon: Phone },
           { id: 'nexai', label: 'NexAI', icon: Sparkles },
+          { id: 'reels', label: 'Reels', icon: Film },
           { id: 'music', label: 'NexTune', icon: Disc3 },
           { id: 'nextube', label: 'Nextube', icon: Tv },
           { id: 'jellyfin', label: 'Jellyfin', icon: Film },
           { id: 'games', label: 'Games', icon: Gamepad2 },
           { id: 'together', label: 'Together', icon: Heart },
+          { id: 'journey', label: 'Journey', icon: Sparkles },
           { id: 'plans', label: 'Plans', icon: Calendar },
           { id: 'collections', label: 'Collections', icon: LayoutGrid },
+          { id: 'gallery', label: 'Gallery', icon: Images },
           ...(user.nexecoAllowed ? [{ id: 'nexeco', label: 'NexEco', icon: Layers }] : []),
           ...(user.activityAllowed ? [{ id: 'activity', label: 'Activity', icon: Eye }] : []),
           { id: 'settings', label: 'Settings', icon: Settings }
@@ -1772,6 +1813,9 @@ export default function App() {
           ? 'md:flex-row-reverse'
           : 'md:flex-row'
     } overflow-hidden nx-bg`}>
+      {!isStealth && !customWallpaper?.dataUrl && activeTab !== 'reels' && (
+        <ThemeGlassBackdrop themeId={effectiveTheme} />
+      )}
       {!isStealth && !isFullScreenTab && customWallpaper?.dataUrl && (
         <div
           className="fixed inset-0 z-0 pointer-events-none bg-cover bg-center"
@@ -1784,7 +1828,7 @@ export default function App() {
           />
         </div>
       )}
-      {!isStealth && appEffect !== 'none' && (
+      {!isStealth && appEffect !== 'none' && activeTab !== 'reels' && (
         <div className="fixed inset-0 z-20 pointer-events-none overflow-hidden" aria-hidden="true">
           <ChatEffects effect={appEffect} />
         </div>
@@ -1871,11 +1915,13 @@ export default function App() {
               const groupLabel = !isRailLayout && user.role === 'user'
                 ? item.id === 'home'
                   ? 'Connect'
-                  : item.id === 'music'
-                    ? 'Media & Play'
+                  : item.id === 'reels'
+                    ? 'Watch & Listen'
                     : item.id === 'together'
-                      ? 'Space & System'
-                      : null
+                      ? 'Space & Memories'
+                      : (item.id === 'nexeco' || (item.id === 'activity' && !user.nexecoAllowed) || (item.id === 'settings' && !user.nexecoAllowed && !user.activityAllowed))
+                        ? 'System'
+                        : null
                 : null;
               return (
                 <div key={item.id}>
@@ -1995,13 +2041,13 @@ export default function App() {
             })}
             <button
               type="button"
-              onClick={() => setShowMobileMore(true)}
-              title="More"
+              onClick={() => setActiveTab('reels')}
+              title="Reels"
               className={`p-2.5 rounded-xl transition-all ${
-                showMobileMore ? 'nx-accent-bg shadow-sm' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/10'
+                activeTab === 'reels' ? 'nx-accent-bg shadow-sm' : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/10'
               }`}
             >
-              <MoreHorizontal className="h-4 w-4" />
+              <Film className="h-4 w-4" />
             </button>
           </div>
           <div className="flex flex-col items-center gap-1.5">
@@ -2111,13 +2157,13 @@ export default function App() {
             })}
             <button
               type="button"
-              onClick={() => setShowMobileMore(true)}
+              onClick={() => setActiveTab('reels')}
               className={`flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-semibold shrink-0 ${
-                showMobileMore ? 'nx-accent-bg shadow-xs' : 'nx-text-muted'
+                activeTab === 'reels' ? 'nx-accent-bg shadow-xs' : 'nx-text-muted'
               }`}
             >
-              <MoreHorizontal className="h-3.5 w-3.5" />
-              <span>More</span>
+              <Film className="h-3.5 w-3.5" />
+              <span>Reels</span>
             </button>
           </div>
           <div className="flex items-center gap-1 shrink-0 pl-1 border-l border-[var(--nx-border)]">
@@ -2202,6 +2248,24 @@ export default function App() {
         )}
         {user.role === 'user' && activeTab === 'chat' && <ChatView currentUser={user} onBack={() => setActiveTab('home')} onOpenCalls={() => setActiveTab('calls')} />}
         {user.role === 'user' && activeTab === 'calls' && <NexCallHistoryView currentUser={user} />}
+        {user.role === 'user' && activeTab === 'journey' && <JourneyView currentUser={user} onBack={() => setActiveTab('home')} />}
+        {user.role === 'user' && activeTab === 'reels' && (
+          <ReelsView
+            currentUser={user}
+            onBack={() => setActiveTab('home')}
+            onShareVideo={handleShareVideoToChat}
+            onShareToChat={async (text) => {
+              try {
+                await apiFetch('/api/messages', { method: 'POST', body: JSON.stringify({ body: text }) });
+                return true;
+              } catch {
+                try { navigator.clipboard?.writeText(text); } catch {}
+                setActiveTab('chat');
+                return false;
+              }
+            }}
+          />
+        )}
         {user.role === 'user' && user.activityAllowed && activeTab === 'activity' && (
           <ActivityView onBack={() => setActiveTab('home')} />
         )}
@@ -2292,6 +2356,7 @@ export default function App() {
           />
         )}
         {user.role === 'user' && activeTab === 'jellyfin' && <JellyfinView currentUser={user} />}
+        {user.role === 'user' && activeTab === 'gallery' && <GalleryView currentUser={user} onBack={() => setActiveTab('home')} />}
         {user.role === 'user' && activeTab === 'cloud-files' && <CloudFilesView user={user} />}
         {user.role === 'user' && activeTab === 'nextcloud' && <NextcloudView onBack={() => setActiveTab('home')} />}
         {user.role === 'user' && activeTab === 'admin-chat' && <AdminChatView currentUser={user} onBack={() => setActiveTab('home')} />}
@@ -2324,7 +2389,7 @@ export default function App() {
           />
         )}
         {user.role === 'user' && activeTab === 'games' && <GamesView currentUser={user} />}
-        {user.role === 'user' && activeTab === 'plans' && <PlansView />}
+        {user.role === 'user' && activeTab === 'plans' && <PlansView currentUser={user} />}
         {user.role === 'user' && activeTab === 'collections' && <CollectionsView currentUser={user} />}
         {user.role === 'user' && activeTab === 'together' && <TogetherView currentUser={user} />}
         {user.role === 'user' && activeTab === 'settings' && (
@@ -2640,6 +2705,8 @@ export default function App() {
           activeMusicPlayer={activeMusicPlayer}
           onOpenMusic={() => setActiveTab('music')}
           onOpenChat={() => setActiveTab('chat')}
+          activeTab={activeTab}
+          onOpenPlans={() => setActiveTab('plans')}
         />
       )}
 
@@ -2721,7 +2788,12 @@ export default function App() {
                 >
                   <span className="relative inline-flex">
                     {renderServiceIconBadge(item.id, Icon, { active, size: 'md' })}
-                    {item.id === 'chat' && unreadChatCount > 0 && (
+                    {item.id === 'calls' && missedCallsCount > 0 && (
+                    <span className="ml-auto px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                      {missedCallsCount}
+                    </span>
+                  )}
+                  {item.id === 'chat' && unreadChatCount > 0 && (
                       <span className="absolute -top-1 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none flex items-center justify-center ring-2 ring-[var(--nx-surface,#0d0d12)] shadow-sm">
                         {unreadChatCount > 9 ? '9+' : unreadChatCount}
                       </span>
@@ -2733,13 +2805,13 @@ export default function App() {
             {user.role === 'user' && (
               <button
                 type="button"
-                onClick={() => setShowMobileMore(true)}
-                title="More"
+                onClick={() => setActiveTab('reels')}
+                title="Reels"
                 className={`group p-1.5 rounded-full transition-all shrink-0 ${
-                  showMobileMore ? 'ring-2 ring-white/40 scale-110' : 'hover:bg-black/5 dark:hover:bg-white/10'
+                  activeTab === 'reels' ? 'ring-2 ring-white/40 scale-110' : 'hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
-                {renderServiceIconBadge('more', MoreHorizontal, { active: showMobileMore, size: 'md' })}
+                {renderServiceIconBadge('reels', Film, { active: activeTab === 'reels', size: 'md' })}
               </button>
             )}
             <span className="h-5 w-px bg-[var(--nx-border)] mx-0.5 shrink-0" />
@@ -2800,18 +2872,16 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setShowMobileMore(true)}
+            onClick={() => setActiveTab('reels')}
             className={`group flex flex-col items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold transition-all ${
-              activeTab === 'nexai' || activeTab === 'calls' || activeTab === 'activity' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'cloud-files' || activeTab === 'nextcloud' || activeTab === 'admin-chat' || activeTab === 'security' || activeTab === 'settings' || showMobileMore
-                ? 'text-[var(--nx-text)]'
-                : 'nx-text-muted'
+              activeTab === 'reels' ? 'text-[var(--nx-text)]' : 'nx-text-muted'
             }`}
           >
-            {renderServiceIconBadge('more', MoreHorizontal, {
-              active: activeTab === 'nexai' || activeTab === 'calls' || activeTab === 'activity' || activeTab === 'together' || activeTab === 'plans' || activeTab === 'jellyfin' || activeTab === 'games' || activeTab === 'collections' || activeTab === 'cloud-files' || activeTab === 'nextcloud' || activeTab === 'admin-chat' || activeTab === 'security' || activeTab === 'settings' || showMobileMore,
+            {renderServiceIconBadge('reels', Film, {
+              active: activeTab === 'reels',
               size: 'md'
             })}
-            <span>More</span>
+            <span>Reels</span>
           </button>
         </nav>
         )
@@ -2913,41 +2983,44 @@ export default function App() {
                 <nav className="space-y-4">
                   {[
                     {
-                      title: 'Core & AI',
+                      title: 'Connect',
                       items: [
                         { id: 'home', label: 'Home', icon: Home },
                         { id: 'chat', label: 'Chat', icon: MessageSquare, badge: unreadChatCount > 0 ? (unreadChatCount > 9 ? '9+' : String(unreadChatCount)) : null },
+                        { id: 'calls', label: 'Calls', icon: Phone },
                         { id: 'nexai', label: 'NexAI', icon: Sparkles },
-                        { id: 'calls', label: 'Call Logs', icon: Phone },
-                        ...(user.activityAllowed ? [{ id: 'activity', label: 'Partner Activity', icon: Eye }] : [])
+                        ...(user.activityAllowed ? [{ id: 'activity', label: 'Activity', icon: Eye }] : [])
                       ]
                     },
                     {
-                      title: 'Media & Play',
+                      title: 'Watch & Listen',
                       items: [
+                        { id: 'reels', label: 'Reels', icon: Film },
                         { id: 'music', label: 'NexTune', icon: Disc3 },
                         { id: 'nextube', label: 'Nextube', icon: Tv },
                         { id: 'jellyfin', label: 'Jellyfin', icon: Film },
-                        { id: 'games', label: 'Couple Games', icon: Gamepad2 }
+                        { id: 'games', label: 'Games', icon: Gamepad2 }
                       ]
                     },
                     {
-                      title: 'Your Space & Tools',
+                      title: 'Space & Memories',
                       items: [
                         { id: 'together', label: 'Together', icon: Heart },
-                        { id: 'plans', label: 'Plans & Bucket List', icon: Calendar },
+                        { id: 'journey', label: 'Journey', icon: Sparkles },
+                        { id: 'plans', label: 'Plans', icon: Calendar },
                         { id: 'collections', label: 'Collections', icon: LayoutGrid },
-                        { id: 'cloud-files', label: 'Cloud Files (B2)', icon: Cloud },
-                        { id: 'nextcloud', label: 'Nextcloud Drive', icon: Cloud },
-                        ...((user.role === 'admin' || user.nexecoAllowed) ? [{ id: 'nexeco', label: 'NexEco', icon: Layers }] : []),
-                        { id: 'admin-chat', label: 'Admin Support', icon: Shield }
+                        { id: 'gallery', label: 'Gallery', icon: Images },
+                        { id: 'cloud-files', label: 'Cloud Files', icon: Cloud },
+                        { id: 'nextcloud', label: 'Nextcloud', icon: Cloud }
                       ]
                     },
                     {
-                      title: 'Account & System',
+                      title: 'System',
                       items: [
+                        ...((user.role === 'admin' || user.nexecoAllowed) ? [{ id: 'nexeco', label: 'NexEco', icon: Layers }] : []),
+                        { id: 'admin-chat', label: 'Admin Support', icon: Shield },
                         { id: 'security', label: 'Security', icon: ShieldCheck },
-                        { id: 'settings', label: 'Settings & Privacy', icon: Settings }
+                        { id: 'settings', label: 'Settings', icon: Settings }
                       ]
                     }
                   ].map((group) => (
@@ -3087,6 +3160,9 @@ export default function App() {
                 { id: 'games', label: 'Games', icon: Gamepad2, color: 'text-pink-500 bg-pink-500/10' },
                 { id: 'collections', label: 'Collections', icon: LayoutGrid, color: 'text-sky-500 bg-sky-500/10' },
                 ...((user.role === 'admin' || user.nexecoAllowed) ? [{ id: 'nexeco', label: 'NexEco', icon: Layers, color: 'text-sky-400 bg-sky-500/10' }] : []),
+                { id: 'journey', label: 'Journey', icon: Sparkles, color: 'text-violet-400 bg-violet-500/10' },
+                { id: 'reels', label: 'Reels', icon: Film, color: 'text-pink-400 bg-pink-500/10' },
+                { id: 'gallery', label: 'Gallery', icon: Images, color: 'text-pink-400 bg-pink-500/10' },
                 { id: 'cloud-files', label: 'Cloud Files', icon: Cloud, color: 'text-sky-400 bg-sky-500/10' },
                 { id: 'nextcloud', label: 'Nextcloud', icon: Cloud, color: 'text-cyan-500 bg-cyan-500/10' },
                 { id: 'admin-chat', label: 'Admin Chat', icon: Shield, color: 'text-violet-400 bg-violet-500/10' },

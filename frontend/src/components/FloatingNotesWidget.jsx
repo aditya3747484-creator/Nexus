@@ -17,6 +17,7 @@ import {
   SkipForward,
   Disc3,
   StickyNote,
+  Bell,
   ExternalLink,
   MessageSquare,
   Volume2,
@@ -26,6 +27,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
+import { getLocalQueue, removeFromLocalQueue, clearLocalQueue, subscribeLocalQueue } from '../utils/musicQueue.js';
 import { resolveApiUrl } from '../utils/serverConfig.js';
 import { loadE2eeState, encryptText, decryptText, isEncryptedPayload } from '../utils/e2ee.js';
 import AddToPlaylistMenu from './AddToPlaylistMenu.jsx';
@@ -306,8 +308,136 @@ export default function FloatingNotesWidget({
   onPlayTrack,
   activeMusicPlayer = 'original',
   onOpenMusic,
-  onOpenChat
+  onOpenChat,
+  activeTab = 'home',
+  onOpenPlans
 }) {
+  const isInChatTab = activeTab === 'chat';
+  const isInReelsTab = activeTab === 'reels';
+  const [hubNotifications, setHubNotifications] = useState([]);
+  const [unreadAlertsCount, setUnreadAlertsCount] = useState(0);
+  const lastSeenNotifKey = `nexus_hub_seen_notif_${currentUser?.id || 'me'}`;
+
+  useEffect(() => {
+    let active = true;
+    const syncAlerts = (list, { announce = false } = {}) => {
+      if (!active || !Array.isArray(list)) return;
+      setHubNotifications(list);
+      let seenId = '';
+      try { seenId = localStorage.getItem(lastSeenNotifKey) || ''; } catch {}
+      if (!seenId) {
+        setUnreadAlertsCount(Math.min(list.length, 99));
+      } else {
+        const idx = list.findIndex((n) => n.id === seenId);
+        const slice = idx === -1 ? list : list.slice(0, idx);
+        setUnreadAlertsCount(Math.min(slice.length, 99));
+      }
+      if (announce && list[0] && list[0].text) {
+        const kindLabel = list[0].kind === 'journey' ? 'Journey' : list[0].kind === 'journal' ? 'Journal' : list[0].kind === 'todo' ? 'To-Do' : list[0].kind === 'reminder' ? 'Reminder' : 'Plan';
+        try {
+          window.dispatchEvent(new CustomEvent('nexus:hub-speech', { detail: { text: `🔔 ${kindLabel}: ${list[0].text}` } }));
+        } catch {}
+      }
+    };
+
+    apiFetch('/api/space/planner')
+      .then((res) => syncAlerts(res?.planner?.notifications || []))
+      .catch(() => {
+        try {
+          const cached = JSON.parse(localStorage.getItem('nexus_planner_cache_v1') || 'null');
+          if (cached?.notifications) syncAlerts(cached.notifications);
+        } catch {}
+      });
+
+    const sock = getSocket();
+    const onPlannerUpdated = (payload) => {
+      if (payload?.planner?.notifications) {
+        syncAlerts(payload.planner.notifications, { announce: true });
+      }
+    };
+    const onLocalPlannerUpdated = (e) => {
+      if (e?.detail?.planner?.notifications) {
+        syncAlerts(e.detail.planner.notifications, { announce: Boolean(e?.detail?.notif) });
+      }
+    };
+    const onJournalCreated = (payload) => {
+      const entry = payload?.entry;
+      if (!entry?.title) return;
+      const item = {
+        id: `journal-${entry.id || Date.now()}`,
+        kind: 'journal',
+        text: `Journal: ${entry.title}`,
+        byName: entry.author_name || 'Journal',
+        byId: entry.author_id || null,
+        createdAt: entry.created_at || new Date().toISOString()
+      };
+      setHubNotifications((prev) => {
+        const next = [item, ...prev.filter((x) => x.id !== item.id)].slice(0, 50);
+        syncAlerts(next, { announce: true });
+        return next;
+      });
+    };
+
+    apiFetch('/api/space/journal')
+      .then((res) => {
+        const entries = Array.isArray(res?.entries) ? res.entries.slice(0, 6) : [];
+        if (!entries.length) return;
+        const jItems = entries.map((entry) => ({
+          id: `journal-${entry.id}`,
+          kind: 'journal',
+          text: `Journal: ${entry.title || 'New entry'}`,
+          byName: entry.author_name || 'Journal',
+          byId: entry.author_id || null,
+          createdAt: entry.created_at || new Date().toISOString()
+        }));
+        setHubNotifications((prev) => {
+          const merged = [...prev];
+          for (const ji of jItems) {
+            if (!merged.some((x) => x.id === ji.id)) merged.push(ji);
+          }
+          merged.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+          return merged.slice(0, 50);
+        });
+      })
+      .catch(() => {});
+
+    sock?.on('planner:updated', onPlannerUpdated);
+    const onJourneyUpdated = (payload) => {
+      if (payload?.updatedBy === currentUser?.id) return;
+      const list = Array.isArray(payload?.journeys) ? payload.journeys : [];
+      const first = list[0];
+      const item = {
+        id: `journey-${payload?.updatedAt || Date.now()}`,
+        kind: 'journey',
+        text: first?.name ? `Journey updated: ${first.name}` : 'Journey updated!',
+        byName: 'Partner',
+        byId: payload?.updatedBy || null,
+        createdAt: payload?.updatedAt || new Date().toISOString()
+      };
+      setHubNotifications((prev) => {
+        const next = [item, ...prev.filter((x) => x.id !== item.id)].slice(0, 50);
+        syncAlerts(next, { announce: true });
+        return next;
+      });
+    };
+
+    sock?.on('space:journal_created', onJournalCreated);
+    sock?.on('journey:updated', onJourneyUpdated);
+    window.addEventListener('nexus:planner-updated', onLocalPlannerUpdated);
+    return () => {
+      active = false;
+      sock?.off('planner:updated', onPlannerUpdated);
+      sock?.off('space:journal_created', onJournalCreated);
+      sock?.off('journey:updated', onJourneyUpdated);
+      window.removeEventListener('nexus:planner-updated', onLocalPlannerUpdated);
+    };
+  }, [currentUser?.id, lastSeenNotifKey]);
+
+  const markAlertsRead = () => {
+    const newestId = hubNotifications[0]?.id || '';
+    try { if (newestId) localStorage.setItem(lastSeenNotifKey, newestId); } catch {}
+    setUnreadAlertsCount(0);
+  };
   const [open, setOpen] = useState(false);
   const [hubSkinId, setHubSkinId] = useState(() => loadHubSkin(currentUser?.id));
   const [skinBurst, setSkinBurst] = useState(false);
@@ -410,7 +540,7 @@ export default function FloatingNotesWidget({
     if (emotionTimerRef.current) clearTimeout(emotionTimerRef.current);
   }, []);
 
-  const [hubTab, setHubTab] = useState('notes'); // 'notes' | 'music'
+  const [hubTab, setHubTab] = useState('chat'); // 'chat' | 'music' | 'alerts' | 'activity' | 'notes' | 'sounds'
   const [pos, setPos] = useState(() => {
     try {
       const saved = localStorage.getItem('nexus_floating_btn_pos');
@@ -450,6 +580,8 @@ export default function FloatingNotesWidget({
   const [editText, setEditText] = useState('');
   const [quickTracks, setQuickTracks] = useState([]);
   const [musicToast, setMusicToast] = useState('');
+  const [hubQueue, setHubQueue] = useState(() => getLocalQueue());
+  useEffect(() => subscribeLocalQueue(setHubQueue), []);
   const [chatMsgs, setChatMsgs] = useState([]);
   const [chatBodies, setChatBodies] = useState({});
   const [chatDraft, setChatDraft] = useState('');
@@ -469,8 +601,8 @@ export default function FloatingNotesWidget({
             const meta = HUB_EMOTIONS[next] || HUB_EMOTIONS.happy;
             const line = meta.lines[Math.floor(Math.random() * meta.lines.length)];
             showTempSpeech(`${meta.emoji} ${line}`, 3600);
-            // Small unpredictable chance that FURIOUS actually fires the full-screen attack!
-            if (next === 'furious' && Math.random() < 0.45) {
+            // Never fire full-screen attack FX while user is inside Chat
+            if (next === 'furious' && !isInChatTab && Math.random() < 0.45) {
               triggerUltimateFX(hubSkinId, `${meta.emoji} ${line}`);
             }
           }
@@ -484,12 +616,21 @@ export default function FloatingNotesWidget({
       alive = false;
       if (emotionTimerRef.current) clearTimeout(emotionTimerRef.current);
     };
-  }, [hubSkinId, open, unreadChatCount, showTempSpeech, triggerUltimateFX]);
+  }, [hubSkinId, open, unreadChatCount, isInChatTab, showTempSpeech, triggerUltimateFX]);
 
-  // Auto-react when unread notifications arrive: point to Chat, and unleash ultimate FX if > 3!
+  // Clear unread chat notifications immediately whenever user enters Chat
   useEffect(() => {
-    if (unreadChatCount <= 0) {
+    if (isInChatTab) {
+      setUnreadChatCount(0);
       lastUltimateUnreadRef.current = 0;
+      setScreenFxSkin(null);
+    }
+  }, [isInChatTab]);
+
+  // Auto-react when unread notifications arrive (never inside Chat!)
+  useEffect(() => {
+    if (isInChatTab || unreadChatCount <= 0) {
+      if (unreadChatCount <= 0) lastUltimateUnreadRef.current = 0;
       return;
     }
     if (unreadChatCount > 3 && unreadChatCount !== lastUltimateUnreadRef.current) {
@@ -501,7 +642,7 @@ export default function FloatingNotesWidget({
       const line = meta.chatLines[(unreadChatCount - 1) % meta.chatLines.length];
       showTempSpeech(line, 3200);
     }
-  }, [unreadChatCount, hubSkinId, triggerUltimateFX, showTempSpeech]);
+  }, [unreadChatCount, hubSkinId, isInChatTab, triggerUltimateFX, showTempSpeech]);
   const [hasNewPartnerNote, setHasNewPartnerNote] = useState(false);
   const [partnerNoteToast, setPartnerNoteToast] = useState('');
   const partnerNoteTimerRef = useRef(null);
@@ -896,11 +1037,28 @@ export default function FloatingNotesWidget({
       setHubTab('notes');
       setOpen(true);
     };
+    const onHubSpeech = (e) => {
+      if (e?.detail?.text) {
+        showTempSpeech(e.detail.text, 4200);
+      }
+    };
+    const onGlobalKey = (e) => {
+      if (e.altKey && (e.key === 'h' || e.key === 'H')) {
+        e.preventDefault();
+        setOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
     window.addEventListener('resize', onResize);
     window.addEventListener('nexus:open-notes', onOpenNotes);
+    window.addEventListener('nexus:hub-speech', onHubSpeech);
+    window.addEventListener('keydown', onGlobalKey);
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('nexus:open-notes', onOpenNotes);
+      window.removeEventListener('nexus:hub-speech', onHubSpeech);
+      window.removeEventListener('keydown', onGlobalKey);
     };
   }, []);
 
@@ -1033,7 +1191,7 @@ export default function FloatingNotesWidget({
 
   return (
     <>
-      <HubSkinScreenFX skinId={screenFxSkin} onDone={() => setScreenFxSkin(null)} />
+      <HubSkinScreenFX skinId={(isInChatTab || isInReelsTab) ? null : screenFxSkin} onDone={() => setScreenFxSkin(null)} />
       {/* Global Draggable Floating Cat (no button box — click to open Cat Hub, drag to move anywhere) */}
       <div
         ref={btnRef}
@@ -1059,14 +1217,14 @@ export default function FloatingNotesWidget({
       >
         <HubMascotAvatar
           skinId={hubSkinId}
-          playingWithBall={unreadChatCount > 0 || hasNewPartnerNote}
-          musicPlaying={isPlaying}
-          burstActive={skinBurst}
-          angry={skinAngry}
-          emotion={skinEmotion}
-          unreadCount={unreadChatCount}
-          speechText={skinSpeech}
-          pointToChat={unreadChatCount > 0 && !open}
+          playingWithBall={!isInReelsTab && ((!isInChatTab && unreadChatCount > 0) || hasNewPartnerNote)}
+          musicPlaying={!isInReelsTab && isPlaying}
+          burstActive={!isInReelsTab && skinBurst}
+          angry={!isInReelsTab && skinAngry}
+          emotion={isInReelsTab ? 'idle' : skinEmotion}
+          unreadCount={isInChatTab ? 0 : unreadChatCount}
+          speechText={isInReelsTab ? '' : skinSpeech}
+          pointToChat={!isInChatTab && !isInReelsTab && unreadChatCount > 0 && !open}
           anchorRef={btnRef}
         />
         <button
@@ -1082,12 +1240,12 @@ export default function FloatingNotesWidget({
         <span className="pointer-events-none absolute -bottom-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-0.5 rounded-full bg-black/70 text-[9px] font-semibold tracking-wide text-amber-200 opacity-0 group-hover:opacity-100 transition-opacity duration-200 backdrop-blur-xs">
           {activeSkinMeta.name}
         </span>
-        {unreadChatCount > 0 ? (
-          <span className="pointer-events-none absolute -top-1 -right-0.5 min-w-[20px] h-[20px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-lg ring-2 ring-white/85 animate-bounce">
+        {!isInChatTab && unreadChatCount > 0 ? (
+          <span className={`pointer-events-none absolute -top-1 -right-0.5 min-w-[20px] h-[20px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-lg ring-2 ring-white/85 ${isInReelsTab ? "" : "animate-bounce"}`}>
             {unreadChatCount > 9 ? '9+' : unreadChatCount}
           </span>
         ) : hasNewPartnerNote ? (
-          <span className="pointer-events-none absolute -top-1.5 -right-1 px-1.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[9px] font-extrabold uppercase tracking-wide shadow-lg ring-1 ring-white/80 animate-bounce">
+          <span className={`pointer-events-none absolute -top-1.5 -right-1 px-1.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[9px] font-extrabold uppercase tracking-wide shadow-lg ring-1 ring-white/80 ${isInReelsTab ? "" : "animate-bounce"}`}>
             Note
           </span>
         ) : null}
@@ -1126,78 +1284,154 @@ export default function FloatingNotesWidget({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-3xl nx-surface border border-[var(--nx-border)] shadow-2xl overflow-hidden animate-modal-in flex flex-col max-h-[84vh]"
           >
-            {/* Header + Tabs */}
-            <div className="px-4 py-3 border-b border-[var(--nx-border)] flex items-center justify-between gap-2">
-              <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar">
+            {/* Header + Tabs (exact order: Chat, Music, Alerts, Live View, Notes, Sounds) */}
+            <div className="px-3.5 py-2.5 border-b border-[var(--nx-border)] flex items-center justify-between gap-2">
+              <div
+                role="tablist"
+                aria-label="Nexus Hub sections"
+                className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar"
+                onKeyDown={(e) => {
+                  const order = currentUser?.activityAllowed
+                    ? ['chat', 'music', 'alerts', 'activity', 'notes', 'sounds']
+                    : ['chat', 'music', 'alerts', 'notes', 'sounds'];
+                  const curIdx = Math.max(0, order.indexOf(hubTab));
+                  let nextIdx = curIdx;
+                  if (e.key === 'ArrowRight') nextIdx = (curIdx + 1) % order.length;
+                  else if (e.key === 'ArrowLeft') nextIdx = (curIdx - 1 + order.length) % order.length;
+                  else if (e.key === 'Home') nextIdx = 0;
+                  else if (e.key === 'End') nextIdx = order.length - 1;
+                  else return;
+                  e.preventDefault();
+                  const nextTab = order[nextIdx];
+                  setHubTab(nextTab);
+                  if (nextTab === 'alerts') markAlertsRead();
+                  e.currentTarget.querySelector(`[data-hub-tab="${nextTab}"]`)?.focus();
+                }}
+              >
                 <button
                   type="button"
-                  onClick={() => setHubTab('notes')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                    hubTab === 'notes'
-                      ? 'nx-accent-bg'
-                      : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
-                  }`}
-                >
-                  <StickyNote className="h-3.5 w-3.5" />
-                  Notes
-                  {hasNewPartnerNote && <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHubTab('music')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                    hubTab === 'music'
-                      ? 'nx-accent-bg'
-                      : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
-                  }`}
-                >
-                  <Music className="h-3.5 w-3.5" />
-                  Music
-                  {isPlaying && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHubTab('sounds')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                    hubTab === 'sounds'
-                      ? 'nx-accent-bg'
-                      : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
-                  }`}
-                >
-                  <Volume2 className="h-3.5 w-3.5" />
-                  <span>Sounds</span>
-                </button>
-                <button
-                  type="button"
+                  role="tab"
+                  data-hub-tab="chat"
+                  aria-selected={hubTab === 'chat'}
+                  aria-label={unreadChatCount > 0 ? `Chat, ${unreadChatCount} unread` : 'Chat'}
+                  tabIndex={hubTab === 'chat' ? 0 : -1}
                   onClick={() => setHubTab('chat')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[34px] rounded-xl text-xs font-semibold shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                     hubTab === 'chat'
                       ? 'nx-accent-bg'
                       : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
                   }`}
                 >
-                  <MessageSquare className="h-3.5 w-3.5" />
-                  Chat
+                  <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Chat</span>
                   {unreadChatCount > 0 && (
                     <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold">
                       {unreadChatCount}
                     </span>
                   )}
                 </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  data-hub-tab="music"
+                  aria-selected={hubTab === 'music'}
+                  aria-label={isPlaying ? 'Music, currently playing' : 'Music'}
+                  tabIndex={hubTab === 'music' ? 0 : -1}
+                  onClick={() => setHubTab('music')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[34px] rounded-xl text-xs font-semibold shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                    hubTab === 'music'
+                      ? 'nx-accent-bg'
+                      : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                >
+                  <Music className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Music</span>
+                  {isPlaying && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />}
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  data-hub-tab="alerts"
+                  aria-selected={hubTab === 'alerts'}
+                  aria-label={unreadAlertsCount > 0 ? `Alerts, ${unreadAlertsCount} unread` : 'Alerts'}
+                  tabIndex={hubTab === 'alerts' ? 0 : -1}
+                  onClick={() => {
+                    setHubTab('alerts');
+                    markAlertsRead();
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[34px] rounded-xl text-xs font-semibold shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                    hubTab === 'alerts'
+                      ? 'nx-accent-bg'
+                      : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                >
+                  <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Alerts</span>
+                  {unreadAlertsCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-zinc-950 text-[10px] font-bold">
+                      {unreadAlertsCount}
+                    </span>
+                  )}
+                </button>
+
                 {currentUser?.activityAllowed && (
                   <button
                     type="button"
+                    role="tab"
+                    data-hub-tab="activity"
+                    aria-selected={hubTab === 'activity'}
+                    aria-label="Live View"
+                    tabIndex={hubTab === 'activity' ? 0 : -1}
                     onClick={() => setHubTab('activity')}
-                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 transition-colors ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[34px] rounded-xl text-xs font-semibold shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                       hubTab === 'activity'
                         ? 'nx-accent-bg'
                         : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
                     }`}
                   >
-                    <Eye className="h-3.5 w-3.5" />
-                    <span>Live</span>
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Live View</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  role="tab"
+                  data-hub-tab="notes"
+                  aria-selected={hubTab === 'notes'}
+                  aria-label={hasNewPartnerNote ? 'Notes, new partner note' : 'Notes'}
+                  tabIndex={hubTab === 'notes' ? 0 : -1}
+                  onClick={() => setHubTab('notes')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[34px] rounded-xl text-xs font-semibold shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                    hubTab === 'notes'
+                      ? 'nx-accent-bg'
+                      : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                >
+                  <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Notes</span>
+                  {hasNewPartnerNote && <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" aria-hidden="true" />}
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  data-hub-tab="sounds"
+                  aria-selected={hubTab === 'sounds'}
+                  aria-label="Sounds"
+                  tabIndex={hubTab === 'sounds' ? 0 : -1}
+                  onClick={() => setHubTab('sounds')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[34px] rounded-xl text-xs font-semibold shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                    hubTab === 'sounds'
+                      ? 'nx-accent-bg'
+                      : 'nx-text-muted hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                >
+                  <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sounds</span>
+                </button>
               </div>
 
               <button
@@ -1500,6 +1734,59 @@ export default function FloatingNotesWidget({
                   </div>
                 )}
 
+                {/* Live Up Next Queue (synced with NexTune) */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider nx-text-muted">
+                      Up Next Queue ({hubQueue.length})
+                    </span>
+                    {hubQueue.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => { clearLocalQueue(); setMusicToast('Queue cleared'); }}
+                        className="text-[11px] text-rose-400 hover:underline font-semibold"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  {hubQueue.length === 0 ? (
+                    <p className="text-[11px] nx-text-muted rounded-xl border border-dashed border-[var(--nx-border)] px-3 py-2.5 text-center">
+                      Queue is empty — tap <b>⋮ → Add to queue</b> in NexTune to line up songs!
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                      {hubQueue.map((q, idx) => (
+                        <div key={q.queueId} className="flex items-center gap-2 rounded-xl border border-[var(--nx-border)] nx-card px-2.5 py-2">
+                          <span className="text-[10px] font-bold nx-text-muted w-4 shrink-0">{idx + 1}</span>
+                          <div className="h-8 w-8 rounded-lg bg-violet-500/20 overflow-hidden shrink-0 flex items-center justify-center">
+                            {q.coverUrl ? <img src={q.coverUrl} alt="" className="w-full h-full object-cover" /> : <Music className="h-3.5 w-3.5 text-violet-400" />}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onPlayTrack?.(q.rawTrack || q, hubQueue.map((x) => x.rawTrack || x));
+                              removeFromLocalQueue(q.queueId);
+                            }}
+                            className="min-w-0 flex-1 text-left"
+                          >
+                            <div className="text-xs font-semibold truncate">{q.title}</div>
+                            <div className="text-[10px] nx-text-muted truncate">{q.artist}</div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeFromLocalQueue(q.queueId)}
+                            className="p-1 rounded-lg hover:bg-rose-500/20 text-rose-400 shrink-0"
+                            aria-label="Remove from queue"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-semibold uppercase tracking-wider nx-text-muted">
@@ -1560,6 +1847,68 @@ export default function FloatingNotesWidget({
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {hubTab === 'alerts' && (
+              <div className="p-4 space-y-3 overflow-y-auto max-h-[60vh]">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold">Updates &amp; Notifications</div>
+                    <div className="text-[10px] nx-text-muted">Calendar, To-Do List &amp; Reminder activity</div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {hubNotifications.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAlertsRead}
+                        className="px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.04] text-[10px] font-medium hover:bg-white/10"
+                      >
+                        Mark read
+                      </button>
+                    )}
+                    {onOpenPlans && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          onOpenPlans();
+                        }}
+                        className="px-2.5 py-1 rounded-lg nx-accent-bg text-[10px] font-semibold"
+                      >
+                        Open Plans
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {hubNotifications.length === 0 ? (
+                  <div className="py-10 text-center text-xs nx-text-muted">
+                    No updates yet. Any new To-Do, Reminder, or Calendar mark will appear here live!
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {hubNotifications.map((n) => (
+                      <div
+                        key={n.id}
+                        className="rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2.5 space-y-0.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                            {n.kind === 'todo' ? 'To-Do' : n.kind === 'reminder' ? 'Reminder' : 'Calendar'}
+                            {n.byName ? ` • ${n.byName}` : ''}
+                          </span>
+                          {n.createdAt && (
+                            <span className="text-[9px] nx-text-muted">
+                              {new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs leading-snug">{n.text}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
