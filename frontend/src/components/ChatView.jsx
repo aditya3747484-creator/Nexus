@@ -3025,14 +3025,25 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                       </a>
                     ))}
 
-                  {(msg.isDeleted || msg.body) && (
-                    <p className="whitespace-pre-wrap break-words leading-[1.32]">
-                      {!msg.isDeleted && decryptedMap[msg.id]?.locked && (
-                        <span className="inline-block mr-1 text-amber-400">🔒</span>
-                      )}
-                      {msg.isDeleted ? 'Message deleted' : renderMessageText(getDisplayBody(msg), isMine, isWhatsappTheme)}
-                    </p>
-                  )}
+                  {(msg.isDeleted || msg.body) && (() => {
+                    if (msg.isDeleted) {
+                      return <p className="whitespace-pre-wrap break-words leading-[1.32]">Message deleted</p>;
+                    }
+                    const rawBody = getDisplayBody(msg);
+                    const hasShortUrl = /https?:\/\/(?:www\.|m\.)?youtube\.com\/shorts\/[a-zA-Z0-9_-]{11}/i.test(rawBody);
+                    const cleanBody = hasShortUrl
+                      ? rawBody.replace(/https?:\/\/(?:www\.|m\.)?youtube\.com\/shorts\/[a-zA-Z0-9_-]{11}[^\s]*/gi, '').replace(/^🎬\s*/m, '').trim()
+                      : rawBody;
+                    if (hasShortUrl && !cleanBody) return null;
+                    return (
+                      <p className="whitespace-pre-wrap break-words leading-[1.32]">
+                        {decryptedMap[msg.id]?.locked && (
+                          <span className="inline-block mr-1 text-amber-400">🔒</span>
+                        )}
+                        {renderMessageText(cleanBody, isMine, isWhatsappTheme)}
+                      </p>
+                    );
+                  })()}
 
                   {!msg.isDeleted && msg.body && (() => {
                     const ytItems = extractYouTubeFromText(getDisplayBody(msg));
@@ -3062,24 +3073,33 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                                 setActiveYtItem(yt);
                               }
                             }}
-                            className="w-full text-left rounded-xl overflow-hidden border border-black/15 dark:border-white/15 bg-black/20 hover:bg-black/30 transition-colors group"
+                            className={`text-left rounded-2xl overflow-hidden border border-white/15 bg-black/30 hover:bg-black/40 transition-colors group ${
+                              yt.type === 'short' ? 'w-[200px] sm:w-[220px] block shadow-xl' : 'w-full'
+                            }`}
                           >
                             {yt.thumbnailUrl ? (
-                              <div className="relative aspect-video w-full bg-black/40 overflow-hidden">
+                              <div className={`relative w-full bg-black overflow-hidden ${yt.type === 'short' ? 'aspect-[9/16]' : 'aspect-video'}`}>
                                 <img
                                   src={yt.thumbnailUrl}
                                   alt="YouTube preview"
                                   loading="lazy"
                                   className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-200"
                                 />
-                                <div className="absolute inset-0 bg-black/25 flex items-center justify-center">
-                                  <span className="h-11 w-11 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent flex items-center justify-center">
+                                  <span className={`rounded-full text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform ${
+                                    yt.type === 'short' ? 'h-12 w-12 bg-black/55 border border-white/30 backdrop-blur-sm' : 'h-11 w-11 bg-rose-600'
+                                  }`}>
                                     <Play className="h-5 w-5 fill-current ml-0.5" />
                                   </span>
                                 </div>
-                                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-semibold">
-                                  {yt.type === 'short' ? 'YouTube Short' : yt.type === 'playlist' ? 'YouTube Playlist' : 'YouTube'}
+                                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/70 text-white text-[10px] font-bold tracking-wide">
+                                  {yt.type === 'short' ? 'Reel' : yt.type === 'playlist' ? 'YouTube Playlist' : 'YouTube'}
                                 </span>
+                                {yt.type === 'short' && (
+                                  <span className="absolute bottom-2 left-2 right-2 text-[11px] font-semibold text-white/95 line-clamp-2 drop-shadow">
+                                    Tap to watch Reel
+                                  </span>
+                                )}
                               </div>
                             ) : (
                               <div className="px-3 py-2 flex items-center gap-2 text-xs font-medium">
@@ -3089,7 +3109,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                             )}
                           </button>
                         ))}
-                        {ytItems[0]?.videoId && (
+                        {ytItems[0]?.videoId && ytItems[0]?.type !== 'short' && (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -3112,7 +3132,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                             <span>Play in Music Player</span>
                           </button>
                         )}
-                        {ytItems[0]?.videoId && (
+                        {ytItems[0]?.videoId && ytItems[0]?.type !== 'short' && (
                           <button
                             type="button"
                             onClick={(e) => {

@@ -59,6 +59,7 @@ const ADD_CATEGORIES = IG_CATEGORIES.filter((c) => c.id !== 'all');
 const SEEN_STORAGE_KEY = 'nexus_shorts_seen_v1';
 const SEEN_TITLES_KEY = 'nexus_shorts_seen_titles_v1';
 const LAST_REEL_KEY = 'nexus_shorts_last_v1';
+const LIKED_STORAGE_KEY = 'nexus_shorts_liked_v1';
 const ALGO_STORAGE_KEY = 'nexus_shorts_algo_v1';
 const MAX_STORED_SEEN = 5000;
 const MAX_STORED_TITLES = 600;
@@ -113,6 +114,21 @@ function loadSeenTitlesSet() {
 function saveSeenTitlesSet(set) {
   try {
     localStorage.setItem(SEEN_TITLES_KEY, JSON.stringify(Array.from(set).slice(-MAX_STORED_TITLES)));
+  } catch {}
+}
+
+function loadLikedReelsList() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(LIKED_STORAGE_KEY) || '[]');
+    return Array.isArray(arr) ? arr.filter((x) => x && x.vid) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLikedReelsList(list) {
+  try {
+    localStorage.setItem(LIKED_STORAGE_KEY, JSON.stringify(list.slice(0, 200)));
   } catch {}
 }
 
@@ -288,7 +304,8 @@ export default function ReelsView({ currentUser, onShareToChat, onShareVideo, on
   const [activeIdx, setActiveIdx] = useState(0);
   const [muted, setMuted] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
-  const [likedIds, setLikedIds] = useState(() => new Set());
+  const [likedReels, setLikedReels] = useState(() => loadLikedReelsList());
+  const [likedIds, setLikedIds] = useState(() => new Set(loadLikedReelsList().map((x) => x.vid)));
   const [savedColIds, setSavedColIds] = useState(() => new Set());
   const [showYtControls, setShowYtControls] = useState(true); // Keep YT Settings & Quality gear visible by default
   const [preloadAhead, setPreloadAhead] = useState(() => (isMobileViewport() ? PRELOAD_AHEAD_MOBILE : PRELOAD_AHEAD_PC));
@@ -789,10 +806,34 @@ export default function ReelsView({ currentUser, onShareToChat, onShareVideo, on
 
   const toggleLike = (item) => {
     const vid = item._vid || getYtVideoId(item);
+    if (!vid) return;
     setLikedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(vid)) { next.delete(vid); }
-      else { next.add(vid); applyAlgoSignal(item, 4); showToast('Saved to your For You taste!'); }
+      if (next.has(vid)) {
+        next.delete(vid);
+        setLikedReels((list) => {
+          const updated = list.filter((x) => x.vid !== vid);
+          saveLikedReelsList(updated);
+          return updated;
+        });
+      } else {
+        next.add(vid);
+        setLikedReels((list) => {
+          const entry = {
+            id: `liked-${vid}`,
+            kind: 'youtube',
+            vid,
+            url: `https://www.youtube.com/shorts/${vid}`,
+            title: item.title || 'YouTube Short',
+            senderLabel: 'Liked'
+          };
+          const updated = [entry, ...list.filter((x) => x.vid !== vid)];
+          saveLikedReelsList(updated);
+          return updated;
+        });
+        applyAlgoSignal(item, 8);
+        showToast('Liked! Showing more like this & saved.');
+      }
       return next;
     });
   };
@@ -923,9 +964,9 @@ export default function ReelsView({ currentUser, onShareToChat, onShareVideo, on
       : (SHORT_TOPICS.find((t) => t.id === topicId)?.label || '✨ For You');
 
     return (
-      <div className="relative flex-1 h-[100dvh] sm:h-full min-h-0 w-full flex flex-col bg-[#06060b] text-white overflow-hidden select-none">
+      <div className="relative flex-1 h-[100dvh] sm:h-full min-h-0 w-full flex flex-col bg-[#06060b] text-white overflow-hidden select-none pb-[env(safe-area-inset-bottom)]">
         {/* Dedicated Top Bar (2 clean rows on phone = ZERO overlap; 1 row on PC) */}
-        <div className="shrink-0 z-30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#0b0b12] border-b border-white/10">
+        <div className="shrink-0 z-30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 px-2.5 sm:px-3 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 bg-[#0b0b12] border-b border-white/10">
           <div className="flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
               {onBack && (
@@ -1198,7 +1239,7 @@ export default function ReelsView({ currentUser, onShareToChat, onShareVideo, on
                     )}
 
                     {/* MOBILE ONLY: clean IG/YT right-edge action rail + short caption safely above YT controls */}
-                    <div className="sm:hidden pointer-events-none absolute inset-x-0 bottom-16 px-3.5 pr-16">
+                    <div className="sm:hidden pointer-events-none absolute inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] px-3.5 pr-16">
                       <p className="text-[12px] font-semibold text-white line-clamp-2 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
                         {item.title || 'YouTube Short'}
                       </p>
@@ -1206,7 +1247,7 @@ export default function ReelsView({ currentUser, onShareToChat, onShareVideo, on
                         {item.channelTitle || 'YouTube Shorts'}
                       </p>
                     </div>
-                    <div className="sm:hidden absolute right-2.5 bottom-20 z-20 flex flex-col items-center gap-4">
+                    <div className="sm:hidden absolute right-2.5 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 flex flex-col items-center gap-3">
                       <button type="button" onClick={() => toggleLike(item)} className="flex flex-col items-center gap-0.5">
                         <span className="h-11 w-11 rounded-full bg-black/45 border border-white/15 flex items-center justify-center">
                           <Heart className={`h-5 w-5 ${isLiked ? 'text-rose-500 fill-rose-500' : 'text-white'}`} />
@@ -1339,99 +1380,100 @@ export default function ReelsView({ currentUser, onShareToChat, onShareVideo, on
 
         {colLoading ? (
           <div className="text-center py-12 text-xs nx-text-muted">Loading your saved reels…</div>
-        ) : colItems.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--nx-border)] nx-card p-8 text-center space-y-2">
-            <Bookmark className="h-9 w-9 mx-auto text-amber-400/60" />
-            <p className="text-sm font-semibold">No saved reels yet</p>
-            <p className="text-xs nx-text-muted">Tap the <strong>Bookmark</strong> button while watching any Short to save it here.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pb-20">
-            {colItems.map((saved) => (
-              <div key={saved.id} className="rounded-2xl border border-[var(--nx-border)] nx-card overflow-hidden flex flex-col">
-                {saved.vid ? (
-                  <button
-                    type="button"
-                    onClick={() => handlePlaySavedShort(saved)}
-                    className="relative aspect-[16/10] w-full bg-black overflow-hidden group text-left"
+        ) : (() => {
+          const seenVids = new Set(colItems.map((x) => x.vid).filter(Boolean));
+          const mergedSaved = [
+            ...colItems,
+            ...likedReels.filter((lr) => lr.vid && !seenVids.has(lr.vid))
+          ];
+          if (mergedSaved.length === 0) {
+            return (
+              <div className="rounded-2xl border border-[var(--nx-border)] nx-card p-8 text-center space-y-2">
+                <Bookmark className="h-9 w-9 mx-auto text-amber-400/60" />
+                <p className="text-sm font-semibold">No saved or liked reels yet</p>
+                <p className="text-xs nx-text-muted">Tap <strong>Like</strong> or <strong>Bookmark</strong> while watching any Short and it will appear right here in your grid.</p>
+              </div>
+            );
+          }
+          return (
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-1.5 sm:gap-2.5 pb-24">
+              {mergedSaved.map((saved) => {
+                const isLikedOnly = String(saved.id || '').startsWith('liked-');
+                return (
+                  <div
+                    key={saved.id}
+                    className="group relative aspect-[9/16] rounded-xl sm:rounded-2xl overflow-hidden bg-zinc-950 border border-white/10 shadow-md"
                   >
-                    <img
-                      src={`https://i.ytimg.com/vi/${saved.vid}/hqdefault.jpg`}
-                      alt={saved.title}
-                      className="w-full h-full object-cover opacity-85 group-hover:opacity-100"
-                      loading="lazy"
-                    />
-                    <div className="absolute inset-0 flex items-center justify-center bg-black/25 group-hover:bg-black/15">
-                      <span className="h-11 w-11 rounded-full bg-black/70 border border-white/25 flex items-center justify-center">
-                        <Play className="h-5 w-5 text-white fill-white ml-0.5" />
+                    <button
+                      type="button"
+                      onClick={() => saved.vid ? handlePlaySavedShort(saved) : window.open(saved.url, '_blank', 'noopener,noreferrer')}
+                      className="absolute inset-0 w-full h-full text-left"
+                    >
+                      {saved.vid ? (
+                        <img
+                          src={`https://i.ytimg.com/vi/${saved.vid}/hqdefault.jpg`}
+                          alt={saved.title}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover opacity-90 group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-rose-600/30 to-violet-700/30 p-2 text-center">
+                          <Film className="h-6 w-6 text-pink-300" />
+                          <span className="mt-1 text-[10px] font-semibold text-pink-200">IG Reel</span>
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <span className="h-9 w-9 rounded-full bg-black/55 border border-white/25 flex items-center justify-center text-white opacity-90 group-hover:scale-110 transition-transform">
+                          <Play className="h-4 w-4 fill-white ml-0.5" />
+                        </span>
+                      </div>
+                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-black/65 text-[9px] font-bold text-white flex items-center gap-0.5">
+                        {isLikedOnly ? <Heart className="h-2.5 w-2.5 text-rose-400 fill-rose-400" /> : <Bookmark className="h-2.5 w-2.5 text-amber-400 fill-amber-400" />}
                       </span>
-                    </div>
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/70 text-[10px] font-bold text-pink-300">
-                      YT Short
-                    </span>
-                  </button>
-                ) : (
-                  <div className="p-3 bg-gradient-to-br from-rose-500/15 to-violet-500/15 text-xs font-semibold text-pink-300 flex items-center gap-1.5">
-                    <Film className="h-4 w-4" /> Instagram Reel
-                  </div>
-                )}
-                <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold line-clamp-2">{saved.title}</p>
-                    <p className="text-[11px] nx-text-muted truncate mt-0.5">Saved by {saved.senderLabel}</p>
-                  </div>
-                  <div className="flex items-center justify-between gap-1.5">
-                    {saved.vid ? (
+                      <div className="absolute inset-x-0 bottom-0 p-1.5 sm:p-2">
+                        <p className="text-[10px] sm:text-[11px] font-semibold text-white line-clamp-2 leading-tight drop-shadow">
+                          {saved.title}
+                        </p>
+                      </div>
+                    </button>
+                    <div className="absolute top-1.5 right-1.5 z-10 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                       <button
                         type="button"
-                        onClick={() => handlePlaySavedShort(saved)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl nx-accent-bg text-[11px] font-bold"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (saved.vid) handleShareShort({ _vid: saved.vid, title: saved.title });
+                          else onShareToChat?.(`🎬 ${saved.title}\n${saved.url}`);
+                        }}
+                        className="p-1 rounded-full bg-black/70 border border-white/15 text-indigo-300 hover:bg-indigo-500/40"
+                        title="Share Reel"
                       >
-                        <Play className="h-3 w-3 fill-current" /> Watch
+                        <Share2 className="h-3 w-3" />
                       </button>
-                    ) : (
-                      <a
-                        href={saved.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl nx-accent-bg text-[11px] font-bold"
-                      >
-                        <ExternalLink className="h-3 w-3" /> Open
-                      </a>
-                    )}
-                    <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => saved.vid ? handleShareShort({ _vid: saved.vid, title: saved.title }) : onShareToChat?.(`🎬 ${saved.title}\n${saved.url}`)}
-                        className="p-1.5 rounded-xl nx-subtle hover:bg-indigo-500/20"
-                        title="Share to Chat"
-                      >
-                        <Share2 className="h-3.5 w-3.5 text-indigo-400" />
-                      </button>
-                      <a
-                        href={saved.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="p-1.5 rounded-xl nx-subtle hover:bg-white/15"
-                        title="Open Original"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveFromCollection(saved.id, saved.vid)}
-                        className="p-1.5 rounded-xl nx-subtle hover:bg-rose-500/20"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (isLikedOnly) {
+                            setLikedIds((prev) => { const n = new Set(prev); n.delete(saved.vid); return n; });
+                            setLikedReels((list) => { const u = list.filter((x) => x.vid !== saved.vid); saveLikedReelsList(u); return u; });
+                          } else {
+                            handleRemoveFromCollection(saved.id, saved.vid);
+                          }
+                        }}
+                        className="p-1 rounded-full bg-black/70 border border-white/15 text-rose-300 hover:bg-rose-500/40"
                         title="Remove"
                       >
-                        <Trash2 className="h-3.5 w-3.5 text-rose-400" />
+                        <Trash2 className="h-3 w-3" />
                       </button>
                     </div>
                   </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          );
+        })()}
       </div>
     );
   }
