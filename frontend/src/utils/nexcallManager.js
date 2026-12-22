@@ -1,4 +1,4 @@
-import { Room, RoomEvent, Track } from 'livekit-client';
+import { Room, RoomEvent, Track, ExternalE2EEKeyProvider, isE2EESupported } from 'livekit-client';
 import { loadCachedRelaySession, connectRelayWebSocket, DEFAULT_RELAY_URL } from './relayClient.js';
 import { apiFetch } from '../api/client.js';
 
@@ -35,6 +35,25 @@ function cleanupTemporarySessionData() {
   try {
     sessionStorage.removeItem(TEMP_SESSION_KEY);
   } catch {}
+}
+
+function readSharedChatE2eeKeyMaterial() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('nexus_e2ee_enabled_') && localStorage.getItem(k) === '1') {
+        const userId = k.replace('nexus_e2ee_enabled_', '');
+        const rawJwk = localStorage.getItem(`nexus_e2ee_jwk_${userId}`);
+        if (rawJwk) {
+          const jwk = JSON.parse(rawJwk);
+          if (jwk && typeof jwk.k === 'string' && jwk.k.length >= 16) {
+            return jwk.k;
+          }
+        }
+      }
+    }
+  } catch {}
+  return null;
 }
 
 class NexCallManager {
@@ -236,12 +255,42 @@ class NexCallManager {
     }
   }
 
-  async connectLiveKit({ livekitUrl, token, callType }) {
+  async connectLiveKit({ livekitUrl, token, callType, roomName = '' }) {
     await this.cleanupRoomOnly();
+
+    let e2eeActive = false;
+    let e2eeOpts = undefined;
+    let keyProvider = null;
+
+    const sharedKeyMaterial = readSharedChatE2eeKeyMaterial();
+    const canE2ee = Boolean(
+      sharedKeyMaterial &&
+      typeof Worker !== 'undefined' &&
+      (typeof isE2EESupported !== 'function' || isE2EESupported())
+    );
+
+    if (canE2ee) {
+      try {
+        keyProvider = new ExternalE2EEKeyProvider();
+        const worker = new Worker(
+          new URL('livekit-client/e2ee-worker', import.meta.url),
+          { type: 'module' }
+        );
+        const callSecret = `${sharedKeyMaterial}:${roomName || this.state.roomName || 'nexus-call'}`;
+        await keyProvider.setKey(callSecret);
+        e2eeOpts = { keyProvider, worker };
+        e2eeActive = true;
+      } catch (err) {
+        console.warn('NexCall E2EE setup skipped, falling back to DTLS-SRTP:', err);
+        e2eeOpts = undefined;
+        e2eeActive = false;
+      }
+    }
 
     const room = new Room({
       adaptiveStream: true,
-      dynacast: true
+      dynacast: true,
+      ...(e2eeOpts ? { e2ee: e2eeOpts } : {})
     });
     this.room = room;
 
@@ -290,6 +339,15 @@ class NexCallManager {
 
     await room.connect(livekitUrl, token);
 
+    if (e2eeActive && typeof room.setE2EEEnabled === 'function') {
+      try {
+        await room.setE2EEEnabled(true);
+      } catch (err) {
+        console.warn('setE2EEEnabled failed, continuing with Encrypted Transport:', err);
+        e2eeActive = false;
+      }
+    }
+
     // Ensure browser audio playback is unlocked on mobile & desktop
     await room.startAudio().catch(() => {});
 
@@ -314,7 +372,7 @@ class NexCallManager {
     }
 
     this.setState({
-      e2eeActive: false,
+      e2eeActive,
       muted: false,
       cameraEnabled: camOn,
       localVideoTrack: localVid,
@@ -361,7 +419,8 @@ class NexCallManager {
       await this.connectLiveKit({
         livekitUrl: data.livekitUrl,
         token: data.token,
-        callType
+        callType,
+        roomName: data.roomName || ''
       });
     } catch (err) {
       this.setState({ error: err.message || 'Could not start call', status: 'ended' });
@@ -393,7 +452,8 @@ class NexCallManager {
       await this.connectLiveKit({
         livekitUrl: data.livekitUrl,
         token: data.token,
-        callType: data.callType || this.state.callType
+        callType: data.callType || this.state.callType,
+        roomName: data.roomName || this.state.roomName || ''
       });
       this.setState({ status: 'connected' });
       this.startTimer();
@@ -502,11 +562,57 @@ class NexCallManager {
   async switchCamera() {
     if (!this.room || !this.state.cameraEnabled) return;
     const nextFacing = this.state.facingMode === 'user' ? 'environment' : 'user';
+    const localPub = Array.from(this.room.localParticipant.videoTrackPublications.values())[0];
+    const currentTrack = localPub?.track;
+
+    // Strategy 1: LiveKit restartTrack with exact facingMode (keeps sender alive smoothly)
+    if (currentTrack && typeof currentTrack.restartTrack === 'function') {
+      try {
+        await currentTrack.restartTrack({ facingMode: { exact: nextFacing } });
+        this.setState({ facingMode: nextFacing, localVideoTrack: currentTrack });
+        return;
+      } catch {}
+    }
+
+    // Strategy 2: Enumerate actual camera hardware IDs (fixes Android APK/WebView ignoring facingMode!)
     try {
-      await this.room.localParticipant.setCameraEnabled(false);
-      const pub = await this.room.localParticipant.setCameraEnabled(true, { facingMode: nextFacing });
+      const devices = navigator.mediaDevices?.enumerateDevices
+        ? await navigator.mediaDevices.enumerateDevices()
+        : [];
+      const cams = devices.filter((d) => d.kind === 'videoinput');
+      const curDeviceId = currentTrack?.mediaStreamTrack?.getSettings?.()?.deviceId;
+
+      let targetCam = null;
+      if (cams.length > 1) {
+        const wantBack = nextFacing === 'environment';
+        targetCam = cams.find((c) => {
+          const lbl = String(c.label || '').toLowerCase();
+          return wantBack
+            ? /back|rear|environment|camera 0/.test(lbl)
+            : /front|user|selfie|camera 1/.test(lbl);
+        });
+        if (!targetCam || (curDeviceId && targetCam.deviceId === curDeviceId)) {
+          const curIdx = cams.findIndex((c) => c.deviceId === curDeviceId);
+          targetCam = cams[(curIdx + 1) % cams.length];
+        }
+      }
+
+      // Release old camera cleanly and give Android hardware ~180ms to unlock it
+      await this.room.localParticipant.setCameraEnabled(false).catch(() => {});
+      await new Promise((r) => setTimeout(r, 180));
+
+      const opts = targetCam?.deviceId
+        ? { deviceId: { exact: targetCam.deviceId } }
+        : { facingMode: nextFacing };
+      const pub = await this.room.localParticipant.setCameraEnabled(true, opts);
       this.setState({ facingMode: nextFacing, localVideoTrack: pub?.track || null });
-    } catch {}
+    } catch {
+      // Strategy 3: Soft fallback so camera never gets stuck off
+      try {
+        const pub = await this.room.localParticipant.setCameraEnabled(true, { facingMode: nextFacing });
+        this.setState({ facingMode: nextFacing, localVideoTrack: pub?.track || null });
+      } catch {}
+    }
   }
 
 
