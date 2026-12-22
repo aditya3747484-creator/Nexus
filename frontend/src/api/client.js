@@ -75,6 +75,7 @@ export async function apiFetch(path, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(method);
   const isPublicAuth = path === '/api/auth/login' || path === '/api/auth/recovery/reset';
+  const usePrimary = Boolean(options.usePrimary);
 
   if (isMutation && !isPublicAuth && !csrfToken) {
     await refreshCsrfToken(usePrimary);
@@ -95,7 +96,6 @@ export async function apiFetch(path, options = {}) {
   };
 
   const knownOnline = getServerStatus().online;
-  const usePrimary = Boolean(options.usePrimary);
   const timeoutMs = options.timeoutMs ?? (knownOnline ? (method === 'GET' ? 9000 : 14000) : 4500);
 
   let res;
@@ -138,14 +138,23 @@ export async function apiFetch(path, options = {}) {
   }
 
   if (!res.ok) {
+    const isPasswordCheck =
+      path === '/api/auth/login' ||
+      path === '/api/auth/recovery/reset' ||
+      path === '/api/auth/change-password';
+    if (res.status === 401 && !isPasswordCheck && typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('nexus:session-expired', { detail: { path, status: 401 } }));
+      } catch {}
+    }
     const err = new Error(data?.error || `Request failed (${res.status})`);
     err.status = res.status;
     throw err;
   }
 
   if (path.startsWith('/api/') && !isJson) {
-    if (!(err?.name === 'AbortError' && options.signal?.aborted)) markServerOfflineMaybe();
     const err = new Error('API backend unavailable on this host');
+    markServerOfflineMaybe();
     err.status = 502;
     err.isNonJsonApi = true;
     throw err;

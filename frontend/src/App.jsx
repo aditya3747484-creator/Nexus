@@ -1057,7 +1057,34 @@ export default function App() {
     };
   }, [user?.id, user?.role, socketEpoch]);
 
-  const handleLogout = async () => {
+  // Force immediate logout whenever backend returns 401 or Socket.IO emits session:revoked
+  useEffect(() => {
+    const forceKick = () => {
+      try { setSessionToken(null); } catch {}
+      try { disconnectSocket(); } catch {}
+      try { localStorage.removeItem('nexus_last_tab'); } catch {}
+      setUser(null);
+      setActiveTab('home');
+    };
+    const onExpired = () => forceKick();
+    window.addEventListener('nexus:session-expired', onExpired);
+    const sock = getSocket();
+    const onRevoked = (payload) => {
+      if (!payload || payload.allOthers || payload.sid) {
+        // Re-verify immediately with server; if 401, apiFetch triggers forceKick
+        apiFetch('/api/auth/me').then((res) => {
+          if (!res?.authenticated) forceKick();
+        }).catch(() => {});
+      }
+    };
+    sock?.on('session:revoked', onRevoked);
+    return () => {
+      window.removeEventListener('nexus:session-expired', onExpired);
+      sock?.off('session:revoked', onRevoked);
+    };
+  }, [user?.id]);
+
+    const handleLogout = async () => {
     try {
       await apiFetch('/api/auth/logout', { method: 'POST' });
     } finally {
