@@ -116,7 +116,32 @@ export async function hydrateSessionUser(req, res, next) {
     let record = rows[0];
 
     // Cross-server failover: if session row isn't in Secondary DB yet, verify signed v2 token against users table
+    // SECURITY: NEVER resurrect a revoked session OR a token issued before a password change / mass revoke!
     if (!record && tokenInfo?.isV2 && tokenInfo?.userId) {
+      const revokedRow = await pool.query(
+        'SELECT is_revoked, expire FROM sessions WHERE sid = $1 LIMIT 1',
+        [sid]
+      ).catch(() => ({ rows: [] }));
+      if (revokedRow.rows[0]?.is_revoked || (revokedRow.rows[0]?.expire && new Date(revokedRow.rows[0].expire).getTime() <= Date.now())) {
+        if (req.session) req.session.destroy(() => {});
+        res.clearCookie(env.sessionCookieName);
+        return next();
+      }
+      const ttlMs = (env.sessionTtlDays || 30) * 24 * 60 * 60 * 1000;
+      const approxIssuedAtMs = Number(tokenInfo.exp || 0) - ttlMs;
+      const lastRevokeRes = await pool.query(
+        `SELECT MAX(created_at) AS cutoff
+         FROM audit_logs
+         WHERE (actor_id = $1::uuid OR target_id = $2::text)
+           AND action IN ('password_changed', 'other_sessions_revoked', 'admin_user_sessions_revoked')`,
+        [tokenInfo.userId, String(tokenInfo.userId)]
+      ).catch(() => ({ rows: [] }));
+      const cutoffMs = lastRevokeRes.rows[0]?.cutoff ? new Date(lastRevokeRes.rows[0].cutoff).getTime() : 0;
+      if (cutoffMs && approxIssuedAtMs < cutoffMs) {
+        if (req.session) req.session.destroy(() => {});
+        res.clearCookie(env.sessionCookieName);
+        return next();
+      }
       const userRes = await pool.query(
         `SELECT id, username, email, display_name, avatar_url, role, is_active,
                 COALESCE(activity_allowed, FALSE) AS activity_allowed,

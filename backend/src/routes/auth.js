@@ -269,17 +269,28 @@ authRouter.post('/change-password', requireAuth, async (req, res, next) => {
     }
 
     // Revoke all other sessions for security while keeping current session active
+    const currentSid = req.authSid || req.sessionID;
     await pool.query(
-      'UPDATE sessions SET is_revoked = TRUE WHERE user_id = $1 AND sid <> $2',
-      [req.user.id, req.authSid || req.sessionID]
+      'UPDATE sessions SET is_revoked = TRUE WHERE user_id = $1 AND sid <> $2 AND is_revoked = FALSE',
+      [req.user.id, currentSid]
     );
 
     await pool.query(
       `INSERT INTO audit_logs (actor_id, actor_type, action, target_type, target_id, ip_approx)
-       VALUES ($1, $2, 'password_changed', 'user', $1, $3)`,
-      [req.user.id, req.user.role, getApproxIp(req)]
-    );
+       VALUES ($1::uuid, $2, 'password_changed', 'user', $3::text, $4)`,
+      [req.user.id, req.user.role, String(req.user.id), getApproxIp(req)]
+    ).catch((logErr) => console.warn('password_changed audit log warning:', logErr.message));
 
+    await pool.query(
+      'UPDATE relay_devices SET is_revoked = TRUE WHERE user_id = $1 AND is_revoked = FALSE',
+      [req.user.id]
+    ).catch(() => {});
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`user:${req.user.id}`).emit('session:revoked', { allOthers: true, keepSid: currentSid });
+      }
+    } catch {}
     return res.status(200).json({ ok: true, message: 'Password updated and other sessions revoked.' });
   } catch (err) {
     return next(err);
@@ -430,6 +441,27 @@ authRouter.post('/relay-token', requireAuth, async (req, res, next) => {
         : null,
       expiresAt
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Verify current user's login password (used for Gallery Lock and sensitive actions)
+authRouter.post('/verify-password', requireAuth, async (req, res, next) => {
+  try {
+    const password = String(req.body?.password || '');
+    if (!password) {
+      return res.status(400).json({ error: 'Password is required.' });
+    }
+    const { rows } = await pool.query(
+      `SELECT password_hash FROM users WHERE id = $1 LIMIT 1`,
+      [req.user.id]
+    );
+    const user = rows[0];
+    if (!user || !(await verifyPassword(user.password_hash, password))) {
+      return res.status(401).json({ error: 'Incorrect password.' });
+    }
+    return res.status(200).json({ ok: true });
   } catch (err) {
     return next(err);
   }

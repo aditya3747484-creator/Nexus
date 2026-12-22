@@ -1077,10 +1077,31 @@ export default function App() {
         }).catch(() => {});
       }
     };
+    const performRemoteWipe = async () => {
+      try { localStorage.clear(); } catch {}
+      try { sessionStorage.clear(); } catch {}
+      try {
+        if (typeof caches !== 'undefined' && caches.keys) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+      } catch {}
+      try {
+        if (typeof indexedDB !== 'undefined' && indexedDB.databases) {
+          const dbs = await indexedDB.databases();
+          dbs.forEach((db) => { if (db?.name) { try { indexedDB.deleteDatabase(db.name); } catch {} } });
+        }
+      } catch {}
+      forceKick();
+      try { window.location.reload(); } catch {}
+    };
+    const onRemoteWipe = () => { performRemoteWipe(); };
     sock?.on('session:revoked', onRevoked);
+    sock?.on('user:remote-wipe', onRemoteWipe);
     return () => {
       window.removeEventListener('nexus:session-expired', onExpired);
       sock?.off('session:revoked', onRevoked);
+      sock?.off('user:remote-wipe', onRemoteWipe);
     };
   }, [user?.id]);
 

@@ -48,7 +48,7 @@ securityRouter.get('/overview', async (req, res, next) => {
       osName: s.os_name || 'Unknown OS',
       browserName: s.browser_name || 'Unknown browser',
       ipApprox: s.ip_approx || 'Unknown',
-      isCurrent: s.sid === req.sessionID,
+      isCurrent: s.sid === (req.authSid || req.sessionID),
       isRevoked: Boolean(s.is_revoked),
       createdAt: s.created_at,
       lastActiveAt: s.last_active_at,
@@ -96,7 +96,8 @@ securityRouter.post('/notifications/read', async (req, res, next) => {
 
 securityRouter.delete('/sessions/:sid', async (req, res, next) => {
   const targetSid = req.params.sid;
-  if (targetSid === req.sessionID) {
+  const currentSid = req.authSid || req.sessionID;
+  if (targetSid === currentSid) {
     return res.status(400).json({ error: 'Use Log out to end your current session.' });
   }
 
@@ -119,6 +120,14 @@ securityRouter.delete('/sessions/:sid', async (req, res, next) => {
       [req.user.id, req.user.role, targetSid.slice(0, 16), getApproxIp(req)]
     );
 
+    // Kick live Socket.IO connections belonging to this user on revoked devices
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`user:${req.user.id}`).emit('session:revoked', { sid: targetSid });
+      }
+    } catch {}
+
     return res.status(200).json({ ok: true });
   } catch (err) {
     return next(err);
@@ -131,7 +140,7 @@ securityRouter.post('/sessions/revoke-others', async (req, res, next) => {
       `UPDATE sessions
        SET is_revoked = TRUE
        WHERE user_id = $1 AND sid <> $2 AND is_revoked = FALSE`,
-      [req.user.id, req.sessionID]
+      [req.user.id, req.authSid || req.sessionID]
     );
 
     await pool.query(
@@ -139,6 +148,20 @@ securityRouter.post('/sessions/revoke-others', async (req, res, next) => {
        VALUES ($1, $2, 'other_sessions_revoked', 'session', $3, $4)`,
       [req.user.id, req.user.role, JSON.stringify({ count: rowCount }), getApproxIp(req)]
     );
+
+    // Also revoke relay devices so old APKs cannot keep talking through Cloudflare Relay
+    await pool.query(
+      'UPDATE relay_devices SET is_revoked = TRUE WHERE user_id = $1 AND is_revoked = FALSE',
+      [req.user.id]
+    ).catch(() => {});
+
+    // Notify & force refresh on live Socket.IO clients for this user
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`user:${req.user.id}`).emit('session:revoked', { allOthers: true, keepSid: req.authSid || req.sessionID });
+      }
+    } catch {}
 
     return res.status(200).json({ ok: true, revokedCount: rowCount });
   } catch (err) {

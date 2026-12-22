@@ -65,6 +65,8 @@ export default function AccountSettings({
     notifyNewMessage: true
   });
   const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwStatus, setPwStatus] = useState({ type: '', text: '' });
   const [feedback, setFeedback] = useState({ type: '', text: '' });
   const [restartingServer, setRestartingServer] = useState(false);
   const [shuttingDownServer, setShuttingDownServer] = useState(false);
@@ -175,15 +177,31 @@ export default function AccountSettings({
   const handleChangePassword = async (e) => {
     e.preventDefault();
     setFeedback({ type: '', text: '' });
+    setPwStatus({ type: '', text: '' });
+    if (!pwForm.currentPassword || !pwForm.newPassword) {
+      setPwStatus({ type: 'error', text: 'Please enter both current and new password.' });
+      return;
+    }
+    if (pwForm.newPassword.length < 10) {
+      setPwStatus({ type: 'error', text: 'New password must be at least 10 characters long.' });
+      return;
+    }
+    setPwBusy(true);
     try {
       const data = await apiFetch('/api/auth/change-password', {
         method: 'POST',
         body: JSON.stringify(pwForm)
       });
       setPwForm({ currentPassword: '', newPassword: '' });
-      setFeedback({ type: 'success', text: data.message });
+      const msg = data?.message || 'Password updated and other sessions revoked.';
+      setPwStatus({ type: 'success', text: msg });
+      setFeedback({ type: 'success', text: msg });
     } catch (err) {
-      setFeedback({ type: 'error', text: err.message });
+      const msg = err?.message || 'Could not update password.';
+      setPwStatus({ type: 'error', text: msg });
+      setFeedback({ type: 'error', text: msg });
+    } finally {
+      setPwBusy(false);
     }
   };
 
@@ -376,11 +394,21 @@ export default function AccountSettings({
           />
           <button
             type="submit"
-            className="rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 py-2 text-sm font-medium hover:opacity-90"
+            disabled={pwBusy}
+            className="rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50"
           >
-            Update Password
+            {pwBusy ? 'Updating…' : 'Update Password'}
           </button>
         </form>
+        {pwStatus.text && (
+          <div className={`rounded-xl border px-3 py-2 text-xs font-medium ${
+            pwStatus.type === 'error'
+              ? 'border-rose-500/35 bg-rose-500/10 text-rose-500'
+              : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-500'
+          }`}>
+            {pwStatus.text}
+          </div>
+        )}
       </section>
 
       {/* Sessions & Logout */}

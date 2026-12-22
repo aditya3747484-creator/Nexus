@@ -370,6 +370,34 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleRemoteWipeUser = async (targetUser) => {
+    if (!window.confirm(`Remotely clear ALL cache & log out @${targetUser.username} on every device?`)) return;
+    try {
+      const res = await apiFetch(`/api/admin/users/${targetUser.id}/remote-wipe`, { method: 'POST' });
+      setNotice({
+        type: 'success',
+        text: `Remote cache wipe sent to @${targetUser.username} (${res.revokedSessions || 0} sessions & ${res.revokedRelay || 0} relay devices revoked).`
+      });
+      await loadAll();
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    }
+  };
+
+  const handleKillUserApp = async (targetUser) => {
+    if (!window.confirm(`STOP the entire app for @${targetUser.username}? This clears cache, revokes all sessions & relay devices, and disables the account until you re-enable it.`)) return;
+    try {
+      const res = await apiFetch(`/api/admin/users/${targetUser.id}/kill-app`, { method: 'POST' });
+      setNotice({
+        type: 'success',
+        text: `App stopped & wiped for @${targetUser.username} (${res.revokedSessions || 0} sessions revoked). Tap Enable anytime to restore.`
+      });
+      await loadAll();
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    }
+  };
+
   const handleRevokeUserSessions = async (targetUser) => {
     setFeedback({ type: '', text: '' });
     try {
@@ -1676,6 +1704,24 @@ export default function AdminDashboard() {
                   <LogOut className="h-3 w-3" />
                   Revoke Sessions
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleRemoteWipeUser(u)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 text-xs font-semibold"
+                  title="Remotely clear all local cache, IndexedDB & log out all devices"
+                >
+                  Clear Cache
+                </button>
+                {u.is_active && (
+                  <button
+                    type="button"
+                    onClick={() => handleKillUserApp(u)}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-rose-500/45 bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 text-xs font-semibold"
+                    title="1-Click Kill Switch: wipe cache, revoke all sessions & disable account"
+                  >
+                    Stop App
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleToggleStatus(u)}

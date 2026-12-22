@@ -9,11 +9,11 @@ export function loadDisguiseSettings(userId) {
     const raw = localStorage.getItem(getDisguiseStorageKey(userId));
     if (!raw) {
       return {
-        enabled: false,
+        enabled: true,
         app: 'music',
         code: 7,
         secretChatPin: '',
-        disguisedNotifications: false,
+        disguisedNotifications: true,
         notifText: 'A new song was added'
       };
     }
@@ -35,11 +35,11 @@ export function loadDisguiseSettings(userId) {
     };
   } catch {
     return {
-      enabled: false,
+      enabled: true,
       app: 'music',
       code: 7,
       secretChatPin: '',
-      disguisedNotifications: false,
+      disguisedNotifications: true,
       notifText: 'A new song was added'
     };
   }

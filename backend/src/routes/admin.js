@@ -14,7 +14,9 @@ import { isUserConnected } from '../realtime/presence.js';
 import { getApproxIp } from '../utils/ua.js';
 import { ensureNextcloudSchema } from './nextcloud.js';
 import { ensureActivitySchema, getLiveActivityForUser } from './activity.js';
-import { runServerDiagnostics, buildWeeklyReportMarkdown, generateAndSaveWeeklyReport, ensureDiagnosticsSchema } from '../services/diagnostics.js';
+import { runServerDiagnostics, buildWeeklyReportMarkdown, generateAndSaveWeeklyReport, ensureDiagnosticsSchema, runDiagnosticScript } from '../services/diagnostics.js';
+import { scanServerCache, runServerCleanup } from '../services/cleaner.js';
+import { getSecuritySummary } from '../middleware/securityHardening.js';
 
 export const adminRouter = Router();
 
@@ -166,7 +168,7 @@ adminRouter.get('/sessions', async (req, res, next) => {
       browserName: s.browser_name || 'Unknown browser',
       ipApprox: s.ip_approx || 'Unknown',
       userAgent: s.user_agent || '',
-      isCurrent: s.sid === req.sessionID,
+      isCurrent: s.sid === (req.authSid || req.sessionID),
       isRevoked: Boolean(s.is_revoked),
       createdAt: s.created_at,
       lastActiveAt: s.last_active_at,
@@ -184,7 +186,7 @@ adminRouter.get('/sessions', async (req, res, next) => {
 
 adminRouter.delete('/sessions/:sid', async (req, res, next) => {
   const targetSid = req.params.sid;
-  if (targetSid === req.sessionID) {
+  if (targetSid === (req.authSid || req.sessionID)) {
     return res.status(400).json({ error: 'Use Log out to end your own current session.' });
   }
 
@@ -576,6 +578,85 @@ adminRouter.patch('/users/:id', async (req, res, next) => {
     if (err.code === '23505') {
       return res.status(409).json({ error: 'Username or email already exists.' });
     }
+    return next(err);
+  }
+});
+
+adminRouter.post('/users/:id/remote-wipe', async (req, res, next) => {
+  const targetId = req.params.id;
+  const wipeAt = Date.now();
+  try {
+    await pool.query(
+      `UPDATE users
+       SET preferences = COALESCE(preferences, '{}'::jsonb) || jsonb_build_object('remoteWipeAt', $2::bigint),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [targetId, wipeAt]
+    );
+    const revSess = await pool.query(
+      'UPDATE sessions SET is_revoked = TRUE WHERE user_id = $1 AND is_revoked = FALSE',
+      [targetId]
+    );
+    const revRelay = await pool.query(
+      'UPDATE relay_devices SET is_revoked = TRUE WHERE user_id = $1 AND is_revoked = FALSE',
+      [targetId]
+    ).catch(() => ({ rowCount: 0 }));
+    await pool.query(
+      `INSERT INTO audit_logs (actor_id, actor_type, action, target_type, target_id, details, ip_approx)
+       VALUES ($1::uuid, 'admin', 'admin_user_sessions_revoked', 'user', $2::text, $3, $4)`,
+      [req.user.id, String(targetId), JSON.stringify({ remoteWipe: true, wipeAt, revokedSessions: revSess.rowCount || 0, revokedRelay: revRelay.rowCount || 0 }), getApproxIp(req)]
+    ).catch(() => {});
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`user:${targetId}`).emit('user:remote-wipe', { wipeAt });
+        io.to(`user:${targetId}`).emit('session:revoked', { allOthers: true, wipe: true });
+      }
+    } catch {}
+    return res.status(200).json({ ok: true, wipeAt, revokedSessions: revSess.rowCount || 0, revokedRelay: revRelay.rowCount || 0 });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.post('/users/:id/kill-app', async (req, res, next) => {
+  const targetId = req.params.id;
+  if (targetId === req.user.id) {
+    return res.status(400).json({ error: 'Cannot disable your own admin account.' });
+  }
+  const wipeAt = Date.now();
+  try {
+    await pool.query(
+      `UPDATE users
+       SET is_active = FALSE,
+           preferences = COALESCE(preferences, '{}'::jsonb) || jsonb_build_object('remoteWipeAt', $2::bigint),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [targetId, wipeAt]
+    );
+    const revSess = await pool.query(
+      'UPDATE sessions SET is_revoked = TRUE WHERE user_id = $1 AND is_revoked = FALSE',
+      [targetId]
+    );
+    const revRelay = await pool.query(
+      'UPDATE relay_devices SET is_revoked = TRUE WHERE user_id = $1 AND is_revoked = FALSE',
+      [targetId]
+    ).catch(() => ({ rowCount: 0 }));
+    await pool.query(
+      `INSERT INTO audit_logs (actor_id, actor_type, action, target_type, target_id, details, ip_approx)
+       VALUES ($1::uuid, 'admin', 'admin_user_sessions_revoked', 'user', $2::text, $3, $4)`,
+      [req.user.id, String(targetId), JSON.stringify({ killApp: true, wipeAt, revokedSessions: revSess.rowCount || 0, revokedRelay: revRelay.rowCount || 0 }), getApproxIp(req)]
+    ).catch(() => {});
+    syncRelayUsersNow().catch(() => {});
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`user:${targetId}`).emit('user:remote-wipe', { wipeAt, killed: true });
+        io.to(`user:${targetId}`).emit('session:revoked', { allOthers: true, killed: true });
+      }
+    } catch {}
+    return res.status(200).json({ ok: true, wipeAt, revokedSessions: revSess.rowCount || 0, revokedRelay: revRelay.rowCount || 0 });
+  } catch (err) {
     return next(err);
   }
 });
@@ -1338,6 +1419,40 @@ adminRouter.post('/diagnostics/weekly-reports/generate', async (req, res, next) 
   try {
     const result = await generateAndSaveWeeklyReport(req.app.get('io'));
     return res.status(201).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.post('/diagnostics/run-script', async (req, res, next) => {
+  try {
+    const scriptId = String(req.body?.scriptId || 'full_audit').trim();
+    const secondaryUrl = String(req.body?.secondaryUrl || '').trim();
+    const result = await runDiagnosticScript(scriptId, { io: req.app.get('io'), secondaryUrl });
+    return res.status(200).json({ result });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.get('/security/status', (_req, res) => {
+  return res.status(200).json({ security: getSecuritySummary() });
+});
+
+adminRouter.get('/cleaner/scan', async (_req, res, next) => {
+  try {
+    const scan = await scanServerCache();
+    return res.status(200).json({ scan, security: getSecuritySummary() });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.post('/cleaner/run', async (_req, res, next) => {
+  try {
+    const summary = await runServerCleanup({ source: 'manual' });
+    const scan = await scanServerCache();
+    return res.status(200).json({ summary, scan, security: getSecuritySummary() });
   } catch (err) {
     return next(err);
   }
