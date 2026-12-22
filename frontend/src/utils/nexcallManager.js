@@ -80,8 +80,10 @@ class NexCallManager {
       connectionState: 'disconnected',
       error: '',
       localVideoTrack: null,
+      screenShareEnabled: false,
       remoteVideoTrack: null,
-      remoteAudioTracks: []
+      remoteAudioTracks: [],
+      screenShareEnabled: false
     };
 
     if (typeof window !== 'undefined') {
@@ -320,13 +322,17 @@ class NexCallManager {
     });
 
     room.on(RoomEvent.LocalTrackPublished, (pub) => {
-      if (pub.kind === Track.Kind.Video && pub.track) {
+      if (pub.source === Track.Source.ScreenShare) {
+        this.setState({ screenShareEnabled: true });
+      } else if (pub.kind === Track.Kind.Video && pub.track) {
         this.setState({ localVideoTrack: pub.track });
       }
     });
 
     room.on(RoomEvent.LocalTrackUnpublished, (pub) => {
-      if (pub.kind === Track.Kind.Video) {
+      if (pub.source === Track.Source.ScreenShare) {
+        this.setState({ screenShareEnabled: false });
+      } else if (pub.kind === Track.Kind.Video) {
         this.setState({ localVideoTrack: null });
       }
     });
@@ -512,6 +518,7 @@ class NexCallManager {
       try {
         await this.room.localParticipant?.setMicrophoneEnabled(false).catch(() => {});
         await this.room.localParticipant?.setCameraEnabled(false).catch(() => {});
+        await this.room.localParticipant?.setScreenShareEnabled(false).catch(() => {});
         this.room.disconnect();
       } catch {}
       this.room = null;
@@ -748,6 +755,33 @@ class NexCallManager {
         timeoutMs: 4000
       }).catch(() => null)
     ]);
+  }
+
+  async toggleScreenShare() {
+    if (!this.room || !this.room.localParticipant) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getDisplayMedia) {
+      this.setState({ error: 'Screen sharing is not supported on this device/browser.' });
+      return;
+    }
+    const nextShare = !this.state.screenShareEnabled;
+    try {
+      if (nextShare) {
+        try {
+          await this.room.localParticipant.setScreenShareEnabled(true, { audio: true });
+        } catch {
+          await this.room.localParticipant.setScreenShareEnabled(true);
+        }
+        this.setState({ screenShareEnabled: true, error: '' });
+      } else {
+        await this.room.localParticipant.setScreenShareEnabled(false);
+        this.setState({ screenShareEnabled: false });
+      }
+    } catch (err) {
+      this.setState({
+        screenShareEnabled: false,
+        error: err?.name === 'NotAllowedError' ? 'Screen share cancelled.' : 'Could not start screen share.'
+      });
+    }
   }
 
   setMinimized(min) {

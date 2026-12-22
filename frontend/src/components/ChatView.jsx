@@ -389,6 +389,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   const loadingOlderRef = useRef(false);
 
   const [draft, setDraft] = useState('');
+  const [ntQuick, setNtQuick] = useState({ open: false, loading: false, query: '', items: [], error: '', playingId: null });
   const [pendingPhotos, setPendingPhotos] = useState([]);
   const [pendingDocs, setPendingDocs] = useState([]);
   const [showMediaDocs, setShowMediaDocs] = useState(false);
@@ -1532,9 +1533,43 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     }
   };
 
+  const runQuickNextubeSearch = async (queryText) => {
+    const q = String(queryText || '').trim();
+    if (!q) return;
+    setNtQuick({ open: true, loading: true, query: q, items: [], error: '', playingId: null });
+    try {
+      const data = await apiFetch(`/api/nextube/search?q=${encodeURIComponent(q)}&mode=all`);
+      const list = Array.isArray(data?.items) ? data.items.slice(0, 6) : [];
+      setNtQuick({
+        open: true,
+        loading: false,
+        query: q,
+        items: list,
+        error: list.length === 0 ? `No results found for "${q}"` : '',
+        playingId: list[0]?.videoId || null
+      });
+    } catch (err) {
+      setNtQuick({
+        open: true,
+        loading: false,
+        query: q,
+        items: [],
+        error: err?.message || 'NexTube search failed.',
+        playingId: null
+      });
+    }
+  };
+
   const handleSubmit = async (e) => {
     e?.preventDefault();
     const trimmed = draft.trim();
+    const ntMatch = !editingMsg && trimmed.match(/^\/(?:nextube|yt)(?:\s+play)?\s+(.+)$/i);
+    if (ntMatch) {
+      setDraft('');
+      stopTypingSignal();
+      runQuickNextubeSearch(ntMatch[1]);
+      return;
+    }
     const hasAttachments = pendingPhotos.length > 0 || pendingDocs.length > 0;
     if ((!trimmed && !hasAttachments) || (sending && (editingMsg || hasAttachments))) return;
 
@@ -3523,6 +3558,84 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           onSubmit={handleSubmit}
           className="relative z-40 px-2.5 sm:px-4 pb-2.5 pt-1.5 bg-transparent flex items-end gap-2 w-full max-w-full"
         >
+          {ntQuick.open && (
+            <div className="absolute bottom-full left-2.5 right-2.5 sm:left-4 sm:right-4 mb-2 z-50 rounded-2xl border border-[var(--nx-border)] nx-surface shadow-2xl overflow-hidden max-w-lg animate-modal-in">
+              <div className="px-3 py-2 border-b border-[var(--nx-border)] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0 text-xs font-semibold">
+                  <Play className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                  <span className="truncate">NexTube: {ntQuick.query}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNtQuick({ open: false, loading: false, query: '', items: [], error: '', playingId: null })}
+                  className="px-2 py-0.5 rounded-lg text-[11px] nx-text-muted hover:bg-black/10 dark:hover:bg-white/10"
+                >
+                  Close
+                </button>
+              </div>
+              {ntQuick.loading && (
+                <div className="p-4 text-xs nx-text-muted text-center">Searching NexTube...</div>
+              )}
+              {!ntQuick.loading && ntQuick.error && (
+                <div className="p-3 text-xs text-rose-500 text-center">{ntQuick.error}</div>
+              )}
+              {!ntQuick.loading && ntQuick.playingId && (
+                <div className="w-full aspect-video bg-black">
+                  <iframe
+                    src={`https://www.youtube.com/embed/${encodeURIComponent(ntQuick.playingId)}?autoplay=1&rel=0`}
+                    title="NexTube Quick Player"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    className="w-full h-full border-0"
+                  />
+                </div>
+              )}
+              {!ntQuick.loading && ntQuick.items.length > 0 && (
+                <div className="max-h-48 overflow-y-auto divide-y divide-[var(--nx-border)]">
+                  {ntQuick.items.map((item) => {
+                    const active = ntQuick.playingId === item.videoId;
+                    return (
+                      <div
+                        key={item.videoId}
+                        className={`flex items-center gap-2.5 px-2.5 py-2 text-left transition-colors ${active ? 'bg-rose-500/10' : 'hover:bg-black/5 dark:hover:bg-white/5'}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setNtQuick((prev) => ({ ...prev, playingId: item.videoId }))}
+                          className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
+                        >
+                          {item.thumbnailUrl ? (
+                            <img src={item.thumbnailUrl} alt="" className="h-10 w-16 rounded-md object-cover shrink-0 bg-black/20" />
+                          ) : (
+                            <div className="h-10 w-16 rounded-md bg-black/20 flex items-center justify-center shrink-0">
+                              <Play className="h-4 w-4 text-rose-500" />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-medium truncate">{item.title}</p>
+                            <p className="text-[10px] nx-text-muted truncate">
+                              {item.channelTitle || 'YouTube'}{item.durationText ? ` · ${item.durationText}` : ''}
+                            </p>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraft(`https://www.youtube.com/watch?v=${item.videoId}`);
+                            inputRef.current?.focus();
+                          }}
+                          className="shrink-0 px-2 py-1 rounded-lg border border-[var(--nx-border)] text-[10px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
+                          title="Paste link into chat"
+                        >
+                          Share
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           {showPinMenu && (
             <>
               <div

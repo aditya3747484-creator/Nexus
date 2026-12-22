@@ -29,6 +29,8 @@ export default function LoginPage({ darkMode, onToggleTheme, onLoginSuccess }) {
   const [recoveryCode, setRecoveryCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [needs2FA, setNeeds2FA] = useState(false);
+  const [totpCode, setTotpCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -60,7 +62,7 @@ export default function LoginPage({ darkMode, onToggleTheme, onLoginSuccess }) {
       const data = await apiFetch('/api/auth/login', {
         method: 'POST',
         timeoutMs: 15000,
-        body: JSON.stringify({ username, password })
+        body: JSON.stringify({ username, password, ...(totpCode.trim() ? { totpCode: totpCode.trim() } : {}) })
       });
       setCsrfToken(data.csrfToken);
       if (data.sessionToken) setSessionToken(data.sessionToken);
@@ -81,7 +83,7 @@ export default function LoginPage({ darkMode, onToggleTheme, onLoginSuccess }) {
               method: 'POST',
               credentials: 'include',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ username, password }),
+              body: JSON.stringify({ username, password, ...(totpCode.trim() ? { totpCode: totpCode.trim() } : {}) }),
               signal: AbortSignal.timeout(25000)
             });
             const secData = await secResp.json().catch(() => ({}));
@@ -92,6 +94,11 @@ export default function LoginPage({ darkMode, onToggleTheme, onLoginSuccess }) {
               setCsrfToken(secData.csrfToken);
               if (secData.sessionToken) setSessionToken(secData.sessionToken);
               onLoginSuccess(secData.user);
+              return;
+            }
+            if (secData?.requires2FA) {
+              setNeeds2FA(true);
+              setError(secData.error || 'Enter your 6-digit authenticator code.');
               return;
             }
             if (secResp.status >= 400 && secResp.status < 500 && secData?.error) {
@@ -120,6 +127,9 @@ export default function LoginPage({ darkMode, onToggleTheme, onLoginSuccess }) {
           }
           return;
         }
+      }
+      if (err?.requires2FA || err?.data?.requires2FA) {
+        setNeeds2FA(true);
       }
       setError(err.message);
     } finally {
@@ -309,12 +319,32 @@ export default function LoginPage({ darkMode, onToggleTheme, onLoginSuccess }) {
               </div>
             </div>
 
+            {needs2FA && (
+              <div className="space-y-1.5">
+                <label htmlFor="login-totp" className="block text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  2FA Code (Authenticator or Recovery Code)
+                </label>
+                <input
+                  id="login-totp"
+                  type="text"
+                  inputMode="text"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  required
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                  placeholder="123456 or XXXXX-XXXXX"
+                  className="w-full rounded-2xl border border-emerald-400/50 bg-emerald-500/5 px-4 py-3 text-sm tracking-widest font-mono text-center outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20 transition-all"
+                />
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={loading}
               className="w-full rounded-2xl bg-gradient-to-r from-emerald-500 via-sky-500 to-violet-500 text-white py-3 text-sm font-bold shadow-lg shadow-sky-500/20 hover:opacity-95 active:scale-[0.99] disabled:opacity-50 transition-all"
             >
-              {loading ? 'Signing in...' : 'Sign in to Nexus'}
+              {loading ? 'Signing in...' : needs2FA ? 'Verify & Sign in' : 'Sign in to Nexus'}
             </button>
 
             <div className="pt-1 flex items-center justify-between text-xs">

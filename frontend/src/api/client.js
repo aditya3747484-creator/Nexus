@@ -149,6 +149,8 @@ export async function apiFetch(path, options = {}) {
     }
     const err = new Error(data?.error || `Request failed (${res.status})`);
     err.status = res.status;
+    err.data = data;
+    if (data?.requires2FA) err.requires2FA = true;
     throw err;
   }
 

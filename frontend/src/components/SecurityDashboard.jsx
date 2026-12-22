@@ -10,7 +10,11 @@ import {
   XCircle,
   LogOut,
   Info,
-  RefreshCw
+  RefreshCw,
+  KeyRound,
+  Copy,
+  Lock,
+  AlertTriangle
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 
@@ -38,6 +42,15 @@ function formatDateTime(iso) {
 export default function SecurityDashboard() {
   const [data, setData] = useState({ sessions: [], loginEvents: [], notifications: [], unreadCount: 0 });
   const [loading, setLoading] = useState(true);
+  const [twoFa, setTwoFa] = useState({ enabled: false, enabledAt: null, recoveryCodesLeft: 0, hardening: null });
+  const [twoFaSetup, setTwoFaSetup] = useState(null);
+  const [twoFaCode, setTwoFaCode] = useState('');
+  const [disablePass, setDisablePass] = useState('');
+  const [disableCode, setDisableCode] = useState('');
+  const [showDisableForm, setShowDisableForm] = useState(false);
+  const [recoveryCodes, setRecoveryCodes] = useState(null);
+  const [twoFaBusy, setTwoFaBusy] = useState(false);
+  const [twoFaMsg, setTwoFaMsg] = useState({ type: '', text: '' });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -46,6 +59,7 @@ export default function SecurityDashboard() {
     try {
       const res = await apiFetch('/api/security/overview');
       setData(res);
+      apiFetch('/api/security/2fa/status').then((s) => { if (s) setTwoFa(s); }).catch(() => {});
       if (res.unreadCount > 0) {
         apiFetch('/api/security/notifications/read', { method: 'POST' }).catch(() => {});
       }
@@ -88,6 +102,71 @@ export default function SecurityDashboard() {
     }
   };
 
+  const start2FASetup = async () => {
+    setTwoFaBusy(true);
+    setTwoFaMsg({ type: '', text: '' });
+    setRecoveryCodes(null);
+    try {
+      const res = await apiFetch('/api/security/2fa/setup', { method: 'POST' });
+      setTwoFaSetup(res);
+      setTwoFaCode('');
+    } catch (err) {
+      setTwoFaMsg({ type: 'error', text: err.message || 'Could not start 2FA setup.' });
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
+
+  const confirm2FASetup = async (e) => {
+    e.preventDefault();
+    setTwoFaBusy(true);
+    setTwoFaMsg({ type: '', text: '' });
+    try {
+      const res = await apiFetch('/api/security/2fa/verify-enable', {
+        method: 'POST',
+        body: JSON.stringify({ code: twoFaCode.trim() })
+      });
+      setTwoFaSetup(null);
+      setTwoFaCode('');
+      setRecoveryCodes(res.recoveryCodes || []);
+      setTwoFa((prev) => ({ ...prev, enabled: true, enabledAt: new Date().toISOString(), recoveryCodesLeft: (res.recoveryCodes || []).length }));
+      setTwoFaMsg({ type: 'ok', text: 'Two-factor authentication is now ON! Save your recovery codes somewhere safe.' });
+    } catch (err) {
+      setTwoFaMsg({ type: 'error', text: err.message || 'Invalid code.' });
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
+
+  const submitDisable2FA = async (e) => {
+    e.preventDefault();
+    setTwoFaBusy(true);
+    setTwoFaMsg({ type: '', text: '' });
+    try {
+      await apiFetch('/api/security/2fa/disable', {
+        method: 'POST',
+        body: JSON.stringify({ password: disablePass, code: disableCode.trim() })
+      });
+      setShowDisableForm(false);
+      setDisablePass('');
+      setDisableCode('');
+      setRecoveryCodes(null);
+      setTwoFa((prev) => ({ ...prev, enabled: false, enabledAt: null, recoveryCodesLeft: 0 }));
+      setTwoFaMsg({ type: 'ok', text: 'Two-factor authentication turned off.' });
+    } catch (err) {
+      setTwoFaMsg({ type: 'error', text: err.message || 'Could not disable 2FA.' });
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
+
+  const copyText = (text, label) => {
+    try {
+      navigator.clipboard?.writeText(text);
+      setTwoFaMsg({ type: 'ok', text: `${label} copied!` });
+    } catch {}
+  };
+
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center text-sm nx-text-muted">
@@ -114,6 +193,177 @@ export default function SecurityDashboard() {
           Refresh
         </button>
       </div>
+
+      {/* Two-Factor Authentication & Live Hardening Status */}
+      <section className="rounded-2xl border border-[var(--nx-border)] nx-card p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-emerald-500" />
+            <h2 className="text-sm font-semibold">Two-Factor Authentication (2FA)</h2>
+            <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${twoFa.enabled ? 'bg-emerald-500/15 text-emerald-500' : 'bg-zinc-500/15 nx-text-muted'}`}>
+              {twoFa.enabled ? 'ON' : 'OFF'}
+            </span>
+          </div>
+          {!twoFa.enabled && !twoFaSetup && (
+            <button
+              type="button"
+              disabled={twoFaBusy}
+              onClick={start2FASetup}
+              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium disabled:opacity-50"
+            >
+              {twoFaBusy ? 'Preparing...' : 'Enable 2FA'}
+            </button>
+          )}
+          {twoFa.enabled && !showDisableForm && (
+            <button
+              type="button"
+              onClick={() => { setShowDisableForm(true); setTwoFaMsg({ type: '', text: '' }); }}
+              className="px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-500 hover:bg-rose-500/10 text-xs font-medium"
+            >
+              Turn Off 2FA
+            </button>
+          )}
+        </div>
+
+        <p className="text-xs nx-text-muted">
+          Protect your account with a 6-digit code from Google Authenticator, Authy, Bitwarden, or 1Password. Existing accounts stay untouched until you turn it on.
+        </p>
+
+        {twoFa.enabled && (
+          <div className="text-xs text-emerald-600 dark:text-emerald-400">
+            Active{twoFa.enabledAt ? ` since ${formatDateTime(twoFa.enabledAt)}` : ''} · Recovery codes left: <strong>{twoFa.recoveryCodesLeft}</strong>
+          </div>
+        )}
+
+        {twoFaMsg.text && (
+          <div className={`rounded-xl px-3 py-2 text-xs ${twoFaMsg.type === 'error' ? 'bg-rose-500/10 text-rose-500 border border-rose-500/30' : 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/30'}`}>
+            {twoFaMsg.text}
+          </div>
+        )}
+
+        {twoFaSetup && (
+          <form onSubmit={confirm2FASetup} className="rounded-xl border border-[var(--nx-border)] nx-subtle p-3.5 space-y-3">
+            <div className="text-xs font-medium">Step 1: Add this key to your authenticator app</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="px-2.5 py-1.5 rounded-lg bg-black/20 font-mono text-xs break-all select-all">
+                {twoFaSetup.secret}
+              </code>
+              <button
+                type="button"
+                onClick={() => copyText(twoFaSetup.secret, 'Secret key')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--nx-border)] text-xs nx-card-interactive"
+              >
+                <Copy className="h-3.5 w-3.5" /> Copy
+              </button>
+              <a
+                href={twoFaSetup.otpauthUri}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium"
+              >
+                Open in Authenticator App
+              </a>
+            </div>
+            <div className="text-xs font-medium">Step 2: Enter the 6-digit code shown in the app</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                inputMode="numeric"
+                required
+                placeholder="123456"
+                value={twoFaCode}
+                onChange={(e) => setTwoFaCode(e.target.value)}
+                className="w-36 px-3 py-1.5 rounded-lg border border-[var(--nx-border)] bg-transparent font-mono text-sm tracking-widest outline-none"
+              />
+              <button
+                type="submit"
+                disabled={twoFaBusy}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium disabled:opacity-50"
+              >
+                {twoFaBusy ? 'Verifying...' : 'Verify & Enable'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setTwoFaSetup(null); setTwoFaCode(''); }}
+                className="px-3 py-1.5 rounded-lg border border-[var(--nx-border)] text-xs"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        {recoveryCodes && recoveryCodes.length > 0 && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+                Save These 8 One-Time Recovery Codes (Shown Once)
+              </div>
+              <button
+                type="button"
+                onClick={() => copyText(recoveryCodes.join('\n'), 'Recovery codes')}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-amber-500/40 text-xs"
+              >
+                <Copy className="h-3 w-3" /> Copy All
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs">
+              {recoveryCodes.map((c) => (
+                <div key={c} className="px-2 py-1 rounded bg-black/20 text-center select-all">{c}</div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {showDisableForm && (
+          <form onSubmit={submitDisable2FA} className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-3.5 space-y-2.5">
+            <div className="text-xs font-medium text-rose-500">Confirm password and 2FA code to turn off 2FA</div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="password"
+                required
+                placeholder="Current password"
+                value={disablePass}
+                onChange={(e) => setDisablePass(e.target.value)}
+                className="px-3 py-1.5 rounded-lg border border-[var(--nx-border)] bg-transparent text-xs outline-none"
+              />
+              <input
+                type="text"
+                required
+                placeholder="6-digit or recovery code"
+                value={disableCode}
+                onChange={(e) => setDisableCode(e.target.value)}
+                className="px-3 py-1.5 rounded-lg border border-[var(--nx-border)] bg-transparent font-mono text-xs outline-none"
+              />
+              <button
+                type="submit"
+                disabled={twoFaBusy}
+                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium disabled:opacity-50"
+              >
+                {twoFaBusy ? 'Turning off...' : 'Confirm Off'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowDisableForm(false)}
+                className="px-3 py-1.5 rounded-lg border border-[var(--nx-border)] text-xs"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        {twoFa.hardening && (
+          <div className="pt-2 border-t border-[var(--nx-border)] flex flex-wrap gap-2 text-[11px]">
+            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full ${twoFa.hardening.dedicatedSyncSecret ? 'bg-emerald-500/15 text-emerald-500' : 'bg-amber-500/15 text-amber-500'}`}>
+              {twoFa.hardening.dedicatedSyncSecret ? <Lock className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
+              Sync Secret: {twoFa.hardening.dedicatedSyncSecret ? 'Dedicated' : 'Fallback (set FEDORA_SYNC_SECRET)'}
+            </span>
+            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full ${twoFa.hardening.dbTlsEnabled || twoFa.hardening.dbIsLocal ? 'bg-emerald-500/15 text-emerald-500' : 'bg-amber-500/15 text-amber-500'}`}>
+              <Lock className="h-3 w-3" />
+              DB TLS: {twoFa.hardening.dbTlsEnabled ? (twoFa.hardening.dbTlsVerified ? 'Verified TLS' : 'TLS (unverified)') : twoFa.hardening.dbIsLocal ? 'Local Podman' : 'Off'}
+            </span>
+          </div>
+        )}
+      </section>
 
       {/* Transparency Notice */}
       <div className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-4 flex items-start gap-3 text-xs text-zinc-600 dark:text-zinc-300">

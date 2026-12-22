@@ -10,7 +10,9 @@ import {
   Maximize2,
   RefreshCw,
   ShieldCheck,
-  GripHorizontal
+  GripHorizontal,
+  Monitor,
+  MonitorOff
 } from 'lucide-react';
 import { nexcallManager } from '../utils/nexcallManager.js';
 
@@ -338,6 +340,17 @@ export default function NexCallOverlay() {
             title={call.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
           >
             {call.cameraEnabled ? <Video className="h-6 w-6" /> : <VideoOff className="h-6 w-6" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => nexcallManager.toggleScreenShare()}
+            className={`h-14 w-14 rounded-full flex items-center justify-center transition-colors ${
+              call.screenShareEnabled ? 'bg-emerald-500 text-white' : 'bg-white/15 hover:bg-white/25'
+            }`}
+            title={call.screenShareEnabled ? 'Stop sharing screen' : 'Share screen'}
+          >
+            {call.screenShareEnabled ? <MonitorOff className="h-6 w-6" /> : <Monitor className="h-6 w-6" />}
           </button>
 
           <button
