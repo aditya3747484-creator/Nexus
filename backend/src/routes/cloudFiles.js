@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
+import { getPairUserIds } from '../utils/partner.js';
 import { requireAuth, requireAdmin } from '../middleware/session.js';
 import {
   isB2Configured,
@@ -44,7 +45,7 @@ function classifyCategory(mimeType, fileName) {
   const mime = String(mimeType || '').toLowerCase();
   const ext = String(fileName || '').toLowerCase().split('.').pop() || '';
   if (mime.startsWith('image/') || ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'avif'].includes(ext)) return 'image';
-  if (mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'mkv', 'avi'].includes(ext)) return 'video';
+  if (mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'm4v', 'ogv', 'mkv', 'avi', '3gp'].includes(ext)) return 'video';
   if (mime.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac'].includes(ext)) return 'audio';
   return 'document';
 }
@@ -54,11 +55,15 @@ cloudFilesRouter.get('/', async (req, res, next) => {
   try {
     const category = String(req.query.category || 'all').toLowerCase();
     const search = String(req.query.q || '').trim().toLowerCase();
+    const includePartner = req.query.shared === '1' || req.query.shared === 'true';
 
-    const params = [req.user.id];
-    const where = ['owner_id = $1'];
+    const allowedOwners = includePartner ? await getPairUserIds(req.user.id) : [req.user.id];
+    const params = [allowedOwners];
+    const where = ['owner_id = ANY($1::uuid[])'];
 
-    if (category && category !== 'all' && ['image', 'video', 'audio', 'document'].includes(category)) {
+    if (category === 'media') {
+      where.push(`(category IN ('image', 'video') OR LOWER(mime_type) = 'application/pdf' OR LOWER(file_name) LIKE '%.pdf')`);
+    } else if (category && category !== 'all' && ['image', 'video', 'audio', 'document'].includes(category)) {
       params.push(category);
       where.push(`category = $${params.length}`);
     }
@@ -69,7 +74,7 @@ cloudFilesRouter.get('/', async (req, res, next) => {
 
     const [{ rows: files }, { rows: userStatsRows }, { rows: totalB2Rows }] = await Promise.all([
       pool.query(
-        `SELECT id, file_name AS "fileName", mime_type AS "mimeType", category,
+        `SELECT id, owner_id AS "ownerId", file_name AS "fileName", mime_type AS "mimeType", category,
                 size_bytes::bigint AS "sizeBytes", storage_provider AS "storageProvider",
                 notes, created_at AS "createdAt"
          FROM cloud_files
@@ -100,6 +105,7 @@ cloudFilesRouter.get('/', async (req, res, next) => {
       maxUploadBytes: MAX_UPLOAD_BYTES,
       files: files.map((f) => ({
         ...f,
+        isMine: f.ownerId === req.user.id,
         sizeBytes: Number(f.sizeBytes || 0),
         downloadUrl: `/api/cloud-files/${f.id}/download`
       })),
@@ -235,12 +241,13 @@ cloudFilesRouter.post('/', async (req, res, next) => {
 // GET /api/cloud-files/:id/download — Download file owned by current user
 cloudFilesRouter.get('/:id/download', async (req, res, next) => {
   try {
+    const pairIds = await getPairUserIds(req.user.id);
     const { rows } = await pool.query(
-      `SELECT id, file_name, mime_type, category, size_bytes, storage_key
+      `SELECT id, owner_id, file_name, mime_type, category, size_bytes, storage_key
        FROM cloud_files
-       WHERE id = $1 AND owner_id = $2
+       WHERE id = $1 AND (owner_id = $2 OR ((category IN ('image', 'video') OR LOWER(mime_type) = 'application/pdf' OR LOWER(file_name) LIKE '%.pdf') AND owner_id = ANY($3::uuid[])))
        LIMIT 1`,
-      [req.params.id, req.user.id]
+      [req.params.id, req.user.id, pairIds]
     );
     const file = rows[0];
     if (!file) {
@@ -254,12 +261,65 @@ cloudFilesRouter.get('/:id/download', async (req, res, next) => {
 
     const safeName = sanitizeFileName(file.file_name);
     const forceDownload = req.query.download === '1' || (file.category === 'document' && file.mime_type !== 'application/pdf');
+    const totalLength = buffer.length;
+    const rangeHeader = req.headers.range;
+
     res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
-    res.setHeader('Content-Length', buffer.length);
     res.setHeader('Content-Disposition', `${forceDownload ? 'attachment' : 'inline'}; filename="${safeName}"`);
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    if (!forceDownload && rangeHeader && typeof rangeHeader === 'string') {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+      if (match) {
+        const start = match[1] ? Number.parseInt(match[1], 10) : 0;
+        const end = match[2] ? Math.min(Number.parseInt(match[2], 10), totalLength - 1) : totalLength - 1;
+        if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && start < totalLength) {
+          const chunk = buffer.subarray(start, end + 1);
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${totalLength}`);
+          res.setHeader('Content-Length', chunk.length);
+          return res.status(206).send(chunk);
+        }
+        res.setHeader('Content-Range', `bytes */${totalLength}`);
+        return res.status(416).end();
+      }
+    }
+
+    res.setHeader('Content-Length', totalLength);
     return res.status(200).send(buffer);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// PATCH /api/cloud-files/:id — Update notes / folder tag for a file (shared for gallery images/videos)
+cloudFilesRouter.patch('/:id', async (req, res, next) => {
+  try {
+    const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 400) : '';
+    const pairIds = await getPairUserIds(req.user.id);
+    const { rows } = await pool.query(
+      `UPDATE cloud_files
+       SET notes = $1
+       WHERE id = $2 AND (owner_id = $3 OR ((category IN ('image', 'video') OR LOWER(mime_type) = 'application/pdf' OR LOWER(file_name) LIKE '%.pdf') AND owner_id = ANY($4::uuid[])))
+       RETURNING id, owner_id AS "ownerId", file_name AS "fileName", mime_type AS "mimeType", category,
+                 size_bytes::bigint AS "sizeBytes", storage_provider AS "storageProvider",
+                 notes, created_at AS "createdAt"`,
+      [notes || null, req.params.id, req.user.id, pairIds]
+    );
+    const updated = rows[0];
+    if (!updated) {
+      return res.status(404).json({ error: 'File not found or not allowed.' });
+    }
+    return res.status(200).json({
+      file: {
+        ...updated,
+        sizeBytes: Number(updated.sizeBytes || 0),
+        isMine: updated.ownerId === req.user.id,
+        downloadUrl: `/api/cloud-files/${updated.id}/download`
+      }
+    });
   } catch (err) {
     return next(err);
   }

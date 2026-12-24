@@ -165,99 +165,56 @@ function compressForMemory(file) {
 const thumbBlobCache = new Map();
 
 function CloudThumbImg({ src, alt, className }) {
-  const wrapRef = useRef(null);
-  const [inView, setInView] = useState(false);
-  const [thumbUrl, setThumbUrl] = useState(() => thumbBlobCache.get(src) || '');
-  const [loaded, setLoaded] = useState(() => thumbBlobCache.has(src));
+  const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    const el = wrapRef.current;
-    if (!el || inView) return;
-    if (typeof IntersectionObserver === 'undefined') { setInView(true); return; }
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setInView(true);
-          obs.disconnect();
-        }
-      },
-      { rootMargin: '180px' }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [inView]);
-
-  useEffect(() => {
-    if (!inView || !src || thumbBlobCache.has(src)) {
-      if (thumbBlobCache.has(src)) { setThumbUrl(thumbBlobCache.get(src)); setLoaded(true); }
-      return;
-    }
-    let cancelled = false;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
-    img.onload = () => {
-      if (cancelled) return;
-      try {
-        const maxSide = 360;
-        const longest = Math.max(img.naturalWidth || 1, img.naturalHeight || 1);
-        const scale = Math.min(1, maxSide / longest);
-        if (scale < 0.85) {
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
-          canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
-          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-          canvas.toBlob((blob) => {
-            if (cancelled || !blob) { setThumbUrl(src); setLoaded(true); return; }
-            const objUrl = URL.createObjectURL(blob);
-            if (thumbBlobCache.size > 160) {
-              const firstKey = thumbBlobCache.keys().next().value;
-              const firstVal = thumbBlobCache.get(firstKey);
-              if (firstVal && firstVal.startsWith('blob:')) { try { URL.revokeObjectURL(firstVal); } catch {} }
-              thumbBlobCache.delete(firstKey);
-            }
-            thumbBlobCache.set(src, objUrl);
-            setThumbUrl(objUrl);
-            setLoaded(true);
-          }, 'image/jpeg', 0.78);
-        } else {
-          thumbBlobCache.set(src, src);
-          setThumbUrl(src);
-          setLoaded(true);
-        }
-      } catch {
-        setThumbUrl(src);
-        setLoaded(true);
-      }
-    };
-    img.onerror = () => {
-      if (!cancelled) { setFailed(true); setLoaded(true); }
-    };
-    img.src = src;
-    return () => { cancelled = true; };
-  }, [inView, src]);
+    setFailed(false);
+    setLoaded(false);
+  }, [src]);
 
   return (
-    <div ref={wrapRef} className="relative w-full h-full bg-zinc-900/80 overflow-hidden">
+    <div className="relative w-full h-full bg-zinc-900/80 overflow-hidden">
       {!loaded && !failed && (
         <div className="absolute inset-0 bg-gradient-to-br from-white/[0.04] via-white/[0.09] to-white/[0.04] animate-pulse" />
       )}
-      {failed ? (
+      {failed || !src ? (
         <div className="absolute inset-0 flex items-center justify-center text-zinc-500">
-          <Images className="h-7 w-7 opacity-60" />
+          <Images className="h-5 w-5 opacity-50" />
         </div>
-      ) : thumbUrl ? (
+      ) : (
         <img
-          src={thumbUrl}
+          src={src}
           alt={alt}
           decoding="async"
           loading="lazy"
-          className={`${className} transition-opacity duration-200 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+          referrerPolicy="no-referrer"
+          onLoad={() => setLoaded(true)}
+          onError={() => {
+            setFailed(true);
+            setLoaded(true);
+          }}
+          className={className || 'w-full h-full object-cover'}
         />
-      ) : null}
+      )}
     </div>
   );
+}
+
+function formatTimelineBucket(iso) {
+  if (!iso) return { key: 'undated', label: 'Earlier' };
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { key: 'undated', label: 'Earlier' };
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfItem = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const diffDays = Math.round((startOfToday.getTime() - startOfItem.getTime()) / 86400000);
+  if (diffDays === 0) return { key: 'today', label: 'Today' };
+  if (diffDays === 1) return { key: 'yesterday', label: 'Yesterday' };
+  if (diffDays > 1 && diffDays < 7) return { key: 'this_week', label: 'This Week' };
+  const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const label = d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  return { key: monthKey, label };
 }
 
 export default function GalleryView({ currentUser, onBack }) {
@@ -309,6 +266,78 @@ export default function GalleryView({ currentUser, onBack }) {
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('newest'); // 'newest' | 'oldest' | 'name'
   const [density, setDensity] = useState('normal'); // 'normal' | 'large'
+  const [viewMode, setViewMode] = useState('timeline'); // 'timeline' | 'grid'
+  const favStorageKey = `nexus_gallery_favs_${currentUser?.id || 'default'}`;
+  const [favoriteIds, setFavoriteIds] = useState(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(`nexus_gallery_favs_${currentUser?.id || 'default'}`) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  });
+  const toggleFavorite = useCallback((id) => {
+    setFavoriteIds((prev) => {
+      const exists = prev.includes(id);
+      const next = exists ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem(favStorageKey, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, [favStorageKey]);
+  const favSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+  const albumsStorageKey = `nexus_gallery_albums_${currentUser?.id || 'default'}`;
+  const [albums, setAlbums] = useState(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(`nexus_gallery_albums_${currentUser?.id || 'default'}`) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeAlbumId, setActiveAlbumId] = useState('__all__');
+  const [showNewAlbum, setShowNewAlbum] = useState(false);
+  const [newAlbumName, setNewAlbumName] = useState('');
+
+  const persistAlbums = useCallback((next) => {
+    setAlbums(next);
+    try {
+      localStorage.setItem(albumsStorageKey, JSON.stringify(next));
+    } catch {}
+  }, [albumsStorageKey]);
+
+  const handleCreateAlbum = useCallback((e) => {
+    e?.preventDefault();
+    const name = newAlbumName.trim();
+    if (!name) return;
+    const id = `alb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    persistAlbums([...albums, { id, name, itemIds: [], createdAt: new Date().toISOString() }]);
+    setNewAlbumName('');
+    setShowNewAlbum(false);
+    setActiveAlbumId(id);
+  }, [newAlbumName, albums, persistAlbums]);
+
+  const handleDeleteAlbum = useCallback((albumId) => {
+    persistAlbums(albums.filter((a) => a.id !== albumId));
+    if (activeAlbumId === albumId) setActiveAlbumId('__all__');
+  }, [albums, activeAlbumId, persistAlbums]);
+
+  const toggleItemInAlbum = useCallback((albumId, itemId) => {
+    persistAlbums(
+      albums.map((a) => {
+        if (a.id !== albumId) return a;
+        const ids = Array.isArray(a.itemIds) ? a.itemIds : [];
+        const has = ids.includes(itemId);
+        return { ...a, itemIds: has ? ids.filter((x) => x !== itemId) : [...ids, itemId] };
+      })
+    );
+  }, [albums, persistAlbums]);
+
+  const activeAlbum = useMemo(
+    () => (activeAlbumId === '__all__' ? null : albums.find((a) => a.id === activeAlbumId) || null),
+    [albums, activeAlbumId]
+  );
   const [dragActive, setDragActive] = useState(false);
 
   const [lightboxIdx, setLightboxIdx] = useState(null);
@@ -558,8 +587,17 @@ export default function GalleryView({ currentUser, onBack }) {
           return false;
         }
       }
-      if (mediaFilter !== 'all' && it.mediaType !== mediaFilter) return false;
-      return !q || it.name.toLowerCase().includes(q) || (it.notes || '').toLowerCase().includes(q);
+      if (activeAlbum && !(Array.isArray(activeAlbum.itemIds) && activeAlbum.itemIds.includes(it.id))) return false;
+      if (mediaFilter === 'favorites' && !favSet.has(it.id)) return false;
+      if (mediaFilter !== 'all' && mediaFilter !== 'favorites' && it.mediaType !== mediaFilter) return false;
+      if (!q) return true;
+      const dateStr = it.createdAt ? new Date(it.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric', day: 'numeric' }).toLowerCase() : '';
+      return (
+        it.name.toLowerCase().includes(q) ||
+        (it.notes || '').toLowerCase().includes(q) ||
+        (it.folder || '').toLowerCase().includes(q) ||
+        dateStr.includes(q)
+      );
     });
     return [...filtered].sort((a, b) => {
       if (sortBy === 'name') return a.name.localeCompare(b.name);
@@ -567,7 +605,27 @@ export default function GalleryView({ currentUser, onBack }) {
       const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       return sortBy === 'oldest' ? ta - tb : tb - ta;
     });
-  }, [normalizedItems, source, b2ActiveFolder, mediaFilter, search, sortBy]);
+  }, [normalizedItems, source, b2ActiveFolder, mediaFilter, search, sortBy, favSet, activeAlbum]);
+
+  const favCount = useMemo(
+    () => normalizedItems.filter((it) => favSet.has(it.id)).length,
+    [normalizedItems, favSet]
+  );
+
+  const timelineGroups = useMemo(() => {
+    const groups = [];
+    const map = new Map();
+    visibleItems.forEach((item, flatIdx) => {
+      const { key, label } = formatTimelineBucket(item.createdAt);
+      if (!map.has(key)) {
+        const g = { key, label, entries: [] };
+        map.set(key, g);
+        groups.push(g);
+      }
+      map.get(key).entries.push({ item, flatIdx });
+    });
+    return groups;
+  }, [visibleItems]);
 
   const activeItem = lightboxIdx !== null ? visibleItems[lightboxIdx] || null : null;
 
@@ -989,7 +1047,7 @@ export default function GalleryView({ currentUser, onBack }) {
       )}
 
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-        <div className="max-w-6xl mx-auto space-y-5">
+        <div className="max-w-7xl mx-auto space-y-2 sm:space-y-3.5">
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-1">
@@ -1006,9 +1064,9 @@ export default function GalleryView({ currentUser, onBack }) {
                 <div className="h-9 w-9 rounded-xl nx-accent-pill border border-white/10 flex items-center justify-center">
                   <Images className="h-5 w-5" />
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Gallery</h1>
+                <h1 className="text-base sm:text-2xl font-bold tracking-tight">Gallery</h1>
               </div>
-              <p className="text-xs sm:text-sm nx-text-muted">
+              <p className="hidden sm:block text-sm nx-text-muted">
                 Shared photos, videos & PDFs with built-in viewers — works on both your primary & secondary servers
               </p>
             </div>
@@ -1018,7 +1076,7 @@ export default function GalleryView({ currentUser, onBack }) {
                 <button
                   type="button"
                   onClick={() => setSource('b2')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  className={`px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-medium inline-flex items-center gap-1 transition-colors ${
                     source === 'b2' ? 'nx-accent-bg' : 'nx-text-muted hover:text-white'
                   }`}
                 >
@@ -1028,7 +1086,7 @@ export default function GalleryView({ currentUser, onBack }) {
                 <button
                   type="button"
                   onClick={() => setSource('nextcloud')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  className={`px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-medium inline-flex items-center gap-1 transition-colors ${
                     source === 'nextcloud' ? 'nx-accent-bg' : 'nx-text-muted hover:text-white'
                   }`}
                 >
@@ -1055,7 +1113,7 @@ export default function GalleryView({ currentUser, onBack }) {
                 <button
                   type="button"
                   onClick={handleLockNow}
-                  className="px-3 py-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/10 text-xs font-medium inline-flex items-center gap-1.5"
+                  className="px-2 py-1.5 sm:px-3 sm:py-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/10 text-[11px] sm:text-xs font-medium inline-flex items-center gap-1"
                   title="Lock Gallery right now"
                 >
                   <Lock className="h-3.5 w-3.5" />
@@ -1067,7 +1125,7 @@ export default function GalleryView({ currentUser, onBack }) {
                 type="button"
                 disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
-                className="px-3.5 py-2 rounded-xl nx-accent-bg text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl nx-accent-bg text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-50"
               >
                 {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
                 {uploading ? 'Uploading…' : 'Add Media'}
@@ -1076,14 +1134,15 @@ export default function GalleryView({ currentUser, onBack }) {
           </div>
 
           {/* Filter Pills + Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 nx-subtle p-3">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-white/10 nx-subtle p-1.5 sm:p-2">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[200px]">
-              <div className="inline-flex rounded-xl border border-white/10 bg-black/25 p-1 shrink-0">
+              <div className="inline-flex rounded-xl border border-white/10 bg-black/25 p-0.5 shrink-0 max-w-full overflow-x-auto">
                 {[
                   { key: 'all', label: `All (${counts.all})` },
                   { key: 'image', label: `Photos (${counts.image})` },
                   { key: 'video', label: `Videos (${counts.video})` },
-                  { key: 'pdf', label: `PDFs (${counts.pdf})` }
+                  { key: 'pdf', label: `PDFs (${counts.pdf})` },
+                  { key: 'favorites', label: `♥ Favs (${favCount})` }
                 ].map((tab) => (
                   <button
                     key={tab.key}
@@ -1125,6 +1184,18 @@ export default function GalleryView({ currentUser, onBack }) {
               </select>
 
               <button
+                  type="button"
+                  onClick={() => setViewMode((v) => (v === 'timeline' ? 'grid' : 'timeline'))}
+                  className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition-colors ${
+                    viewMode === 'timeline'
+                      ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border-white/10 bg-black/25 nx-text-muted hover:text-white'
+                  }`}
+                  title="Switch between Immich-style Timeline and flat Grid"
+                >
+                  {viewMode === 'timeline' ? 'Timeline' : 'Grid'}
+                </button>
+                <button
                 type="button"
                 onClick={() => setDensity((d) => (d === 'normal' ? 'large' : 'normal'))}
                 className="p-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/10"
@@ -1364,18 +1435,186 @@ export default function GalleryView({ currentUser, onBack }) {
               </p>
             </div>
           ) : (
-            <div
-              className={`grid gap-3 ${
+            <>
+            {/* Custom Albums Strip (stored locally, works 24/7 with Backblaze B2) */}
+            <div className="mb-2 rounded-xl border border-white/10 nx-subtle px-2 py-1.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <Folder className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Albums ({albums.length})</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowNewAlbum((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-medium hover:bg-emerald-500/25"
+                >
+                  <FolderPlus className="h-3 w-3" />
+                  New Album
+                </button>
+              </div>
+
+              {showNewAlbum && (
+                <form onSubmit={handleCreateAlbum} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="Album name (e.g. Trips, Favorites 2026)..."
+                    value={newAlbumName}
+                    onChange={(e) => setNewAlbumName(e.target.value)}
+                    className="flex-1 min-w-0 px-3 py-1.5 rounded-xl border border-white/15 bg-black/30 text-xs text-white outline-none focus:border-emerald-400"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium"
+                  >
+                    Create
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setShowNewAlbum(false); setNewAlbumName(''); }}
+                    className="px-2.5 py-1.5 rounded-xl border border-white/10 text-xs nx-text-muted"
+                  >
+                    Cancel
+                  </button>
+                </form>
+              )}
+
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                <button
+                  type="button"
+                  onClick={() => { setActiveAlbumId('__all__'); setLightboxIdx(null); }}
+                  className={`shrink-0 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
+                    activeAlbumId === '__all__'
+                      ? 'bg-white/15 border-white/30 text-white'
+                      : 'border-white/10 bg-black/20 nx-text-muted hover:text-white'
+                  }`}
+                >
+                  All Media
+                </button>
+                {albums.map((alb) => {
+                  const ids = Array.isArray(alb.itemIds) ? alb.itemIds : [];
+                  const isActive = activeAlbumId === alb.id;
+                  return (
+                    <div
+                      key={alb.id}
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-xl border transition-colors ${
+                        isActive
+                          ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                          : 'border-white/10 bg-black/20 nx-text-muted hover:text-white'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => { setActiveAlbumId(alb.id); setLightboxIdx(null); }}
+                        className="px-3 py-1.5 text-xs font-medium"
+                      >
+                        {alb.name} <span className="opacity-70">({ids.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAlbum(alb.id)}
+                        title={`Delete album "${alb.name}"`}
+                        className="pr-2 py-1.5 opacity-60 hover:opacity-100 hover:text-rose-400"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {viewMode === 'timeline' && (
+              <div className="space-y-5">
+                {timelineGroups.map((group) => (
+                  <div key={group.key} className="space-y-2.5">
+                    <div className="sticky top-0 z-20 flex items-center justify-between px-1 py-1.5 backdrop-blur-md bg-[var(--nx-bg)]/80 border-b border-white/10">
+                      <h3 className="text-sm font-semibold text-white">{group.label}</h3>
+                      <span className="text-[11px] nx-text-muted">{group.entries.length}</span>
+                    </div>
+                    <div
+                      className={`grid ${
+                        density === 'large'
+                          ? 'grid-cols-3 gap-1 sm:grid-cols-4 sm:gap-1.5 lg:grid-cols-5'
+                          : 'grid-cols-5 gap-0.5 sm:grid-cols-6 sm:gap-1.5 lg:grid-cols-8'
+                      }`}
+                    >
+                      {group.entries.map(({ item, flatIdx }) => (
+                        <div
+                          key={`tl-${item.id}`}
+                          className="group relative rounded-md sm:rounded-xl overflow-hidden bg-black/40 aspect-square"
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); toggleFavorite(item.id); }}
+                            aria-label="Favorite"
+                            className={`absolute top-1 right-1 z-20 h-5 w-5 sm:h-6 sm:w-6 rounded-full flex items-center justify-center backdrop-blur-sm transition-all ${
+                              favSet.has(item.id)
+                                ? 'bg-rose-500/90 border-rose-300/70 text-white scale-105'
+                                : 'bg-black/45 border-white/15 text-white/80 hover:bg-black/70 hover:text-rose-300'
+                            }`}
+                          >
+                            <Heart className={`h-2.5 w-2.5 sm:h-3 sm:w-3 ${favSet.has(item.id) ? 'fill-current' : ''}`} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setLightboxIdx(flatIdx)}
+                            className="w-full h-full block relative"
+                          >
+                            {item.mediaType === 'pdf' ? (
+                              <div className="w-full h-full flex flex-col items-center justify-center p-4 bg-gradient-to-br from-rose-500/15 via-zinc-900/90 to-zinc-950 text-center gap-2">
+                                <FileText className="h-7 w-7 text-rose-300" />
+                                <div className="text-[11px] font-medium text-zinc-100 line-clamp-2 px-1">{item.name}</div>
+                              </div>
+                            ) : item.mediaType === 'video' ? (
+                              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-sky-900/50 via-zinc-900 to-zinc-950 relative">
+                                <div className="h-7 w-7 sm:h-10 sm:w-10 rounded-full bg-black/55 border border-white/30 flex items-center justify-center text-white shadow-md"><Play className="h-3.5 w-3.5 sm:h-4 sm:w-4 fill-current ml-0.5" /></div>
+                              </div>
+                            ) : (
+                              <CloudThumbImg
+                                src={resolveAuthMediaUrl(item.downloadUrl)}
+                                alt={item.name}
+                                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                              />
+                            )}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {viewMode === 'grid' && <div
+              className={`grid ${
                 density === 'large'
-                  ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-                  : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
+                  ? 'grid-cols-3 gap-1 sm:grid-cols-4 sm:gap-1.5 lg:grid-cols-5'
+                  : 'grid-cols-5 gap-0.5 sm:grid-cols-6 sm:gap-1.5 lg:grid-cols-8'
               }`}
             >
               {visibleItems.map((item, idx) => (
                 <div
                   key={item.id}
-                  className="group relative rounded-2xl overflow-hidden border border-white/10 bg-black/35 aspect-square"
+                  className="group relative rounded-md sm:rounded-xl overflow-hidden bg-black/40 aspect-square"
                 >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleFavorite(item.id);
+                    }}
+                    aria-label={favSet.has(item.id) ? 'Remove from favorites' : 'Add to favorites'}
+                    title={favSet.has(item.id) ? 'Remove from Favorites' : 'Save to Favorites'}
+                    className={`absolute top-1 right-1 z-20 h-5 w-5 sm:h-6 sm:w-6 rounded-full flex items-center justify-center backdrop-blur-sm transition-all ${
+                      favSet.has(item.id)
+                        ? 'bg-rose-500/90 border-rose-300/70 text-white scale-105'
+                        : 'bg-black/45 border-white/15 text-white/80 hover:bg-black/70 hover:text-rose-300'
+                    }`}
+                  >
+                    <Heart className={`h-2.5 w-2.5 sm:h-3 sm:w-3 ${favSet.has(item.id) ? 'fill-current' : ''}`} />
+                  </button>
+
                   <div className="absolute top-2 left-2 z-10 flex items-center gap-1.5">
                     {item.isMine === false && (
                       <span className="px-2 py-0.5 rounded-full bg-black/65 border border-white/15 text-[10px] font-medium text-pink-200 backdrop-blur-sm">
@@ -1454,7 +1693,8 @@ export default function GalleryView({ currentUser, onBack }) {
                   </div>
                 </div>
               ))}
-            </div>
+            </div>}
+            </>
           )}
         </div>
       </div>
@@ -1467,7 +1707,43 @@ export default function GalleryView({ currentUser, onBack }) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex items-center justify-between gap-3 max-w-5xl w-full mx-auto"
+            className="max-w-5xl w-full mx-auto flex flex-wrap items-center gap-1.5 pb-1"
+          >
+            <button
+              type="button"
+              onClick={() => toggleFavorite(activeItem.id)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                favSet.has(activeItem.id)
+                  ? 'bg-rose-500/90 border-rose-300/70 text-white'
+                  : 'bg-white/10 border-white/15 text-white/85 hover:bg-white/20'
+              }`}
+            >
+              <Heart className={`h-3 w-3 ${favSet.has(activeItem.id) ? 'fill-current' : ''}`} />
+              {favSet.has(activeItem.id) ? 'Favorited' : 'Favorite'}
+            </button>
+            {albums.map((alb) => {
+              const inAlb = Array.isArray(alb.itemIds) && alb.itemIds.includes(activeItem.id);
+              return (
+                <button
+                  key={`lb-alb-${alb.id}`}
+                  type="button"
+                  onClick={() => toggleItemInAlbum(alb.id, activeItem.id)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                    inAlb
+                      ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-200'
+                      : 'bg-white/5 border-white/15 text-white/75 hover:bg-white/15'
+                  }`}
+                  title={inAlb ? `Remove from ${alb.name}` : `Add to ${alb.name}`}
+                >
+                  {inAlb ? <Check className="h-3 w-3" /> : <FolderPlus className="h-3 w-3" />}
+                  {alb.name}
+                </button>
+              );
+            })}
+          </div>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex flex-wrap items-center justify-between gap-2 max-w-5xl w-full mx-auto"
           >
             <div className="min-w-0">
               <div className="text-sm font-semibold text-white truncate flex items-center gap-2">
