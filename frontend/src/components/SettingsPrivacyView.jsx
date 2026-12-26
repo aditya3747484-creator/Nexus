@@ -30,6 +30,7 @@ import { getSyncStatusSummary, runSyncCycle } from '../utils/syncEngine.js';
 import { subscribeToWebPush, sendTestWebPush } from '../utils/pushClient.js';
 import { NEXUS_THEMES } from '../utils/themes.js';
 import { NEXUS_LAYOUTS } from '../utils/layouts.js';
+import SelectYourUiPanel from './SelectYourUiPanel.jsx';
 import { AMBIENT_EFFECTS } from './ChatEffects.jsx';
 import HubMascotAvatar, { HUB_SKINS, loadHubSkin, saveHubSkin, triggerHubSkinUltimate } from './HubMascotSkins.jsx';
 import AccountSettings from './AccountSettings.jsx';
@@ -546,6 +547,7 @@ export default function SettingsPrivacyView({
 
           {activeSection === 'appearance' && (
             <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
+              <SelectYourUiPanel />
               <div className="max-w-2xl mx-auto rounded-3xl border nx-card p-6 space-y-3 mb-5">
                 <div>
                   <h2 className="text-base font-semibold">Default Music Player</h2>

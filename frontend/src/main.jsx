@@ -2,6 +2,13 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
 import './index.css';
+import './styles/nexus-studio.css';
+import { initStudioPrefs } from './utils/uiExperience.js';
+
+import { initFloatingManager } from './utils/floatingManager.js';
+
+initStudioPrefs();
+initFloatingManager();
 
 class NexusErrorBoundary extends React.Component {
   constructor(props) {

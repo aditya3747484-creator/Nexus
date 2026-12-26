@@ -223,6 +223,10 @@ import DisguiseShell from './components/DisguiseShell.jsx';
 import NextubePlayer from './components/NextubePlayer.jsx';
 import FloatingNotesWidget from './components/FloatingNotesWidget.jsx';
 import FloatingDisguiseButton from './components/FloatingDisguiseButton.jsx';
+import StudioHome from './components/StudioHome.jsx';
+import StudioLauncherDrawer from './components/StudioLauncherDrawer.jsx';
+import { loadStudioPrefs, subscribeStudioPrefs } from './utils/uiExperience.js';
+import { setFloatingOverlayOpen } from './utils/floatingManager.js';
 import NexCallOverlay from './components/NexCallOverlay.jsx';
 import NexCallHistoryView from './components/NexCallHistoryView.jsx';
 import { nexcallManager } from './utils/nexcallManager.js';
@@ -282,6 +286,45 @@ export default function App() {
   });
   const [showMobileMore, setShowMobileMore] = useState(false);
   const [showMobileSidebar, setShowMobileSidebar] = useState(false);
+  const [studioExperience, setStudioExperience] = useState(() => loadStudioPrefs().experience);
+
+  useEffect(() => subscribeStudioPrefs((p) => setStudioExperience(p.experience)), []);
+  const [hideMobileTopBar, setHideMobileTopBar] = useState(false);
+  const lastScrollPosRef = useRef(0);
+
+  useEffect(() => {
+    const onScrollCapture = (e) => {
+      if (window.innerWidth >= 768) {
+        setHideMobileTopBar(false);
+        return;
+      }
+      const target = e.target;
+      if (!target || typeof target.scrollTop !== 'number') return;
+      // Ignore horizontal scrollers or tiny nested boxes
+      if (target.scrollHeight - target.clientHeight < 120) return;
+      const top = target.scrollTop;
+      const delta = top - lastScrollPosRef.current;
+      lastScrollPosRef.current = top;
+      if (top <= 24) {
+        setHideMobileTopBar(false);
+      } else if (delta > 10 && top > 60) {
+        setHideMobileTopBar(true);
+      } else if (delta < -10) {
+        setHideMobileTopBar(false);
+      }
+    };
+    window.addEventListener('scroll', onScrollCapture, true);
+    return () => window.removeEventListener('scroll', onScrollCapture, true);
+  }, []);
+
+  useEffect(() => {
+    setHideMobileTopBar(false);
+    lastScrollPosRef.current = 0;
+  }, [activeTab]);
+
+  useEffect(() => {
+    setFloatingOverlayOpen(showMobileSidebar);
+  }, [showMobileSidebar]);
 
   useEffect(() => {
     const onOpenSidebar = () => setShowMobileSidebar(true);
@@ -2121,7 +2164,7 @@ export default function App() {
 
       {/* Mobile Top Header (hidden in full-screen tabs, rail/righthand, top-bar, and Disguise mode) */}
       {!isStealth && !isFullScreenTab && !isTopBarLayout && (
-        <header className="relative z-10 md:hidden shrink-0 border-b nx-surface px-3 py-2 flex items-center justify-between gap-2">
+        <header className={`relative z-10 md:hidden shrink-0 nx-surface px-3 flex items-center justify-between gap-2 transition-all duration-200 overflow-hidden ${hideMobileTopBar ? "max-h-0 py-0 opacity-0 border-b-0 pointer-events-none" : "max-h-20 py-2 opacity-100 border-b"}`}>
           <button
             type="button"
             onClick={() => setShowMobileSidebar(true)}
@@ -2292,7 +2335,11 @@ export default function App() {
             }}
           >
         {user.role === 'user' && activeTab === 'home' && (
-          <HomePage currentUser={user} onNavigate={setActiveTab} newJellyfinItem={newJellyfinItem} layout={appLayout} />
+          studioExperience === 'studio' ? (
+            <StudioHome currentUser={user} onNavigate={setActiveTab} />
+          ) : (
+            <HomePage currentUser={user} onNavigate={setActiveTab} newJellyfinItem={newJellyfinItem} layout={appLayout} />
+          )
         )}
         {user.role === 'user' && activeTab === 'chat' && <ChatView currentUser={user} onBack={() => setActiveTab('home')} onOpenCalls={() => setActiveTab('calls')} />}
         {user.role === 'user' && activeTab === 'calls' && <NexCallHistoryView currentUser={user} />}
@@ -2983,7 +3030,18 @@ export default function App() {
       ))}
 
       {/* Mobile Slide-Out Sidebar Drawer (opened by tapping Nexus logo) */}
-      {showMobileSidebar && !isStealth && (
+      {showMobileSidebar && !isStealth && studioExperience === 'studio' && (
+        <StudioLauncherDrawer
+          user={user}
+          activeTab={activeTab}
+          unreadChatCount={unreadChatCount}
+          onSelectTab={setActiveTab}
+          onClose={() => setShowMobileSidebar(false)}
+          onLogout={handleLogout}
+        />
+      )}
+
+      {showMobileSidebar && !isStealth && studioExperience !== 'studio' && (
         <div
           onClick={() => setShowMobileSidebar(false)}
           className="md:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex animate-fade-in"

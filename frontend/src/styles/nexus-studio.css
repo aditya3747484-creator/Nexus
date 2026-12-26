@@ -1,0 +1,496 @@
+/* ==========================================================================
+   NEXUS STUDIO — Presentation-Layer Design System
+   100% scoped to :root[data-nx-ui="studio"] so Nexus Classic stays untouched.
+   ========================================================================== */
+
+:root[data-nx-ui="studio"] {
+  --nxs-radius-sm: 10px;
+  --nxs-radius-md: 14px;
+  --nxs-radius-lg: 18px;
+  --nxs-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.16);
+  --nxs-shadow-md: 0 8px 28px rgba(0, 0, 0, 0.24);
+  --nxs-blur: 0px;
+  --nxs-space-card: 1rem;
+  --nxs-duration-fast: 140ms;
+  --nxs-duration-med: 200ms;
+  --nxs-duration-drawer: 260ms;
+  --nxs-font-display: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  /* Default Accent: Indigo */
+  --nx-accent: #6366f1;
+  --nx-accent-soft: rgba(99, 102, 241, 0.16);
+  --nx-grad-from: #6366f1;
+  --nx-grad-to: #4f46e5;
+}
+
+/* Independent Accent Colors */
+:root[data-nx-ui="studio"][data-nx-accent="indigo"] {
+  --nx-accent: #6366f1;
+  --nx-accent-soft: rgba(99, 102, 241, 0.16);
+  --nx-grad-from: #6366f1;
+  --nx-grad-to: #4f46e5;
+}
+:root[data-nx-ui="studio"][data-nx-accent="cyan"] {
+  --nx-accent: #06b6d4;
+  --nx-accent-soft: rgba(6, 182, 212, 0.16);
+  --nx-grad-from: #06b6d4;
+  --nx-grad-to: #0284c7;
+}
+:root[data-nx-ui="studio"][data-nx-accent="emerald"] {
+  --nx-accent: #10b981;
+  --nx-accent-soft: rgba(16, 185, 129, 0.16);
+  --nx-grad-from: #10b981;
+  --nx-grad-to: #059669;
+}
+:root[data-nx-ui="studio"][data-nx-accent="rose"] {
+  --nx-accent: #f43f5e;
+  --nx-accent-soft: rgba(244, 63, 94, 0.16);
+  --nx-grad-from: #f43f5e;
+  --nx-grad-to: #e11d48;
+}
+:root[data-nx-ui="studio"][data-nx-accent="amber"] {
+  --nx-accent: #f59e0b;
+  --nx-accent-soft: rgba(245, 158, 11, 0.16);
+  --nx-grad-from: #f59e0b;
+  --nx-grad-to: #d97706;
+}
+:root[data-nx-ui="studio"][data-nx-accent="violet"] {
+  --nx-accent: #8b5cf6;
+  --nx-accent-soft: rgba(139, 92, 246, 0.16);
+  --nx-grad-from: #8b5cf6;
+  --nx-grad-to: #7c3aed;
+}
+
+/* PRESET 1: NEXUS STUDIO CORE */
+:root[data-nx-ui="studio"][data-nx-preset="core"] {
+  --nxs-radius-md: 14px;
+  --nxs-radius-lg: 18px;
+  --nxs-blur: 10px;
+  --nx-bg: #0d1117;
+  --nx-surface: #141a23;
+  --nx-card: #19212c;
+  --nx-subtle: rgba(148, 163, 184, 0.08);
+  --nx-border: rgba(148, 163, 184, 0.16);
+  --nx-border-strong: rgba(148, 163, 184, 0.28);
+  --nx-text: #f1f5f9;
+  --nx-text-muted: #94a3b8;
+  --nx-banner-bg: linear-gradient(135deg, rgba(99, 102, 241, 0.14), rgba(14, 165, 233, 0.10));
+}
+:root[data-nx-ui="studio"][data-nx-preset="core"][data-nx-mode="light"] {
+  --nx-bg: #f4f6f9;
+  --nx-surface: #ffffff;
+  --nx-card: #ffffff;
+  --nx-subtle: rgba(15, 23, 42, 0.04);
+  --nx-border: rgba(15, 23, 42, 0.10);
+  --nx-border-strong: rgba(15, 23, 42, 0.20);
+  --nx-text: #0f172a;
+  --nx-text-muted: #475569;
+  --nxs-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+/* PRESET 2: AURORA GLASS */
+:root[data-nx-ui="studio"][data-nx-preset="aurora"] {
+  --nxs-radius-md: 20px;
+  --nxs-radius-lg: 24px;
+  --nxs-blur: 18px;
+  --nx-bg: #080c1c;
+  --nx-surface: rgba(17, 24, 52, 0.80);
+  --nx-card: rgba(24, 34, 68, 0.72);
+  --nx-subtle: rgba(167, 139, 250, 0.10);
+  --nx-border: rgba(167, 139, 250, 0.22);
+  --nx-border-strong: rgba(56, 189, 248, 0.36);
+  --nx-text: #f5f3ff;
+  --nx-text-muted: #c4b5fd;
+  --nx-banner-bg: linear-gradient(135deg, rgba(139, 92, 246, 0.24), rgba(56, 189, 248, 0.16), rgba(244, 114, 182, 0.12));
+}
+:root[data-nx-ui="studio"][data-nx-preset="aurora"][data-nx-mode="light"] {
+  --nx-bg: #f1effe;
+  --nx-surface: rgba(255, 255, 255, 0.82);
+  --nx-card: rgba(255, 255, 255, 0.78);
+  --nx-subtle: rgba(124, 58, 237, 0.07);
+  --nx-border: rgba(124, 58, 237, 0.16);
+  --nx-border-strong: rgba(14, 165, 233, 0.30);
+  --nx-text: #1e1b4b;
+  --nx-text-muted: #5b21b6;
+}
+
+/* PRESET 3: NEXUS EDITORIAL */
+:root[data-nx-ui="studio"][data-nx-preset="editorial"] {
+  --nxs-radius-md: 10px;
+  --nxs-radius-lg: 14px;
+  --nxs-blur: 0px;
+  --nxs-font-display: Georgia, "Times New Roman", serif;
+  --nx-bg: #f7f4ee;
+  --nx-surface: #fffdf9;
+  --nx-card: #ffffff;
+  --nx-subtle: rgba(28, 25, 23, 0.04);
+  --nx-border: rgba(28, 25, 23, 0.12);
+  --nx-border-strong: rgba(28, 25, 23, 0.26);
+  --nx-text: #1c1917;
+  --nx-text-muted: #57534e;
+  --nxs-shadow-md: 0 2px 10px rgba(28, 25, 23, 0.06);
+}
+:root[data-nx-ui="studio"][data-nx-preset="editorial"][data-nx-mode="dark"] {
+  --nx-bg: #181614;
+  --nx-surface: #211e1b;
+  --nx-card: #26231f;
+  --nx-subtle: rgba(250, 245, 235, 0.05);
+  --nx-border: rgba(250, 245, 235, 0.12);
+  --nx-border-strong: rgba(250, 245, 235, 0.24);
+  --nx-text: #f5f2eb;
+  --nx-text-muted: #b6afa4;
+}
+
+/* PRESET 4: NEXUS CARBON (AMOLED) */
+:root[data-nx-ui="studio"][data-nx-preset="carbon"] {
+  --nxs-radius-md: 12px;
+  --nxs-radius-lg: 16px;
+  --nxs-blur: 0px;
+  --nx-bg: #000000;
+  --nx-surface: #080808;
+  --nx-card: #111111;
+  --nx-subtle: rgba(255, 255, 255, 0.05);
+  --nx-border: rgba(255, 255, 255, 0.14);
+  --nx-border-strong: rgba(255, 255, 255, 0.28);
+  --nx-text: #fafafa;
+  --nx-text-muted: #a1a1aa;
+  --nxs-shadow-sm: none;
+  --nxs-shadow-md: none;
+}
+:root[data-nx-ui="studio"][data-nx-preset="carbon"][data-nx-mode="light"] {
+  --nx-bg: #fafafa;
+  --nx-surface: #ffffff;
+  --nx-card: #ffffff;
+  --nx-subtle: rgba(0, 0, 0, 0.04);
+  --nx-border: rgba(0, 0, 0, 0.14);
+  --nx-border-strong: rgba(0, 0, 0, 0.30);
+  --nx-text: #09090b;
+  --nx-text-muted: #52525b;
+}
+
+/* PRESET 5: NEXUS PULSE */
+:root[data-nx-ui="studio"][data-nx-preset="pulse"] {
+  --nxs-radius-md: 12px;
+  --nxs-radius-lg: 16px;
+  --nxs-blur: 10px;
+  --nx-bg: #050b18;
+  --nx-surface: #0a1428;
+  --nx-card: #0e1b34;
+  --nx-subtle: rgba(34, 211, 238, 0.08);
+  --nx-border: rgba(34, 211, 238, 0.24);
+  --nx-border-strong: rgba(56, 189, 248, 0.44);
+  --nx-text: #e0f2fe;
+  --nx-text-muted: #7dd3fc;
+  --nx-banner-bg: linear-gradient(135deg, rgba(14, 165, 233, 0.20), rgba(34, 211, 238, 0.08));
+}
+:root[data-nx-ui="studio"][data-nx-preset="pulse"][data-nx-mode="light"] {
+  --nx-bg: #eef7ff;
+  --nx-surface: #f8fbff;
+  --nx-card: #ffffff;
+  --nx-subtle: rgba(14, 165, 233, 0.07);
+  --nx-border: rgba(14, 165, 233, 0.20);
+  --nx-border-strong: rgba(2, 132, 199, 0.38);
+  --nx-text: #082f49;
+  --nx-text-muted: #0369a1;
+}
+
+/* Apply Studio surfaces & typography cleanly */
+:root[data-nx-ui="studio"] body,
+:root[data-nx-ui="studio"] .nx-bg {
+  background-color: var(--nx-bg) !important;
+  color: var(--nx-text) !important;
+}
+
+:root[data-nx-ui="studio"] .nx-surface {
+  background-color: var(--nx-surface) !important;
+  border-color: var(--nx-border) !important;
+  backdrop-filter: blur(var(--nxs-blur));
+}
+
+:root[data-nx-ui="studio"] .nx-card {
+  background-color: var(--nx-card) !important;
+  border-color: var(--nx-border) !important;
+  border-radius: var(--nxs-radius-lg);
+  box-shadow: var(--nxs-shadow-sm);
+}
+
+:root[data-nx-ui="studio"][data-nx-preset="aurora"] .nx-bg {
+  background-image:
+    radial-gradient(at 10% 10%, rgba(139, 92, 246, 0.16) 0px, transparent 50%),
+    radial-gradient(at 90% 20%, rgba(56, 189, 248, 0.14) 0px, transparent 48%),
+    radial-gradient(at 50% 90%, rgba(244, 114, 182, 0.08) 0px, transparent 52%);
+}
+
+:root[data-nx-ui="studio"][data-nx-preset="pulse"] .nx-card {
+  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.06), var(--nxs-shadow-sm);
+}
+
+:root[data-nx-ui="studio"][data-nx-preset="editorial"] h1,
+:root[data-nx-ui="studio"][data-nx-preset="editorial"] h2 {
+  font-family: var(--nxs-font-display);
+  letter-spacing: -0.01em;
+}
+
+/* Density Modes */
+:root[data-nx-ui="studio"][data-nx-density="compact"] {
+  --nxs-space-card: 0.75rem;
+}
+:root[data-nx-ui="studio"][data-nx-density="spacious"] {
+  --nxs-space-card: 1.35rem;
+}
+
+/* Motion Preferences */
+:root[data-nx-ui="studio"][data-nx-motion="reduced"] *,
+:root[data-nx-ui="studio"][data-nx-motion="off"] * {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-nx-ui="studio"] * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Floating widget visibility toggles (coordinated cleanly in Studio) */
+:root[data-nx-pet="hidden"] .nx-pet-widget,
+:root[data-nx-pet="hidden"] [data-floating="pet"] {
+  display: none !important;
+}
+:root[data-nx-disguise="hidden"] [data-floating="disguise"] {
+  display: none !important;
+}
+
+/* PHASE 3: RESPONSIVE SHELL & FLOATING COORDINATION */
+:root[data-nx-ui="studio"] {
+  overflow-x: hidden;
+}
+
+/* Safe-area & crisp focus rings */
+:root[data-nx-ui="studio"] :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--nx-accent);
+  outline-offset: 2px;
+}
+
+/* Comfortable touch targets on mobile inside Studio nav/bars */
+@media (max-width: 767px) {
+  :root[data-nx-ui="studio"] nav button,
+  :root[data-nx-ui="studio"] header button {
+    min-height: 44px;
+  }
+  :root[data-nx-ui="studio"] nav.fixed,
+  :root[data-nx-ui="studio"] [data-role="mobile-bottom-nav"] {
+    padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+  }
+}
+
+/* Smooth GPU-friendly transitions for Studio buttons & cards */
+:root[data-nx-ui="studio"] button {
+  transition: transform var(--nxs-duration-fast) ease,
+              opacity var(--nxs-duration-fast) ease,
+              background-color var(--nxs-duration-fast) ease,
+              border-color var(--nxs-duration-fast) ease;
+}
+
+/* Clean Studio sidebar active & hover states */
+:root[data-nx-ui="studio"] aside nav button,
+:root[data-nx-ui="studio"] .nx-surface nav button {
+  border-radius: var(--nxs-radius-md);
+}
+:root[data-nx-ui="studio"] aside nav button.nx-accent-bg,
+:root[data-nx-ui="studio"] .nx-surface nav button.nx-accent-bg {
+  background: linear-gradient(135deg, var(--nx-grad-from), var(--nx-grad-to)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px var(--nx-accent-soft);
+}
+
+/* Floating Element Manager — auto-hide conflicting widgets during keyboard/overlays */
+:root[data-nx-keyboard="open"] [data-floating="disguise"],
+:root[data-nx-keyboard="open"] [data-floating="pet"],
+:root[data-nx-keyboard="open"] .nx-pet-widget {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: scale(0.85) !important;
+}
+
+:root[data-nx-overlay="open"] [data-floating="disguise"],
+:root[data-nx-overlay="open"] [data-floating="pet"],
+:root[data-nx-overlay="open"] .nx-pet-widget {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Auto-hide optional pet widget on small phones in Studio mode */
+:root[data-nx-ui="studio"][data-nx-small-phone="true"] .nx-pet-widget,
+:root[data-nx-ui="studio"][data-nx-small-phone="true"] [data-floating="pet"] {
+  display: none !important;
+}
+
+/* Clean thin scrollbars in Studio desktop */
+@media (min-width: 768px) {
+  :root[data-nx-ui="studio"] ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  :root[data-nx-ui="studio"] ::-webkit-scrollbar-thumb {
+    background: var(--nx-border-strong);
+    border-radius: 999px;
+  }
+  :root[data-nx-ui="studio"] ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* PHASE 4: COHESIVE MODULE STYLING (ALL APPS) */
+
+/* Consistent inputs & selects across Chat, Search, Gallery, Settings, Admin */
+:root[data-nx-ui="studio"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  border-color: var(--nx-border) !important;
+  color: var(--nx-text);
+  border-radius: var(--nxs-radius-md);
+}
+:root[data-nx-ui="studio"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea):focus {
+  border-color: var(--nx-accent) !important;
+  outline: none;
+  box-shadow: 0 0 0 2px var(--nx-accent-soft);
+}
+
+/* Fix faint white Tailwind borders/tints in light Studio modes (Editorial / Aurora Light / Core Light) */
+:root[data-nx-ui="studio"][data-nx-mode="light"] .border-white\/10,
+:root[data-nx-ui="studio"][data-nx-mode="light"] .border-white\/15,
+:root[data-nx-ui="studio"][data-nx-mode="light"] .border-white\/20 {
+  border-color: var(--nx-border) !important;
+}
+:root[data-nx-ui="studio"][data-nx-mode="light"] .bg-white\/\[0\.03\],
+:root[data-nx-ui="studio"][data-nx-mode="light"] .bg-white\/\[0\.04\],
+:root[data-nx-ui="studio"][data-nx-mode="light"] .bg-white\/\[0\.05\],
+:root[data-nx-ui="studio"][data-nx-mode="light"] .bg-black\/25,
+:root[data-nx-ui="studio"][data-nx-mode="light"] .bg-black\/30 {
+  background-color: var(--nx-subtle) !important;
+}
+:root[data-nx-ui="studio"][data-nx-mode="light"] .text-white {
+  color: var(--nx-text);
+}
+:root[data-nx-ui="studio"][data-nx-mode="light"] .nx-accent-bg,
+:root[data-nx-ui="studio"][data-nx-mode="light"] .nx-accent-bg * {
+  color: #ffffff !important;
+}
+
+/* Consistent accent buttons across every module */
+:root[data-nx-ui="studio"] .nx-accent-bg {
+  background: linear-gradient(135deg, var(--nx-grad-from), var(--nx-grad-to)) !important;
+  color: #ffffff !important;
+  border-radius: var(--nxs-radius-md);
+}
+:root[data-nx-ui="studio"] .nx-accent-pill {
+  background: var(--nx-accent-soft) !important;
+  color: var(--nx-accent) !important;
+  border-color: var(--nx-border) !important;
+}
+
+/* Consistent subtle cards (Home, Settings, Security, Admin, Gallery toolbars) */
+:root[data-nx-ui="studio"] .nx-subtle {
+  background-color: var(--nx-subtle) !important;
+  border-color: var(--nx-border) !important;
+  border-radius: var(--nxs-radius-md);
+}
+
+/* Density adjustments for Studio cards */
+:root[data-nx-ui="studio"][data-nx-density="compact"] .nx-card {
+  padding: 0.75rem;
+}
+:root[data-nx-ui="studio"][data-nx-density="spacious"] .nx-card {
+  padding: 1.5rem;
+}
+
+/* Preset-specific accent details */
+:root[data-nx-ui="studio"][data-nx-preset="carbon"] .nx-card,
+:root[data-nx-ui="studio"][data-nx-preset="carbon"] .nx-surface {
+  box-shadow: none !important;
+}
+:root[data-nx-ui="studio"][data-nx-preset="editorial"] .nx-card {
+  border-width: 1px;
+  box-shadow: none;
+}
+:root[data-nx-ui="studio"][data-nx-preset="pulse"] .nx-accent-bg {
+  box-shadow: 0 0 18px var(--nx-accent-soft);
+}
+:root[data-nx-ui="studio"][data-nx-preset="aurora"] .nx-card {
+  backdrop-filter: blur(var(--nxs-blur));
+}
+
+/* Tabular numbers in Admin, Security, Gallery stats, and Call/Audio timers */
+:root[data-nx-ui="studio"] .font-mono,
+:root[data-nx-ui="studio"] time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle interactive press feedback on mobile */
+@media (hover: none) {
+  :root[data-nx-ui="studio"] button:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+/* PHASE 5: STUDIO CHAT & GALLERY REDESIGN */
+
+/* --- Studio Chat --- */
+:root[data-nx-ui="studio"] [data-studio-view="chat"] .nx-chat-composer {
+  background: var(--nx-card) !important;
+  border: 1px solid var(--nx-border-strong) !important;
+  border-radius: 26px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  transition: border-color var(--nxs-duration-fast) ease, box-shadow var(--nxs-duration-fast) ease;
+}
+:root[data-nx-ui="studio"] [data-studio-view="chat"] .nx-chat-composer:focus-within {
+  border-color: var(--nx-accent) !important;
+  box-shadow: 0 0 0 2px var(--nx-accent-soft), 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+:root[data-nx-ui="studio"][data-nx-preset="aurora"] [data-studio-view="chat"] .nx-chat-composer {
+  backdrop-filter: blur(18px);
+}
+:root[data-nx-ui="studio"][data-nx-preset="editorial"] [data-studio-view="chat"] .nx-chat-composer {
+  box-shadow: 0 2px 10px rgba(28, 25, 23, 0.06);
+  border-radius: 16px !important;
+}
+:root[data-nx-ui="studio"][data-nx-preset="carbon"] [data-studio-view="chat"] .nx-chat-composer {
+  box-shadow: none;
+  background: #101010 !important;
+}
+:root[data-nx-ui="studio"] [data-studio-view="chat"] audio {
+  height: 30px;
+  border-radius: 999px;
+}
+
+/* --- Studio Gallery --- */
+:root[data-nx-ui="studio"] [data-studio-view="gallery"] .sticky.top-0 {
+  background: var(--nx-bg) !important;
+  border-bottom: 1px solid var(--nx-border) !important;
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+:root[data-nx-ui="studio"] [data-studio-view="gallery"] .aspect-square {
+  border-radius: var(--nxs-radius-sm) !important;
+  border: 1px solid var(--nx-border);
+  transition: transform var(--nxs-duration-fast) ease, border-color var(--nxs-duration-fast) ease;
+}
+@media (hover: hover) {
+  :root[data-nx-ui="studio"] [data-studio-view="gallery"] .aspect-square:hover {
+    transform: translateY(-1px) scale(1.02);
+    border-color: var(--nx-accent);
+    z-index: 5;
+  }
+}
+:root[data-nx-ui="studio"][data-nx-preset="aurora"] [data-studio-view="gallery"] .aspect-square {
+  border-radius: 14px !important;
+}
+:root[data-nx-ui="studio"][data-nx-preset="editorial"] [data-studio-view="gallery"] .aspect-square {
+  border-radius: 6px !important;
+}
+:root[data-nx-ui="studio"][data-nx-preset="carbon"] [data-studio-view="gallery"] .aspect-square {
+  border-radius: 4px !important;
+  border-color: rgba(255, 255, 255, 0.08);
+}

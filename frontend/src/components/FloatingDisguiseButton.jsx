@@ -112,6 +112,7 @@ export default function FloatingDisguiseButton({ currentUser, onTrigger }) {
         cursor: 'grab'
       }}
       title="Quick Hide in Nexus Music (drag anywhere)"
+      data-floating="disguise"
       aria-label="Quick Hide in Nexus Music"
       className="fixed z-40 h-11 w-11 rounded-full border-2 border-red-200/80 bg-red-600 hover:bg-red-500 text-white shadow-xl shadow-red-600/50 ring-2 ring-red-500/40 flex items-center justify-center active:scale-95 transition-transform opacity-100 select-none"
     >

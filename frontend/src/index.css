@@ -1524,9 +1524,10 @@ html:not(.has-wallpaper) .nx-card-interactive:hover {
   color: var(--nx-text) !important;
   opacity: 0.92;
 }
-:root[data-theme="paper"] .nx-surface :is(button, a) > span:first-child,
-:root[data-theme="warm"] .nx-surface :is(button, a) > span:first-child,
-:root[data-theme="lavender"] .nx-surface :is(button, a) > span:first-child {
+/* Only style icon containers inside light/warm themes — never wrap text label spans */
+:root[data-theme="paper"] .nx-surface :is(button, a) > .nx-icon-luxe:first-child,
+:root[data-theme="warm"] .nx-surface :is(button, a) > .nx-icon-luxe:first-child,
+:root[data-theme="lavender"] .nx-surface :is(button, a) > .nx-icon-luxe:first-child {
   background-color: rgba(15, 23, 42, 0.08) !important;
   border-color: rgba(15, 23, 42, 0.14) !important;
 }

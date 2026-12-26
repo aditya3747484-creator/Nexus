@@ -2531,7 +2531,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
       )}
 
       {/* Chat Effects & Messages (seamless over outer theme wallpaper) */}
-      <div className="relative flex-1 flex flex-col min-h-0 bg-transparent">
+      <div data-studio-view="chat" className="relative flex-1 flex flex-col min-h-0 bg-transparent">
         <ChatEffects effect={chatEffect} />
 
         {floatingBanner?.text && (
