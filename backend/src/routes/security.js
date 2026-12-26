@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
 import { env } from '../config/env.js';
 import { dbTlsStatus } from '../db/pool.js';
@@ -311,6 +313,65 @@ securityRouter.post('/2fa/disable', async (req, res, next) => {
       [req.user.id, req.user.role, String(req.user.id), getApproxIp(req)]
     ).catch(() => {});
     return res.json({ ok: true, enabled: false });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+securityRouter.get('/backup-status', async (req, res, next) => {
+  try {
+    if (req.user?.role !== 'admin') {
+      return res.status(403).json({ error: 'Admin access required.' });
+    }
+    const candidates = [
+      process.env.BACKUP_STATUS_FILE,
+      '/host_backups/latest-status.json',
+      '/srv/server/backups/nexus-chat/latest-status.json',
+      '/host_project/latest-backup-status.json'
+    ].filter(Boolean);
+
+    let foundPath = null;
+    let raw = null;
+    for (const p of candidates) {
+      try {
+        if (fs.existsSync(p)) {
+          raw = fs.readFileSync(p, 'utf8');
+          foundPath = p;
+          break;
+        }
+      } catch {
+        // ignore unreadable path
+      }
+    }
+
+    if (!raw) {
+      return res.json({
+        found: false,
+        ok: false,
+        message: 'No latest-status.json found inside container yet. Run scripts/backup.sh on Fedora and mount /srv/server/backups/nexus-chat:/host_backups:ro (optional).'
+      });
+    }
+
+    const parsed = JSON.parse(raw);
+    const ts = parsed.timestamp || parsed.finishedAt || parsed.createdAt || null;
+    let ageHours = null;
+    if (ts) {
+      const ms = Date.now() - new Date(ts).getTime();
+      if (Number.isFinite(ms)) ageHours = Math.max(0, Math.round((ms / 3600000) * 10) / 10);
+    }
+
+    return res.json({
+      found: true,
+      ok: Boolean(parsed.ok ?? parsed.verified ?? parsed.status === 'ok'),
+      statusFile: path.basename(foundPath),
+      timestamp: ts,
+      ageHours,
+      dbSizeBytes: parsed.dbSizeBytes ?? parsed.db_size_bytes ?? null,
+      filesCount: parsed.filesCount ?? parsed.files_count ?? null,
+      retentionDays: parsed.retentionDays ?? parsed.retention_days ?? null,
+      verified: Boolean(parsed.verified ?? parsed.ok ?? false),
+      details: parsed.message || parsed.note || null
+    });
   } catch (err) {
     return next(err);
   }

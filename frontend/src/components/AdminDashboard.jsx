@@ -125,6 +125,8 @@ export default function AdminDashboard() {
   const [testingSecPing, setTestingSecPing] = useState(false);
   const [secPingResult, setSecPingResult] = useState(null);
   const [testingSecFull, setTestingSecFull] = useState(false);
+  const [testingFailover, setTestingFailover] = useState(false);
+  const [failoverCheck, setFailoverCheck] = useState(null);
   const [secFullResult, setSecFullResult] = useState(null);
   const [restartingSec, setRestartingSec] = useState(false);
   const [shuttingDownSec, setShuttingDownSec] = useState(false);
@@ -1090,6 +1092,38 @@ export default function AdminDashboard() {
                 </button>
                 <button
                   type="button"
+                  disabled={testingFailover}
+                  onClick={async () => {
+                    setTestingFailover(true);
+                    setFailoverCheck(null);
+                    try {
+                      const t0 = performance.now();
+                      const primaryOk = await checkServerHealthNow({ bypassCooldown: true });
+                      const primaryMs = Math.round(performance.now() - t0);
+                      let secOk = false;
+                      let secMs = null;
+                      let secDbMb = null;
+                      if (secUrlInput.trim()) {
+                        const s0 = performance.now();
+                        const pr = await apiFetchPrimary('/api/admin/secondary/ping', { method: 'POST', timeoutMs: 15000 }).catch(() => null);
+                        secMs = Math.round(performance.now() - s0);
+                        secOk = Boolean(pr?.ok);
+                        secDbMb = pr?.dbMb ?? null;
+                      }
+                      setFailoverCheck({ primaryOk, primaryMs, secOk, secMs, secDbMb, at: new Date().toLocaleTimeString() });
+                    } catch (err) {
+                      setFailoverCheck({ primaryOk: false, secOk: false, error: err.message, at: new Date().toLocaleTimeString() });
+                    } finally {
+                      setTestingFailover(false);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold disabled:opacity-50"
+                >
+                  <Activity className={`h-3.5 w-3.5 ${testingFailover ? 'animate-pulse' : ''}`} />
+                  <span>{testingFailover ? 'Checking...' : 'Test Failover'}</span>
+                </button>
+                <button
+                  type="button"
                   disabled={syncingSec || !secUrlInput.trim()}
                   onClick={async () => {
                     setSyncingSec(true);
@@ -1114,6 +1148,26 @@ export default function AdminDashboard() {
                 </button>
               </div>
             </div>
+
+            {failoverCheck && (
+              <div className={`rounded-xl border px-3 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                failoverCheck.primaryOk && (!secUrlInput.trim() || failoverCheck.secOk)
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                  : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+              }`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  {failoverCheck.primaryOk && (!secUrlInput.trim() || failoverCheck.secOk)
+                    ? <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    : <XCircle className="h-4 w-4 shrink-0" />}
+                  <span className="font-semibold">Failover Check ({failoverCheck.at}):</span>
+                  <span>Primary {failoverCheck.primaryOk ? `OK (${failoverCheck.primaryMs} ms)` : 'FAIL'}</span>
+                  {secUrlInput.trim() && (
+                    <span>· Secondary {failoverCheck.secOk ? `OK (${failoverCheck.secMs} ms${failoverCheck.secDbMb != null ? `, DB ${Number(failoverCheck.secDbMb).toFixed(1)} MB` : ''})` : 'FAIL'}</span>
+                  )}
+                </div>
+                {failoverCheck.error && <span className="opacity-85">{failoverCheck.error}</span>}
+              </div>
+            )}
 
             {(secPingResult || secFullResult) && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">

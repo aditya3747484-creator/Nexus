@@ -508,6 +508,22 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   const [relaySession, setRelaySession] = useState(null);
   const [relayStatus, setRelayStatus] = useState('idle'); // 'idle' | 'relay_active' | 'relay_unavailable'
   const [relayWsConnected, setRelayWsConnected] = useState(false);
+  const [voicePlaybackRate, setVoicePlaybackRate] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('nexus_voice_speed') || '1');
+      return [1, 1.5, 2].includes(saved) ? saved : 1;
+    } catch {
+      return 1;
+    }
+  });
+  const cycleVoiceSpeed = useCallback((e) => {
+    e.stopPropagation();
+    setVoicePlaybackRate((prev) => {
+      const next = prev === 1 ? 1.5 : prev === 1.5 ? 2 : 1;
+      try { localStorage.setItem('nexus_voice_speed', String(next)); } catch {}
+      return next;
+    });
+  }, []);
   const [outbox, setOutbox] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(`nexus_outbox_${currentUser.id}`) || '[]');
@@ -3036,14 +3052,25 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                   {/* Voice Notes */}
                   {!msg.isDeleted &&
                     audioAttachments.map((att) => (
-                      <div key={att.id} className="mb-1 flex items-center gap-2 min-w-[200px]">
+                      <div key={att.id} className="mb-1 flex items-center gap-1.5 min-w-[200px]">
                         <audio
                           controls
                           preload="metadata"
                           src={resolveAuthMediaUrl(`/api/messages/attachments/${att.id}`)}
                           onClick={(e) => e.stopPropagation()}
-                          className="h-8 w-52 sm:w-60"
+                          onPlay={(e) => { e.currentTarget.playbackRate = voicePlaybackRate; }}
+                          onLoadedMetadata={(e) => { e.currentTarget.playbackRate = voicePlaybackRate; }}
+                          ref={(el) => { if (el && el.playbackRate !== voicePlaybackRate) el.playbackRate = voicePlaybackRate; }}
+                          className="h-8 w-44 sm:w-56"
                         />
+                        <button
+                          type="button"
+                          onClick={cycleVoiceSpeed}
+                          title="Change voice note speed"
+                          className="shrink-0 px-2 py-1 rounded-full text-[11px] font-semibold bg-black/25 hover:bg-black/40 border border-white/15 tabular-nums transition-colors"
+                        >
+                          {voicePlaybackRate}×
+                        </button>
                       </div>
                     ))}
 

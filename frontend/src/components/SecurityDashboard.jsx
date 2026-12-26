@@ -53,6 +53,8 @@ export default function SecurityDashboard() {
   const [twoFaMsg, setTwoFaMsg] = useState({ type: '', text: '' });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [backupStatus, setBackupStatus] = useState(null);
+  const [backupBusy, setBackupBusy] = useState(false);
 
   const loadOverview = useCallback(async () => {
     setError('');
@@ -60,6 +62,7 @@ export default function SecurityDashboard() {
       const res = await apiFetch('/api/security/overview');
       setData(res);
       apiFetch('/api/security/2fa/status').then((s) => { if (s) setTwoFa(s); }).catch(() => {});
+      apiFetch('/api/security/backup-status').then((b) => { if (b) setBackupStatus(b); }).catch(() => setBackupStatus(null));
       if (res.unreadCount > 0) {
         apiFetch('/api/security/notifications/read', { method: 'POST' }).catch(() => {});
       }
@@ -512,6 +515,61 @@ export default function SecurityDashboard() {
           ))}
         </div>
       </section>
+
+      {backupStatus && (
+        <section className="nx-card border border-[var(--nx-border)] rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className={`h-4 w-4 ${backupStatus.ok ? 'text-emerald-500' : 'text-amber-500'}`} />
+              <h2 className="text-sm font-semibold">Latest Backup Verification</h2>
+            </div>
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={async () => {
+                setBackupBusy(true);
+                try {
+                  const b = await apiFetch('/api/security/backup-status');
+                  setBackupStatus(b);
+                } catch {
+                  // ignore
+                } finally {
+                  setBackupBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--nx-border)] text-xs font-medium nx-card-interactive disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${backupBusy ? 'animate-spin' : ''}`} />
+              <span>{backupBusy ? 'Checking...' : 'Check Now'}</span>
+            </button>
+          </div>
+          {backupStatus.found ? (
+            <div className={`rounded-xl border px-3 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+              backupStatus.ok
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+            }`}>
+              <div className="flex items-center gap-2">
+                {backupStatus.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertTriangle className="h-4 w-4 shrink-0" />}
+                <span>
+                  {backupStatus.ok ? 'Backup verified OK' : 'Backup needs review'}
+                  {backupStatus.timestamp ? ` · ${formatDateTime(backupStatus.timestamp)}` : ''}
+                  {typeof backupStatus.ageHours === 'number' ? ` (${backupStatus.ageHours}h ago)` : ''}
+                </span>
+              </div>
+              {backupStatus.dbSizeBytes ? (
+                <span className="font-mono text-[11px] opacity-90">
+                  DB: {(Number(backupStatus.dbSizeBytes) / (1024 * 1024)).toFixed(1)} MB
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-[var(--nx-border)] bg-black/10 px-3 py-2.5 text-xs nx-text-muted">
+              {backupStatus.message || 'No backup status file found yet.'}
+            </div>
+          )}
+        </section>
+      )}
     </main>
   );
 }
