@@ -389,7 +389,7 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   const loadingOlderRef = useRef(false);
 
   const [draft, setDraft] = useState('');
-  const [ntQuick, setNtQuick] = useState({ open: false, loading: false, query: '', items: [], error: '', playingId: null });
+  const [ntQuick, setNtQuick] = useState({ open: false, source: 'nextube', loading: false, query: '', items: [], error: '', playingId: null });
   const [pendingPhotos, setPendingPhotos] = useState([]);
   const [pendingDocs, setPendingDocs] = useState([]);
   const [showMediaDocs, setShowMediaDocs] = useState(false);
@@ -1533,28 +1533,46 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
     }
   };
 
-  const runQuickNextubeSearch = async (queryText) => {
+  const runQuickMediaSearch = async (source, queryText) => {
     const q = String(queryText || '').trim();
     if (!q) return;
-    setNtQuick({ open: true, loading: true, query: q, items: [], error: '', playingId: null });
+    const isMusic = source === 'nextune';
+    const label = isMusic ? 'NexTune' : 'NexTube';
+    setNtQuick({ open: true, source, loading: true, query: q, items: [], error: '', playingId: null });
     try {
-      const data = await apiFetch(`/api/nextube/search?q=${encodeURIComponent(q)}&mode=all`);
+      const endpoint = isMusic
+        ? `/api/nextune/search?q=${encodeURIComponent(q)}&type=songs`
+        : `/api/nextube/search?q=${encodeURIComponent(q)}&mode=all`;
+      const data = await apiFetch(endpoint);
       const list = Array.isArray(data?.items) ? data.items.slice(0, 6) : [];
       setNtQuick({
         open: true,
+        source,
         loading: false,
         query: q,
         items: list,
-        error: list.length === 0 ? `No results found for "${q}"` : '',
+        error: list.length === 0 ? `No ${label} results found for "${q}"` : '',
         playingId: list[0]?.videoId || null
       });
+      if (isMusic && list[0]?.videoId && typeof window !== 'undefined') {
+        const first = list[0];
+        window.dispatchEvent(new CustomEvent('nexus:play-music', {
+          detail: {
+            videoId: first.videoId,
+            title: first.title,
+            artist: first.channelTitle || 'NexTune',
+            thumbnailUrl: first.thumbnailUrl
+          }
+        }));
+      }
     } catch (err) {
       setNtQuick({
         open: true,
+        source,
         loading: false,
         query: q,
         items: [],
-        error: err?.message || 'NexTube search failed.',
+        error: err?.message || `${label} search failed.`,
         playingId: null
       });
     }
@@ -1563,11 +1581,13 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
   const handleSubmit = async (e) => {
     e?.preventDefault();
     const trimmed = draft.trim();
-    const ntMatch = !editingMsg && trimmed.match(/^\/(?:nextube|yt)(?:\s+play)?\s+(.+)$/i);
+    const ntMatch = !editingMsg && trimmed.match(/^\/(nextube|nextune|yt|music)(?:\s+play)?\s+(.+)$/i);
     if (ntMatch) {
+      const cmd = ntMatch[1].toLowerCase();
+      const source = cmd === 'nextune' || cmd === 'music' ? 'nextune' : 'nextube';
       setDraft('');
       stopTypingSignal();
-      runQuickNextubeSearch(ntMatch[1]);
+      runQuickMediaSearch(source, ntMatch[2]);
       return;
     }
     const hasAttachments = pendingPhotos.length > 0 || pendingDocs.length > 0;
@@ -3559,28 +3579,32 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
           className="relative z-40 px-2.5 sm:px-4 pb-2.5 pt-1.5 bg-transparent flex items-end gap-2 w-full max-w-full"
         >
           {ntQuick.open && (
-            <div className="absolute bottom-full left-2.5 right-2.5 sm:left-4 sm:right-4 mb-2 z-50 rounded-2xl border border-[var(--nx-border)] nx-surface shadow-2xl overflow-hidden max-w-lg animate-modal-in">
-              <div className="px-3 py-2 border-b border-[var(--nx-border)] flex items-center justify-between gap-2">
+            <div className="absolute bottom-full left-2 right-2 sm:left-4 sm:right-auto mb-2 z-50 rounded-2xl border border-[var(--nx-border)] nx-surface shadow-2xl overflow-hidden w-auto sm:w-[360px] max-w-[360px] max-h-[60vh] flex flex-col animate-modal-in">
+              <div className="px-3 py-2 border-b border-[var(--nx-border)] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-1.5 min-w-0 text-xs font-semibold">
-                  <Play className="h-3.5 w-3.5 text-rose-500 shrink-0" />
-                  <span className="truncate">NexTube: {ntQuick.query}</span>
+                  {ntQuick.source === 'nextune' ? (
+                    <Disc3 className="h-3.5 w-3.5 text-violet-400 shrink-0" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                  )}
+                  <span className="truncate">{ntQuick.source === 'nextune' ? 'NexTune' : 'NexTube'}: {ntQuick.query}</span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setNtQuick({ open: false, loading: false, query: '', items: [], error: '', playingId: null })}
+                  onClick={() => setNtQuick({ open: false, source: 'nextube', loading: false, query: '', items: [], error: '', playingId: null })}
                   className="px-2 py-0.5 rounded-lg text-[11px] nx-text-muted hover:bg-black/10 dark:hover:bg-white/10"
                 >
                   Close
                 </button>
               </div>
               {ntQuick.loading && (
-                <div className="p-4 text-xs nx-text-muted text-center">Searching NexTube...</div>
+                <div className="p-4 text-xs nx-text-muted text-center">Searching {ntQuick.source === 'nextune' ? 'NexTune' : 'NexTube'}...</div>
               )}
               {!ntQuick.loading && ntQuick.error && (
                 <div className="p-3 text-xs text-rose-500 text-center">{ntQuick.error}</div>
               )}
-              {!ntQuick.loading && ntQuick.playingId && (
-                <div className="w-full aspect-video bg-black">
+              {!ntQuick.loading && ntQuick.source === 'nextube' && ntQuick.playingId && (
+                <div className="w-full aspect-video bg-black shrink-0 max-h-[210px]">
                   <iframe
                     src={`https://www.youtube.com/embed/${encodeURIComponent(ntQuick.playingId)}?autoplay=1&rel=0`}
                     title="NexTube Quick Player"
@@ -3590,18 +3614,36 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
                   />
                 </div>
               )}
+              {!ntQuick.loading && ntQuick.source === 'nextune' && ntQuick.playingId && (
+                <div className="px-3 py-2 bg-violet-500/10 border-b border-[var(--nx-border)] text-[11px] text-violet-300 flex items-center gap-1.5">
+                  <Disc3 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  <span className="truncate">Playing in NexTune — tap any song below to switch</span>
+                </div>
+              )}
               {!ntQuick.loading && ntQuick.items.length > 0 && (
-                <div className="max-h-48 overflow-y-auto divide-y divide-[var(--nx-border)]">
+                <div className="flex-1 min-h-0 max-h-44 overflow-y-auto divide-y divide-[var(--nx-border)]">
                   {ntQuick.items.map((item) => {
                     const active = ntQuick.playingId === item.videoId;
                     return (
                       <div
                         key={item.videoId}
-                        className={`flex items-center gap-2.5 px-2.5 py-2 text-left transition-colors ${active ? 'bg-rose-500/10' : 'hover:bg-black/5 dark:hover:bg-white/5'}`}
+                        className={`flex items-center gap-2.5 px-2.5 py-2 text-left transition-colors ${active ? (ntQuick.source === 'nextune' ? 'bg-violet-500/15' : 'bg-rose-500/10') : 'hover:bg-black/5 dark:hover:bg-white/5'}`}
                       >
                         <button
                           type="button"
-                          onClick={() => setNtQuick((prev) => ({ ...prev, playingId: item.videoId }))}
+                          onClick={() => {
+                            setNtQuick((prev) => ({ ...prev, playingId: item.videoId }));
+                            if (ntQuick.source === 'nextune' && typeof window !== 'undefined') {
+                              window.dispatchEvent(new CustomEvent('nexus:play-music', {
+                                detail: {
+                                  videoId: item.videoId,
+                                  title: item.title,
+                                  artist: item.channelTitle || 'NexTune',
+                                  thumbnailUrl: item.thumbnailUrl
+                                }
+                              }));
+                            }
+                          }}
                           className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
                         >
                           {item.thumbnailUrl ? (

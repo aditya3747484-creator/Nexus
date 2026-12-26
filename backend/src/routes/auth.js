@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { ensureTwoFactorSchema, decryptTotpSecret, verifyTotpCode, consumeRecoveryCode } from '../utils/totp.js';
 import { pool } from '../db/pool.js';
 import { ensureActivitySchema } from './activity.js';
 import { env } from '../config/env.js';
@@ -47,8 +48,12 @@ authRouter.post('/login', loginRateLimiter, async (req, res, next) => {
 
   try {
     await ensureActivitySchema();
+    await ensureTwoFactorSchema();
     const { rows } = await pool.query(
       `SELECT u.id, u.username, u.email, u.display_name, u.avatar_url, u.password_hash, u.role, u.is_active, COALESCE(u.activity_allowed, FALSE) AS activity_allowed, COALESCE(u.preferences, '{}'::jsonb) AS preferences,
+              COALESCE(u.totp_enabled, FALSE) AS totp_enabled,
+              u.totp_secret_enc,
+              COALESCE(u.totp_recovery_hashes, '[]'::jsonb) AS totp_recovery_hashes,
               COALESCE(us.share_security_events, TRUE) AS share_security_events,
               COALESCE(us.notify_new_login, TRUE) AS notify_new_login
        FROM users u
@@ -95,6 +100,55 @@ authRouter.post('/login', loginRateLimiter, async (req, res, next) => {
         ]
       );
       return res.status(403).json({ error: 'This account has been disabled by the administrator.' });
+    }
+
+    // Optional Two-Factor Authentication (TOTP or one-time recovery code)
+    if (user.totp_enabled && user.totp_secret_enc) {
+      const totpCode = typeof req.body?.totpCode === 'string' ? req.body.totpCode.trim() : '';
+      if (!totpCode) {
+        return res.status(401).json({
+          requires2FA: true,
+          error: 'Enter the 6-digit code from your authenticator app (or a recovery code).'
+        });
+      }
+      const secret = decryptTotpSecret(user.totp_secret_enc);
+      const validTotp = secret ? verifyTotpCode(secret, totpCode, 1) : false;
+      let usedRecovery = false;
+      if (!validTotp) {
+        const recResult = consumeRecoveryCode(user.totp_recovery_hashes, totpCode);
+        if (recResult.matched) {
+          usedRecovery = true;
+          await pool.query(
+            `UPDATE users SET totp_recovery_hashes = $2::jsonb WHERE id = $1`,
+            [user.id, JSON.stringify(recResult.remaining)]
+          );
+          await pool.query(
+            `INSERT INTO audit_logs (actor_id, actor_type, action, target_type, target_id, details, ip_approx)
+             VALUES ($1::uuid, $2, '2fa_recovery_used', 'user', $3::text, $4::jsonb, $5)`,
+            [user.id, user.role, String(user.id), JSON.stringify({ remaining: recResult.remaining.length }), ipApprox]
+          ).catch(() => {});
+        }
+      }
+      if (!validTotp && !usedRecovery) {
+        await pool.query(
+          `INSERT INTO login_events (user_id, username_attempted, success, failure_reason, device_type, os_name, browser_name, ip_approx, user_agent)
+           VALUES ($1, $2, FALSE, $3, $4, $5, $6, $7, $8)`,
+          [
+            user.id,
+            username.slice(0, 64),
+            'Invalid 2FA code',
+            device.deviceType,
+            device.osName,
+            device.browserName,
+            ipApprox,
+            device.userAgent
+          ]
+        );
+        return res.status(401).json({
+          requires2FA: true,
+          error: 'Invalid 2FA or recovery code. Please try again.'
+        });
+      }
     }
 
     let sessionId = null;

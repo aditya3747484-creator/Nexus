@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireMessagingUser } from '../middleware/session.js';
-import { getPartnerId, getPairUserIds } from '../utils/partner.js';
+import { getPartnerId, getPairUserIds, getPairKey } from '../utils/partner.js';
 
 export const spaceRouter = Router();
 
@@ -211,6 +211,130 @@ spaceRouter.delete('/journal/:id', async (req, res, next) => {
       if (partnerId) io.to(`user:${partnerId}`).emit('space:journal_deleted', { id: req.params.id });
     }
     return res.status(200).json({ ok: true });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Shared Calendar, Date-wise To-Do List, Reminders & Hub Notifications
+spaceRouter.get('/planner', async (req, res, next) => {
+  try {
+    const partnerId = await getPartnerId(req.user.id);
+    const pairKey = getPairKey(req.user.id, partnerId);
+    const { rows } = await pool.query(
+      `SELECT state_json, updated_by, updated_at FROM couple_game_state WHERE pair_key = $1 AND game_key = 'planner_v1'`,
+      [pairKey]
+    );
+    const raw = rows[0]?.state_json || {};
+    return res.status(200).json({
+      planner: {
+        events: Array.isArray(raw.events) ? raw.events : [],
+        reminders: Array.isArray(raw.reminders) ? raw.reminders : [],
+        todos: Array.isArray(raw.todos) ? raw.todos : [],
+        notifications: Array.isArray(raw.notifications) ? raw.notifications : []
+      },
+      updatedBy: rows[0]?.updated_by || null,
+      updatedAt: rows[0]?.updated_at || null
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+spaceRouter.put('/planner', async (req, res, next) => {
+  const input = req.body?.planner;
+  if (!input || typeof input !== 'object') {
+    return res.status(400).json({ error: 'Valid planner object is required.' });
+  }
+  const clean = {
+    events: Array.isArray(input.events) ? input.events.slice(0, 300) : [],
+    reminders: Array.isArray(input.reminders) ? input.reminders.slice(0, 300) : [],
+    todos: Array.isArray(input.todos) ? input.todos.slice(0, 400) : [],
+    notifications: Array.isArray(input.notifications) ? input.notifications.slice(0, 50) : []
+  };
+  try {
+    const partnerId = await getPartnerId(req.user.id);
+    const pairKey = getPairKey(req.user.id, partnerId);
+    const { rows } = await pool.query(
+      `INSERT INTO couple_game_state (pair_key, game_key, state_json, updated_by, updated_at)
+       VALUES ($1, 'planner_v1', $2::jsonb, $3, NOW())
+       ON CONFLICT (pair_key, game_key) DO UPDATE SET
+         state_json = EXCLUDED.state_json,
+         updated_by = EXCLUDED.updated_by,
+         updated_at = NOW()
+       RETURNING state_json, updated_by, updated_at`,
+      [pairKey, JSON.stringify(clean), req.user.id]
+    );
+    const io = req.app.get('io');
+    if (io) {
+      let target = io.to(`user:${req.user.id}`);
+      if (partnerId) target = target.to(`user:${partnerId}`);
+      target.emit('planner:updated', {
+        planner: rows[0].state_json,
+        updatedBy: req.user.id,
+        updatedAt: rows[0].updated_at
+      });
+    }
+    return res.status(200).json({
+      planner: rows[0].state_json,
+      updatedBy: rows[0].updated_by,
+      updatedAt: rows[0].updated_at
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Infinite Multimedia Scrapbook & Living Canvas — Journey (reuses couple_game_state)
+spaceRouter.get('/journeys', async (req, res, next) => {
+  try {
+    const partnerId = await getPartnerId(req.user.id);
+    const pairKey = getPairKey(req.user.id, partnerId);
+    const { rows } = await pool.query(
+      `SELECT state_json, updated_by, updated_at FROM couple_game_state WHERE pair_key = $1 AND game_key = 'journey_v1'`,
+      [pairKey]
+    );
+    const raw = rows[0]?.state_json || {};
+    return res.status(200).json({
+      journeys: Array.isArray(raw.journeys) ? raw.journeys : [],
+      updatedBy: rows[0]?.updated_by || null,
+      updatedAt: rows[0]?.updated_at || null
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+spaceRouter.put('/journeys', async (req, res, next) => {
+  const input = req.body?.journeys;
+  if (!Array.isArray(input)) {
+    return res.status(400).json({ error: 'Valid journeys array is required.' });
+  }
+  const clean = { journeys: input.slice(0, 40) };
+  try {
+    const partnerId = await getPartnerId(req.user.id);
+    const pairKey = getPairKey(req.user.id, partnerId);
+    const { rows } = await pool.query(
+      `INSERT INTO couple_game_state (pair_key, game_key, state_json, updated_by, updated_at)
+       VALUES ($1, 'journey_v1', $2::jsonb, $3, NOW())
+       ON CONFLICT (pair_key, game_key) DO UPDATE SET
+         state_json = EXCLUDED.state_json,
+         updated_by = EXCLUDED.updated_by,
+         updated_at = NOW()
+       RETURNING state_json, updated_by, updated_at`,
+      [pairKey, JSON.stringify(clean), req.user.id]
+    );
+    const io = req.app.get('io');
+    if (io) {
+      const payload = { journeys: clean.journeys, updatedBy: req.user.id, updatedAt: rows[0]?.updated_at };
+      io.to(`user:${req.user.id}`).emit('journey:updated', payload);
+      if (partnerId) io.to(`user:${partnerId}`).emit('journey:updated', payload);
+    }
+    return res.status(200).json({
+      journeys: clean.journeys,
+      updatedBy: req.user.id,
+      updatedAt: rows[0]?.updated_at
+    });
   } catch (err) {
     return next(err);
   }

@@ -13,6 +13,7 @@ import { adminRouter } from './routes/admin.js';
 import { messagesRouter, processDueScheduledMessages, purgeExpiredMessages } from './routes/messages.js';
 import { statusRouter } from './routes/status.js';
 import { spaceRouter } from './routes/space.js';
+import { reelsRouter } from './routes/reels.js';
 import { musicRouter } from './routes/music.js';
 import { nextuneRouter } from './routes/nextune.js';
 import { nextubeRouter } from './routes/nextube.js';
@@ -35,11 +36,18 @@ import { secondaryAdminRouter, secondaryPeerRouter, startSecondaryKeepAliveWorke
 import { registerPresenceHandlers } from './realtime/presence.js';
 import { startRelaySyncWorker } from './services/relaySync.js';
 import { recordServerError, ensureWeeklyReportSchedule } from './services/diagnostics.js';
+import { extraSecurityHeaders, suspiciousPathBlocker, createRateLimiter } from './middleware/securityHardening.js';
+import { startAutoCleanerSchedule } from './services/cleaner.js';
+import { guardianRouter } from './routes/guardian.js';
+import { startGuardianWorkers } from './services/guardian.js';
 
 const app = express();
 const server = http.createServer(app);
 
 app.set('trust proxy', env.trustProxy);
+app.disable('x-powered-by');
+app.use(extraSecurityHeaders);
+app.use(suspiciousPathBlocker);
 
 app.use(
   helmet({
@@ -50,9 +58,9 @@ app.use(
         connectSrc: ["'self'", 'ws:', 'wss:', 'https://*.workers.dev', 'https://*.onrender.com'],
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
         mediaSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
-        frameSrc: ["'self'", 'https://www.youtube.com', 'https://www.youtube-nocookie.com'],
+        frameSrc: ["'self'", 'https://www.youtube.com', 'https://www.youtube-nocookie.com', 'https://www.instagram.com'],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        scriptSrc: ["'self'", 'https://www.youtube.com', 'https://s.ytimg.com']
+        scriptSrc: ["'self'", 'https://www.youtube.com', 'https://s.ytimg.com', 'https://www.instagram.com']
       }
     }
   })
@@ -89,6 +97,10 @@ app.use(
   })
 );
 
+app.use('/api/auth', createRateLimiter({ name: 'auth', windowMs: 15 * 60_000, max: 35 }));
+app.use('/api/admin', createRateLimiter({ name: 'admin', windowMs: 60_000, max: 140 }));
+app.use('/api', createRateLimiter({ name: 'api', windowMs: 60_000, max: 450, skip: (r) => r.path === '/health' }));
+
 app.use('/api/messages', express.json({ limit: '25mb' }));
 app.use('/api/status', express.json({ limit: '5mb' }));
 app.use('/api/space', express.json({ limit: '5mb' }));
@@ -119,7 +131,7 @@ app.use((req, res, next) => {
   const start = Date.now();
   res.on('finish', () => {
     const durationMs = Date.now() - start;
-    if (res.statusCode >= 500 && !req.originalUrl?.includes('/admin/diagnostics')) {
+    if (res.statusCode >= 500 && !res.locals.intentionalShutdown && !req.originalUrl?.includes('/admin/diagnostics')) {
       recordServerError({
         level: 'error',
         source: 'http_5xx',
@@ -158,15 +170,18 @@ app.use('/api', (req, res, next) => {
   ) {
     return next();
   }
+  res.locals.intentionalShutdown = true;
   return res.status(503).json({ error: 'Nexus server is currently shut down.' });
 });
 app.use('/api/auth', authRouter);
+app.use('/api/admin/guardian', guardianRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/messages', messagesRouter);
 app.use('/api/security', securityRouter);
 app.use('/api/account', accountRouter);
 app.use('/api/status', statusRouter);
 app.use('/api/space', spaceRouter);
+app.use('/api/reels', reelsRouter);
 app.use('/api/music', musicRouter);
 app.use('/api/nextune', nextuneRouter);
 app.use('/api/nextube', nextubeRouter);

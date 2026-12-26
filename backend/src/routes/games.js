@@ -7,7 +7,18 @@ export const gamesRouter = Router();
 
 gamesRouter.use(requireMessagingUser);
 
-const ALLOWED_GAME_KEYS = new Set(['tictactoe', 'chess', 'connect4', 'rps', 'hangman', 'quiz', 'truth_dare', 'memory']);
+const ALLOWED_GAME_KEYS = new Set([
+  'tictactoe',
+  'chess',
+  'connect4',
+  'rps',
+  'hangman',
+  'quiz',
+  'truth_dare',
+  'memory',
+  'reversi',
+  'gomoku'
+]);
 
 gamesRouter.get('/:gameKey', async (req, res, next) => {
   const { gameKey } = req.params;

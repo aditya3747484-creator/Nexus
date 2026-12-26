@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Search, X, Check } from 'lucide-react';
 
 export const MOOD_CATEGORIES = [
@@ -130,11 +131,11 @@ export default function MoodDropdown({ valueEmoji, valueLabel, onSelect, disable
   const [query, setQuery] = useState('');
   const rootRef = useRef(null);
   const searchRef = useRef(null);
-
+  
   useEffect(() => {
     if (!open) return;
     const onOutside = (e) => {
-      if (rootRef.current && !rootRef.current.contains(e.target)) {
+      if (rootRef.current && !rootRef.current.contains(e.target) && !e.target?.closest?.('[data-mood-portal="true"]')) {
         setOpen(false);
       }
     };
@@ -174,13 +175,43 @@ export default function MoodDropdown({ valueEmoji, valueLabel, onSelect, disable
 
   const hasValue = Boolean(valueEmoji || valueLabel);
 
+  const [menuPos, setMenuPos] = useState(null);
+  const updateMenuPos = () => {
+    const el = rootRef?.current || document.querySelector('[data-mood-trigger="true"]');
+    const btn = rootRef?.current?.querySelector('button') || el;
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - r.bottom;
+    const dropH = Math.min(320, Math.max(220, spaceBelow - 16));
+    const openUp = spaceBelow < 230 && r.top > 240;
+    const width = Math.min(Math.max(r.width, 250), window.innerWidth - 16);
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+    setMenuPos({
+      left,
+      width,
+      maxHeight: openUp ? Math.min(320, r.top - 12) : dropH,
+      top: openUp ? undefined : r.bottom + 8,
+      bottom: openUp ? window.innerHeight - r.top + 8 : undefined
+    });
+  };
+  useEffect(() => {
+    if (!open) return;
+    updateMenuPos();
+    window.addEventListener('resize', updateMenuPos);
+    window.addEventListener('scroll', updateMenuPos, true);
+    return () => {
+      window.removeEventListener('resize', updateMenuPos);
+      window.removeEventListener('scroll', updateMenuPos, true);
+    };
+  }, [open]);
+
   return (
     <div ref={rootRef} className="relative">
       {/* Compact Trigger Button */}
       <button
         type="button"
         disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => { if (!open) updateMenuPos(); setOpen((v) => !v); }}
         aria-expanded={open}
         className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border border-[var(--nx-border)] nx-subtle hover:border-[var(--nx-accent)] transition text-left disabled:opacity-50"
       >
@@ -194,10 +225,18 @@ export default function MoodDropdown({ valueEmoji, valueLabel, onSelect, disable
       </button>
 
       {/* Compact Floating Dropdown (never covers the whole screen) */}
-      {open && (
+      {open && typeof document !== 'undefined' && createPortal(
         <div
-          className="absolute left-0 right-0 z-40 mt-2 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface,#12121a)] shadow-2xl overflow-hidden flex flex-col max-h-80"
-          style={{ backdropFilter: 'blur(16px)' }}
+          data-mood-portal="true"
+          className="fixed z-[9999] rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface,#12121a)] shadow-2xl overflow-hidden flex flex-col"
+          style={{
+            backdropFilter: 'blur(18px)',
+            left: menuPos ? `${menuPos.left}px` : '12px',
+            width: menuPos ? `${menuPos.width}px` : '280px',
+            maxHeight: menuPos ? `${menuPos.maxHeight}px` : '320px',
+            top: menuPos?.top !== undefined ? `${menuPos.top}px` : (menuPos?.bottom !== undefined ? undefined : '120px'),
+            bottom: menuPos?.bottom !== undefined ? `${menuPos.bottom}px` : undefined
+          }}
         >
           {/* Search + Clear */}
           <div className="p-2.5 border-b border-[var(--nx-border)] flex items-center gap-2">
@@ -291,7 +330,8 @@ export default function MoodDropdown({ valueEmoji, valueLabel, onSelect, disable
               ))
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

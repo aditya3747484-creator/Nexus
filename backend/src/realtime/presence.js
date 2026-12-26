@@ -1,5 +1,6 @@
 import { pool } from '../db/pool.js';
 import { getPairKey } from '../utils/partner.js';
+import { registerGamesHandlers } from './games.js';
 
 // Map<userId, Map<socketId, { away: boolean }>>
 const activeSocketsByUser = new Map();
@@ -199,6 +200,8 @@ export function registerPresenceHandlers(io, socket) {
   if (wasOffline) {
     markOnlineNow(io, userId);
   }
+
+  registerGamesHandlers(io, socket);
 
   socket.on('presence:away', () => {
     const userSockets = activeSocketsByUser.get(userId);

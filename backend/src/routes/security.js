@@ -1,4 +1,17 @@
 import { Router } from 'express';
+import { env } from '../config/env.js';
+import { dbTlsStatus } from '../db/pool.js';
+import { verifyPassword } from '../utils/crypto.js';
+import {
+  ensureTwoFactorSchema,
+  generateTotpSecret,
+  buildOtpAuthUri,
+  encryptTotpSecret,
+  decryptTotpSecret,
+  verifyTotpCode,
+  generateRecoveryCodes,
+  consumeRecoveryCode
+} from '../utils/totp.js';
 import { pool } from '../db/pool.js';
 import { requireAuth } from '../middleware/session.js';
 import { getApproxIp } from '../utils/ua.js';
@@ -164,6 +177,140 @@ securityRouter.post('/sessions/revoke-others', async (req, res, next) => {
     } catch {}
 
     return res.status(200).json({ ok: true, revokedCount: rowCount });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ---------- Two-Factor Authentication (TOTP) & Hardening Status ----------
+securityRouter.get('/2fa/status', async (req, res, next) => {
+  try {
+    await ensureTwoFactorSchema();
+    const { rows } = await pool.query(
+      `SELECT COALESCE(totp_enabled, FALSE) AS totp_enabled,
+              totp_enabled_at,
+              COALESCE(totp_recovery_hashes, '[]'::jsonb) AS totp_recovery_hashes
+       FROM users WHERE id = $1 LIMIT 1`,
+      [req.user.id]
+    );
+    const row = rows[0] || {};
+    const hashes = Array.isArray(row.totp_recovery_hashes) ? row.totp_recovery_hashes : [];
+    return res.json({
+      enabled: Boolean(row.totp_enabled),
+      enabledAt: row.totp_enabled_at || null,
+      recoveryCodesLeft: hashes.length,
+      hardening: {
+        dedicatedSyncSecret: Boolean(env.fedoraSyncSecret),
+        dbTlsEnabled: dbTlsStatus.enabled,
+        dbTlsVerified: dbTlsStatus.rejectUnauthorized,
+        dbIsLocal: dbTlsStatus.isLocal
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+securityRouter.post('/2fa/setup', async (req, res, next) => {
+  try {
+    await ensureTwoFactorSchema();
+    const secret = generateTotpSecret();
+    const encrypted = encryptTotpSecret(secret);
+    await pool.query(
+      `UPDATE users SET totp_pending_secret_enc = $2 WHERE id = $1`,
+      [req.user.id, encrypted]
+    );
+    const otpauthUri = buildOtpAuthUri({ username: req.user.username, secret, issuer: 'Nexus' });
+    return res.json({ secret, otpauthUri });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+securityRouter.post('/2fa/verify-enable', async (req, res, next) => {
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  if (!code) return res.status(400).json({ error: 'Enter the 6-digit code from your authenticator app.' });
+
+  try {
+    await ensureTwoFactorSchema();
+    const { rows } = await pool.query(
+      `SELECT totp_pending_secret_enc FROM users WHERE id = $1 LIMIT 1`,
+      [req.user.id]
+    );
+    const pendingEnc = rows[0]?.totp_pending_secret_enc;
+    if (!pendingEnc) {
+      return res.status(400).json({ error: 'No pending 2FA setup found. Start setup again.' });
+    }
+    const secret = decryptTotpSecret(pendingEnc);
+    if (!secret || !verifyTotpCode(secret, code, 1)) {
+      return res.status(400).json({ error: 'Invalid 6-digit code. Check your phone clock and try again.' });
+    }
+    const { codes, hashes } = generateRecoveryCodes(8);
+    await pool.query(
+      `UPDATE users
+       SET totp_enabled = TRUE,
+           totp_secret_enc = $2,
+           totp_pending_secret_enc = NULL,
+           totp_recovery_hashes = $3::jsonb,
+           totp_enabled_at = NOW()
+       WHERE id = $1`,
+      [req.user.id, pendingEnc, JSON.stringify(hashes)]
+    );
+    await pool.query(
+      `INSERT INTO audit_logs (actor_id, actor_type, action, target_type, target_id, details, ip_approx)
+       VALUES ($1::uuid, $2, '2fa_enabled', 'user', $3::text, '{}'::jsonb, $4)`,
+      [req.user.id, req.user.role, String(req.user.id), getApproxIp(req)]
+    ).catch(() => {});
+    return res.json({ ok: true, enabled: true, recoveryCodes: codes });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+securityRouter.post('/2fa/disable', async (req, res, next) => {
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  if (!password || !code) {
+    return res.status(400).json({ error: 'Current password and a 6-digit 2FA (or recovery) code are required.' });
+  }
+
+  try {
+    await ensureTwoFactorSchema();
+    const { rows } = await pool.query(
+      `SELECT password_hash, totp_enabled, totp_secret_enc, COALESCE(totp_recovery_hashes, '[]'::jsonb) AS totp_recovery_hashes
+       FROM users WHERE id = $1 LIMIT 1`,
+      [req.user.id]
+    );
+    const user = rows[0];
+    if (!user || !user.totp_enabled) {
+      return res.status(400).json({ error: 'Two-factor authentication is not enabled.' });
+    }
+    const pwOk = await verifyPassword(user.password_hash, password);
+    if (!pwOk) return res.status(401).json({ error: 'Incorrect password.' });
+
+    const secret = decryptTotpSecret(user.totp_secret_enc);
+    const totpOk = secret ? verifyTotpCode(secret, code, 1) : false;
+    const recOk = !totpOk && consumeRecoveryCode(user.totp_recovery_hashes, code).matched;
+    if (!totpOk && !recOk) {
+      return res.status(401).json({ error: 'Invalid 2FA or recovery code.' });
+    }
+
+    await pool.query(
+      `UPDATE users
+       SET totp_enabled = FALSE,
+           totp_secret_enc = NULL,
+           totp_pending_secret_enc = NULL,
+           totp_recovery_hashes = '[]'::jsonb,
+           totp_enabled_at = NULL
+       WHERE id = $1`,
+      [req.user.id]
+    );
+    await pool.query(
+      `INSERT INTO audit_logs (actor_id, actor_type, action, target_type, target_id, details, ip_approx)
+       VALUES ($1::uuid, $2, '2fa_disabled', 'user', $3::text, '{}'::jsonb, $4)`,
+      [req.user.id, req.user.role, String(req.user.id), getApproxIp(req)]
+    ).catch(() => {});
+    return res.json({ ok: true, enabled: false });
   } catch (err) {
     return next(err);
   }

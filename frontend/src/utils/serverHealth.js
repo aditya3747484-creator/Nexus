@@ -8,13 +8,13 @@ import {
 import { getSocket, resetSocketForServerSwitch } from './socket.js';
 
 const DEFAULT_RELAY_URL = 'https://nexus-relay.aditya-nexus-2026.workers.dev';
-const PRIMARY_PROBE_TIMEOUT_MS = 9000;
-const PRIMARY_FAILURES_BEFORE_FAILOVER = 4;
-const PRIMARY_FAILURE_SPACING_MS = 4500;
-const PRIMARY_SUCCESSES_TO_RETURN = 2;
-const PRIMARY_SUCCESS_SPACING_MS = 2000;
-const SWITCH_COOLDOWN_MS = 25000;
-const SOFT_PROBE_DEBOUNCE_MS = 8000;
+const PRIMARY_PROBE_TIMEOUT_MS = 4500;
+const PRIMARY_FAILURES_BEFORE_FAILOVER = 3;
+const PRIMARY_FAILURE_SPACING_MS = 1500;
+const PRIMARY_SUCCESSES_TO_RETURN = 1;
+const PRIMARY_SUCCESS_SPACING_MS = 1000;
+const SWITCH_COOLDOWN_MS = 8000;
+const SOFT_PROBE_DEBOUNCE_MS = 3000;
 
 async function probeRelayHealth() {
   const controller = new AbortController();
@@ -232,7 +232,7 @@ export async function checkServerHealthNow({
 
         // Forced Secondary mode by Admin
         if (secCfg.routingMode === 'secondary' && secCfg.secondaryUrl) {
-          const sec = await probeHealthEndpoint(`${secCfg.secondaryUrl}/api/health`, 8000);
+          const sec = await probeHealthEndpoint(`${secCfg.secondaryUrl}/api/health`, 12000);
           if (sec.ok) {
             performSwitch('secondary');
             setState(true, 'online', true);
@@ -250,7 +250,8 @@ export async function checkServerHealthNow({
           if (primaryConsecutiveSuccesses < PRIMARY_SUCCESSES_TO_RETURN) {
             scheduleRetry(PRIMARY_SUCCESS_SPACING_MS + 200, {
               timeoutMs: PRIMARY_PROBE_TIMEOUT_MS,
-              forcePrimaryCheck: true
+              forcePrimaryCheck: true,
+              bypassCooldown: true
             });
             return currentState;
           }
@@ -305,7 +306,7 @@ export async function checkServerHealthNow({
     }
 
     if (secCfg.secondaryUrl) {
-      const sec = await probeHealthEndpoint(`${secCfg.secondaryUrl}/api/health`, 8000);
+      const sec = await probeHealthEndpoint(`${secCfg.secondaryUrl}/api/health`, 12000);
       if (sec.ok) {
         performSwitch('secondary');
         consecutiveFailures = 0;
@@ -399,7 +400,15 @@ export function startServerHealthMonitor() {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      markServerOfflineMaybe();
+      if (isUsingSecondary()) {
+        checkServerHealthNow({
+          timeoutMs: PRIMARY_PROBE_TIMEOUT_MS,
+          forcePrimaryCheck: true,
+          bypassCooldown: true
+        });
+      } else {
+        markServerOfflineMaybe();
+      }
     }
   });
 
@@ -410,9 +419,21 @@ export function startServerHealthMonitor() {
     }
   }, 6000);
 
+  // While on Secondary, actively check Primary every 12s so phones auto-return immediately
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
-    if (currentState.online) {
+    if (currentState.online && isUsingSecondary()) {
+      checkServerHealthNow({
+        timeoutMs: PRIMARY_PROBE_TIMEOUT_MS,
+        forcePrimaryCheck: true,
+        bypassCooldown: true
+      });
+    }
+  }, 12000);
+
+  setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    if (currentState.online && !isUsingSecondary()) {
       checkServerHealthNow({ timeoutMs: PRIMARY_PROBE_TIMEOUT_MS });
     }
   }, 35000);

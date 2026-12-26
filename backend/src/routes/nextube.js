@@ -69,7 +69,40 @@ function extractVideosFromYtInitialData(data, topic = 'general', forceShort = fa
       return;
     }
 
-    // Shorts lockup or reel item
+    // Modern YouTube Shorts card (shortsLockupViewModel)
+    const sl = node.shortsLockupViewModel;
+    if (sl) {
+      const vid =
+        sl.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId ||
+        (typeof sl.entityId === 'string' && sl.entityId.startsWith('shorts-shelf-item-')
+          ? sl.entityId.replace('shorts-shelf-item-', '').trim()
+          : '');
+      if (isValidVideoId(vid) && !seen.has(vid)) {
+        seen.add(vid);
+        const title =
+          sl.overlayMetadata?.primaryText?.content ||
+          sl.accessibilityText ||
+          'YouTube Short';
+        const sources = sl.thumbnail?.sources || sl.thumbnailViewModel?.thumbnailViewModel?.image?.sources || [];
+        const thumbUrl =
+          sources[sources.length - 1]?.url ||
+          `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+        results.push({
+          videoId: vid,
+          title: cleanStr(title, 180),
+          channelId: '',
+          channelTitle: 'YouTube Shorts',
+          thumbnailUrl: cleanStr(thumbUrl, 400),
+          durationText: '0:45',
+          durationSec: 45,
+          isShort: true,
+          topic
+        });
+        return;
+      }
+    }
+
+    // Legacy Shorts reel item
     const reel = node.reelItemRenderer;
     if (reel && reel.videoId && !seen.has(reel.videoId)) {
       seen.add(reel.videoId);
@@ -138,7 +171,7 @@ function extractVideosFromYtInitialData(data, topic = 'general', forceShort = fa
 
 async function fetchYouTubeVideos(query, { topic = 'general', mode = 'all' } = {}) {
   const apiKey = process.env.YOUTUBE_API_KEY || '';
-  const searchQuery = mode === 'shorts' ? `${query} #shorts` : query;
+  const searchQuery = mode === 'shorts' && !/#?shorts\b/i.test(query) ? `${query} #shorts` : query;
 
   if (apiKey) {
     try {
@@ -203,7 +236,9 @@ async function fetchYouTubeVideos(query, { topic = 'general', mode = 'all' } = {
     throw new Error(`YouTube discovery failed (${resp.status})`);
   }
   const html = await resp.text();
-  const match = html.match(/var ytInitialData = (\{.*?\});<\/script>/s);
+  const match =
+    html.match(/var ytInitialData\s*=\s*(\{.*?\});\s*<\/script>/s) ||
+    html.match(/window\["ytInitialData"\]\s*=\s*(\{.*?\});\s*<\/script>/s);
   if (!match) {
     throw new Error('Could not parse YouTube video results');
   }
@@ -358,16 +393,44 @@ nextubeRouter.get('/search', async (req, res) => {
   }
   const cacheKey = `search:${mode}:${q.toLowerCase()}`;
   try {
-    const cached = await getCachedVideos(cacheKey, 6);
+    let cached = null;
+    try {
+      cached = await getCachedVideos(cacheKey, 6);
+    } catch (cacheErr) {
+      console.warn('Nextube cache read skipped:', cacheErr.message);
+    }
     if (cached && cached.length > 0) {
       return res.json({ items: cached, query: q, mode, fromCache: true });
     }
-    const fresh = await fetchYouTubeVideos(q, { topic: 'search', mode });
-    await cacheVideosAndQuery(cacheKey, fresh);
-    return res.json({ items: fresh, query: q, mode, fromCache: false });
+    let fresh = await fetchYouTubeVideos(q, { topic: 'search', mode });
+    if ((!fresh || fresh.length === 0) && mode === 'shorts') {
+      // Retry without #shorts restriction so we never return an empty Shorts feed
+      fresh = await fetchYouTubeVideos(q.replace(/#?shorts\b/gi, '').trim() || 'trending shorts', { topic: 'search', mode: 'all' });
+    }
+    if (fresh && fresh.length > 0) {
+      cacheVideosAndQuery(cacheKey, fresh).catch((e) =>
+        console.warn('Nextube cache write skipped:', e.message)
+      );
+    }
+    return res.json({ items: fresh || [], query: q, mode, fromCache: false });
   } catch (err) {
     console.error('Nextube search error:', err.message);
-    return res.status(502).json({ error: 'Could not search YouTube right now.' });
+    // Final fallback: serve any cached videos from Postgres so Shorts tab never goes blank
+    try {
+      const { rows: fallback } = await pool.query(
+        `SELECT video_id AS "videoId", title, channel_id AS "channelId", channel_title AS "channelTitle",
+                thumbnail_url AS "thumbnailUrl", duration_text AS "durationText", duration_sec AS "durationSec",
+                is_short AS "isShort", topic, view_count AS "viewCount"
+         FROM nextube_videos
+         WHERE is_unavailable = FALSE
+         ORDER BY (CASE WHEN is_short THEN 0 ELSE 1 END), cached_at DESC
+         LIMIT 20`
+      );
+      if (fallback.length > 0) {
+        return res.json({ items: fallback, query: q, mode, fromCache: true, fallback: true });
+      }
+    } catch {}
+    return res.status(502).json({ error: 'Could not search YouTube right now: ' + err.message });
   }
 });
 

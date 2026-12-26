@@ -47,13 +47,25 @@ function getPeerSecret(cfgSecret = '') {
   return (cfgSecret || env.fedoraSyncSecret || env.sessionSecret || '').trim();
 }
 
+let _warnedSyncFallback = false;
+
 function verifyPeerSecret(req, res, next) {
   const provided = String(req.get('x-nexus-sync-secret') || '').trim();
-  const expected = String(env.fedoraSyncSecret || env.sessionSecret || '').trim();
-  if (!expected || !provided || provided.length !== expected.length) {
+  const dedicated = String(env.fedoraSyncSecret || '').trim();
+  const expected = dedicated || String(env.sessionSecret || '').trim();
+  if (!dedicated && !_warnedSyncFallback) {
+    _warnedSyncFallback = true;
+    console.warn('[SECURITY] FEDORA_SYNC_SECRET not set; peer sync is temporarily falling back to SESSION_SECRET. Set a dedicated FEDORA_SYNC_SECRET in .env.');
+  }
+  if (!expected || !provided) {
     return res.status(401).json({ error: 'Invalid secondary sync secret' });
   }
-  const ok = crypto.timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(expected, 'utf8'));
+  const providedBuf = Buffer.from(provided, 'utf8');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  if (providedBuf.length !== expectedBuf.length) {
+    return res.status(401).json({ error: 'Invalid secondary sync secret' });
+  }
+  const ok = crypto.timingSafeEqual(providedBuf, expectedBuf);
   if (!ok) return res.status(401).json({ error: 'Invalid secondary sync secret' });
   return next();
 }
@@ -125,6 +137,7 @@ async function importParityBundle(body) {
   const liveStatuses = Array.isArray(body?.liveStatuses) ? body.liveStatuses : [];
   const gameStates = Array.isArray(body?.gameStates) ? body.gameStates : [];
   const journalEntries = Array.isArray(body?.journalEntries) ? body.journalEntries : [];
+  const cloudFiles = Array.isArray(body?.cloudFiles) ? body.cloudFiles : [];
   const memories = Array.isArray(body?.memories) ? body.memories : [];
   const ecoNotes = Array.isArray(body?.ecoNotes) ? body.ecoNotes : [];
   const ecoVaultItems = Array.isArray(body?.ecoVaultItems) ? body.ecoVaultItems : [];
@@ -382,6 +395,34 @@ async function importParityBundle(body) {
       [clip.id, clip.user_id, clip.name, clip.emoji || '🔊', clip.mime_type || 'audio/mpeg', clip.audio_base64, clip.created_at || null]
     ).catch(() => {});
   }
+  for (const cf of cloudFiles) {
+    if (!cf?.id || !cf?.owner_id || !cf?.storage_key) continue;
+    try {
+      await pool.query(
+        `INSERT INTO cloud_files (id, owner_id, file_name, mime_type, category, size_bytes, storage_provider, storage_key, notes, created_at)
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()))
+         ON CONFLICT (id) DO UPDATE SET
+           file_name = EXCLUDED.file_name,
+           notes = EXCLUDED.notes,
+           category = EXCLUDED.category`,
+        [
+          cf.id,
+          cf.owner_id,
+          cf.file_name || 'file',
+          cf.mime_type || 'application/octet-stream',
+          cf.category || 'document',
+          Number(cf.size_bytes || 0),
+          cf.storage_provider || 'b2',
+          cf.storage_key,
+          cf.notes || null,
+          cf.created_at || null
+        ]
+      );
+    } catch {
+      // ignore missing user / conflict safely
+    }
+  }
+
   for (const cl of callLogs) {
     await pool.query(
       `INSERT INTO call_logs (id, call_id, conversation_id, caller_id, callee_id, call_type, room_name, status, end_reason, started_at, answered_at, ended_at, duration_sec, relay_synced_at, created_at)
@@ -720,6 +761,14 @@ secondaryPeerRouter.get('/export', verifyPeerSecret, async (req, res, next) => {
       adminChatMessages: adminChatRes.rows,
       liveStatuses: liveRes.rows,
       gameStates: gameRes.rows,
+      cloudFiles: (await pool.query(
+        `SELECT id, owner_id, file_name, mime_type, category, size_bytes, storage_provider, storage_key, notes, created_at
+         FROM cloud_files
+         WHERE created_at > $1
+         ORDER BY created_at DESC
+         LIMIT 500`,
+        [sinceIso]
+      ).catch(() => ({ rows: [] }))).rows,
       journalEntries: journalRes.rows,
       ecoNotes: ecoNotesRes.rows,
       ecoVaultItems: ecoVaultRes.rows,
@@ -951,6 +1000,12 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
           adminChatMessages: adminChatRes.rows,
           liveStatuses: liveRes.rows,
           gameStates: gameRes.rows,
+          cloudFiles: (await pool.query(
+            `SELECT id, owner_id, file_name, mime_type, category, size_bytes, storage_provider, storage_key, notes, created_at
+             FROM cloud_files
+             ORDER BY created_at DESC
+             LIMIT 500`
+          ).catch(() => ({ rows: [] }))).rows,
           journalEntries: journalRes.rows,
           ecoNotes: ecoNotesRes.rows,
           ecoVaultItems: ecoVaultRes.rows,
@@ -1364,10 +1419,29 @@ export function startSecondaryKeepAliveWorker() {
   workerStarted = true;
 
   const TWO_MIN_MS = 2 * 60 * 1000;
-  const TEN_MIN_MS = 10 * 60 * 1000;
+  const FOUR_MIN_MS = 4 * 60 * 1000; // Well under Render's 15-min idle spin-down
 
-  // 1. Immediately sync when Fedora boots/restarts so chats sent on Secondary appear right away
+  async function sendKeepAlivePing(reason = 'interval') {
+    try {
+      const cfg = await getConfig();
+      if (!cfg?.secondary_url || !cfg.keep_alive_enabled) return;
+      await probeSecondaryHealth(cfg, { light: true });
+    } catch (err) {
+      console.warn(`[SecondaryKeepAlive] ${reason} ping failed:`, err?.message || err);
+      // One fast retry after 15s so a single network blip never lets Render sleep
+      setTimeout(async () => {
+        try {
+          const cfg2 = await getConfig();
+          if (!cfg2?.secondary_url || !cfg2.keep_alive_enabled) return;
+          await probeSecondaryHealth(cfg2, { light: true });
+        } catch {}
+      }, 15_000);
+    }
+  }
+
+  // 1. Immediately wake Secondary & sync when Fedora boots/restarts
   setTimeout(async () => {
+    await sendKeepAlivePing('startup');
     try {
       const cfg = await getConfig();
       if (cfg?.secondary_url && cfg.sync_secret) {
@@ -1389,14 +1463,8 @@ export function startSecondaryKeepAliveWorker() {
     }
   }, TWO_MIN_MS);
 
-  // 3. Light 10-minute keep-alive ping (keeps Render awake without waking Neon when idle)
-  setInterval(async () => {
-    try {
-      const cfg = await getConfig();
-      if (!cfg?.secondary_url || !cfg.keep_alive_enabled) return;
-      await probeSecondaryHealth(cfg, { light: true });
-    } catch {
-      // Ignore background errors
-    }
-  }, TEN_MIN_MS);
+  // 3. Light 4-minute keep-alive ping (keeps Render awake with huge safety margin vs 15-min sleep)
+  setInterval(() => {
+    sendKeepAlivePing('interval');
+  }, FOUR_MIN_MS);
 }
