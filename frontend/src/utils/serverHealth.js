@@ -39,7 +39,7 @@ async function probeHealthEndpoint(url, timeoutMs) {
   try {
     const res = await fetch(url, {
       method: 'GET',
-      credentials: 'include',
+      credentials: 'omit',
       cache: 'no-store',
       signal: controller.signal
     });

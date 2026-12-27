@@ -86,6 +86,7 @@ async function redirectIfFedoraReachable() {
           routingMode: existing?.routingMode || 'auto'
         })
       );
+      sessionStorage.setItem('nexus_active_target', 'secondary');
     } catch {}
   } finally {
     clearTimeout(timer);
