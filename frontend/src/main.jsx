@@ -49,6 +49,7 @@ if ('serviceWorker' in navigator) {
 }
 
 const FEDORA_URL = 'https://fedora.tailb01a30.ts.net:8443';
+const SECONDARY_URL = 'https://nexus-secondary.onrender.com';
 
 async function redirectIfFedoraReachable() {
   if (typeof window === 'undefined') return false;
@@ -57,7 +58,7 @@ async function redirectIfFedoraReachable() {
   if (new URLSearchParams(window.location.search).has('stay')) return false;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4500);
+  const timer = setTimeout(() => controller.abort(), 3500);
   try {
     const res = await fetch(`${FEDORA_URL}/api/health`, {
       mode: 'cors',
@@ -75,7 +76,17 @@ async function redirectIfFedoraReachable() {
       }
     }
   } catch {
-    // Fedora unreachable or Tailscale disconnected — stay on Cloudflare Pages Relay
+    // Fedora offline — seed Secondary fallback cleanly for fresh Incognito sessions
+    try {
+      const existing = JSON.parse(localStorage.getItem('nexus_secondary_config') || 'null');
+      localStorage.setItem(
+        'nexus_secondary_config',
+        JSON.stringify({
+          secondaryUrl: existing?.secondaryUrl || SECONDARY_URL,
+          routingMode: existing?.routingMode || 'auto'
+        })
+      );
+    } catch {}
   } finally {
     clearTimeout(timer);
   }
