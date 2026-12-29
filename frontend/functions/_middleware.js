@@ -10,6 +10,40 @@ export async function onRequest(context) {
   const { request } = context;
   const url = new URL(request.url);
 
+  // Same-origin health probe for live auto-return (bypasses Chrome Local Network Access / CORS blocks)
+  if (url.pathname === '/api/primary-health') {
+    if (!url.hostname.endsWith('.pages.dev')) {
+      return context.next();
+    }
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+      try {
+        const res = await fetch(`${FEDORA_URL}/api/health`, {
+          method: 'GET',
+          signal: controller.signal,
+          headers: { 'Cache-Control': 'no-store' }
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          const ok = data?.status === 'ok' && data?.secondaryRouting?.routingMode !== 'secondary';
+          return new Response(JSON.stringify({ ok, url: FEDORA_URL, routingMode: data?.secondaryRouting?.routingMode || 'auto' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+          });
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      // Fedora still offline
+    }
+    return new Response(JSON.stringify({ ok: false }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+    });
+  }
+
   // Only intercept top-level HTML page navigations (skip JS/CSS/images/SW/API)
   const isGet = request.method === 'GET';
   const accept = request.headers.get('accept') || '';

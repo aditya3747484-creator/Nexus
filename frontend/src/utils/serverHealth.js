@@ -420,9 +420,23 @@ export function startServerHealthMonitor() {
   }, 6000);
 
   // While on Secondary, actively check Primary every 12s so phones auto-return immediately
-  setInterval(() => {
+  setInterval(async () => {
     if (document.visibilityState !== 'visible') return;
     if (currentState.online && isUsingSecondary()) {
+      if (typeof window !== 'undefined' && window.location?.hostname?.endsWith('.pages.dev') && !new URLSearchParams(window.location.search).has('stay')) {
+        try {
+          const r = await fetch('/api/primary-health', { cache: 'no-store' });
+          if (r.ok) {
+            const d = await r.json().catch(() => null);
+            if (d?.ok && d?.url) {
+              window.location.replace(`${d.url}${window.location.pathname}${window.location.search}`);
+              return;
+            }
+          }
+        } catch {
+          // still offline or unavailable
+        }
+      }
       checkServerHealthNow({
         timeoutMs: PRIMARY_PROBE_TIMEOUT_MS,
         forcePrimaryCheck: true,
