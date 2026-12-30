@@ -263,7 +263,7 @@
 
 /* PHASE 3: RESPONSIVE SHELL & FLOATING COORDINATION */
 :root[data-nx-ui="studio"] {
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* Safe-area & crisp focus rings */
@@ -305,12 +305,16 @@
 }
 
 /* Floating Element Manager — auto-hide conflicting widgets during keyboard/overlays */
-:root[data-nx-keyboard="open"] [data-floating="disguise"],
 :root[data-nx-keyboard="open"] [data-floating="pet"],
 :root[data-nx-keyboard="open"] .nx-pet-widget {
   opacity: 0 !important;
   pointer-events: none !important;
   transform: scale(0.85) !important;
+}
+/* Keep the red floating Disguise eye always visible & tappable even while typing */
+:root[data-nx-keyboard="open"] [data-floating="disguise"] {
+  opacity: 1 !important;
+  pointer-events: auto !important;
 }
 
 :root[data-nx-overlay="open"] [data-floating="disguise"],

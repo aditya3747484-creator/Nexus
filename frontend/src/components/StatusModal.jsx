@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { X, ImagePlus, Type, Send, Eye, Trash2, ChevronLeft, ChevronRight, SmilePlus } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 
 const STATUS_REACTIONS = ['❤️', '😂', '😮', '😢', '🙏', '🔥', '👏', '😍'];
+const STORY_DURATION_MS = 6500;
 
 const BG_OPTIONS = [
   { id: 'violet', label: 'Violet', className: 'bg-gradient-to-br from-violet-600 via-purple-700 to-indigo-800' },
@@ -253,29 +254,87 @@ export function StatusViewerModal({
   const [localReactions, setLocalReactions] = useState({});
   const [floatingEmoji, setFloatingEmoji] = useState(null);
   const [paused, setPaused] = useState(false);
-  const current = stories[index];
+  const [replyFocused, setReplyFocused] = useState(false);
+
+  // Keep latest callbacks in refs so parent re-renders don't reset timers or break forward/back
+  const onCloseRef = useRef(onClose);
+  const onMarkViewedRef = useRef(onMarkViewed);
+  onCloseRef.current = onClose;
+  onMarkViewedRef.current = onMarkViewed;
+
+  const safeIndex = stories.length > 0 ? Math.min(index, stories.length - 1) : 0;
+  const current = stories[safeIndex];
+  const currentId = current?.id;
+  const isViewed = Boolean(current?.viewedByPartnerAt);
 
   useEffect(() => {
-    if (!current) {
-      onClose();
+    if (safeIndex !== index) setIndex(safeIndex);
+  }, [safeIndex, index]);
+
+  const goPrev = useCallback(() => {
+    setIndex((i) => Math.max(0, i - 1));
+    setPaused(false);
+  }, []);
+
+  const goNext = useCallback(() => {
+    setPaused(false);
+    setIndex((i) => {
+      if (i < stories.length - 1) return i + 1;
+      onCloseRef.current?.();
+      return i;
+    });
+  }, [stories.length]);
+
+  // Mark story viewed when current story changes (stable deps)
+  useEffect(() => {
+    if (!currentId) {
+      if (stories.length === 0) onCloseRef.current?.();
       return;
     }
-    if (!isMine && !current.viewedByPartnerAt) {
-      onMarkViewed(current.id);
+    if (!isMine && !isViewed) {
+      onMarkViewedRef.current?.(currentId);
     }
-  }, [current, isMine, onMarkViewed, onClose]);
+  }, [currentId, isMine, isViewed, stories.length]);
 
+  // Auto-advance timer (pauses cleanly when holding, typing, or focusing reply)
+  const isEffectivelyPaused = paused || replyFocused || Boolean(replyText.trim());
   useEffect(() => {
-    if (!current || paused || replyText.trim()) return undefined;
+    if (!currentId || isEffectivelyPaused) return undefined;
     const timer = setTimeout(() => {
-      if (index < stories.length - 1) {
-        setIndex((i) => i + 1);
+      if (safeIndex < stories.length - 1) {
+        setIndex((i) => Math.min(stories.length - 1, i + 1));
       } else {
-        onClose();
+        onCloseRef.current?.();
       }
-    }, 6500);
+    }, STORY_DURATION_MS);
     return () => clearTimeout(timer);
-  }, [index, stories.length, current, onClose, paused, replyText]);
+  }, [currentId, safeIndex, stories.length, isEffectivelyPaused]);
+
+  // Keyboard navigation inside Status Viewer (Left/Right/Escape)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea') {
+        if (e.key === 'Escape') {
+          e.target.blur();
+          setReplyFocused(false);
+        }
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault();
+        goNext();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goPrev();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseRef.current?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [goNext, goPrev]);
 
   const activeReaction = current
     ? (localReactions[current.id] !== undefined ? localReactions[current.id] : current.partnerReaction || null)
@@ -330,36 +389,49 @@ export function StatusViewerModal({
   if (!current) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black flex flex-col animate-fade-in">
+    <div className="fixed inset-0 z-50 bg-black flex flex-col animate-fade-in select-none">
       {/* Progress bars */}
       <div className="px-3 pt-3 pb-2 flex gap-1.5 z-20">
         {stories.map((s, i) => (
           <div key={s.id} className="flex-1 h-1 rounded-full bg-white/25 overflow-hidden">
-            <div
-              className={`h-full rounded-full bg-white transition-all duration-300 ${
-                i < index ? 'w-full' : i === index ? 'w-full opacity-95' : 'w-0'
-              }`}
-            />
+            {i < safeIndex ? (
+              <div className="h-full w-full rounded-full bg-white" />
+            ) : i === safeIndex ? (
+              <div
+                key={`${s.id}-${isEffectivelyPaused ? 'p' : 'r'}`}
+                className="h-full rounded-full bg-white nx-story-progress"
+                style={{
+                  animationDuration: `${STORY_DURATION_MS}ms`,
+                  animationPlayState: isEffectivelyPaused ? 'paused' : 'running'
+                }}
+              />
+            ) : (
+              <div className="h-full w-0 rounded-full bg-white" />
+            )}
           </div>
         ))}
       </div>
 
       {/* Top bar */}
-      <div className="px-4 py-1 flex items-center justify-between text-white z-20">
+      <div className="px-4 py-1 flex items-center justify-between text-white z-30">
         <div>
           <div className="text-sm font-semibold">{isMine ? 'My Status' : authorName}</div>
-          <div className="text-[11px] text-white/70">{formatAgo(current.createdAt)}</div>
+          <div className="text-[11px] text-white/70">
+            {formatAgo(current.createdAt)}
+            {stories.length > 1 ? ` · ${safeIndex + 1}/${stories.length}` : ''}
+          </div>
         </div>
         <div className="flex items-center gap-2">
           {isMine && (
             <button
               type="button"
-              onClick={async () => {
+              onClick={async (e) => {
+                e.stopPropagation();
                 await onDeleteStory(current.id);
-                if (stories.length <= 1) onClose();
+                if (stories.length <= 1) onCloseRef.current?.();
                 else setIndex((i) => Math.max(0, i - 1));
               }}
-              className="p-2 rounded-full bg-white/10 hover:bg-rose-500/80 transition-colors"
+              className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-rose-500/80 transition-colors"
               title="Delete status"
             >
               <Trash2 className="h-4 w-4" />
@@ -367,8 +439,12 @@ export function StatusViewerModal({
           )}
           <button
             type="button"
-            onClick={onClose}
-            className="p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
+            onClick={(e) => {
+              e.stopPropagation();
+              onCloseRef.current?.();
+            }}
+            className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 transition-colors"
+            aria-label="Close status"
           >
             <X className="h-4 w-4" />
           </button>
@@ -388,11 +464,11 @@ export function StatusViewerModal({
             <img
               src={current.imageUrl}
               alt={current.caption || 'Status'}
-              className="max-h-full max-w-full object-contain"
+              className="max-h-full max-w-full object-contain pointer-events-none"
             />
             {current.caption && (
-              <div className="absolute bottom-14 inset-x-4 text-center">
-                <span className="inline-block px-4 py-2 rounded-2xl bg-black/65 backdrop-blur-sm text-white text-sm">
+              <div className="absolute bottom-14 inset-x-4 text-center pointer-events-none">
+                <span className="inline-block px-4 py-2 rounded-2xl bg-black/65 text-white text-sm">
                   {current.caption}
                 </span>
               </div>
@@ -400,12 +476,35 @@ export function StatusViewerModal({
           </div>
         )}
 
-        {/* Left / Right navigation tap zones */}
-        {index > 0 && (
+        {/* Full-height invisible tap zones for effortless phone navigation */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            goPrev();
+          }}
+          className="absolute inset-y-0 left-0 w-1/3 z-20 cursor-pointer bg-transparent focus:outline-none"
+          aria-label="Previous status zone"
+        />
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            goNext();
+          }}
+          className="absolute inset-y-0 right-0 w-1/3 z-20 cursor-pointer bg-transparent focus:outline-none"
+          aria-label="Next status zone"
+        />
+
+        {/* Visible Previous / Next buttons */}
+        {safeIndex > 0 && (
           <button
             type="button"
-            onClick={() => setIndex((i) => i - 1)}
-            className="absolute left-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/40 text-white hover:bg-black/70 z-20"
+            onClick={(e) => {
+              e.stopPropagation();
+              goPrev();
+            }}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/75 active:scale-95 transition-transform z-30"
             aria-label="Previous status"
           >
             <ChevronLeft className="h-5 w-5" />
@@ -413,12 +512,12 @@ export function StatusViewerModal({
         )}
         <button
           type="button"
-          onClick={() => {
-            if (index < stories.length - 1) setIndex((i) => i + 1);
-            else onClose();
+          onClick={(e) => {
+            e.stopPropagation();
+            goNext();
           }}
-          className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/40 text-white hover:bg-black/70 z-20"
-          aria-label="Next status"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/75 active:scale-95 transition-transform z-30"
+          aria-label={safeIndex < stories.length - 1 ? 'Next status' : 'Finish status'}
         >
           <ChevronRight className="h-5 w-5" />
         </button>
@@ -438,7 +537,7 @@ export function StatusViewerModal({
 
       {/* Footer: WhatsApp-style Reaction Panel (partner) or Seen + Reaction badge (mine) */}
       {isMine ? (
-        <div className="px-4 py-3 bg-black/80 text-white/85 text-xs flex items-center justify-center gap-2.5 z-20">
+        <div className="px-4 py-3 bg-black/80 text-white/85 text-xs flex items-center justify-center gap-2.5 z-30">
           <span className="inline-flex items-center gap-1.5">
             <Eye className="h-3.5 w-3.5" />
             {current.viewedByPartnerAt
@@ -454,12 +553,14 @@ export function StatusViewerModal({
         </div>
       ) : (
         <div
-          className="px-3 sm:px-4 pt-2 pb-4 bg-gradient-to-t from-black via-black/85 to-transparent z-20 space-y-2.5"
+          className="px-3 sm:px-4 pt-2 pb-4 bg-gradient-to-t from-black via-black/85 to-transparent z-30 space-y-2.5"
           onMouseEnter={() => setPaused(true)}
           onMouseLeave={() => setPaused(false)}
           onTouchStart={() => setPaused(true)}
+          onTouchEnd={() => setPaused(false)}
+          onTouchCancel={() => setPaused(false)}
         >
-          <div className="max-w-md mx-auto flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/15">
+          <div className="max-w-md mx-auto flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-full bg-white/10 border border-white/15">
             {STATUS_REACTIONS.map((emoji) => {
               const selected = activeReaction === emoji;
               return (
@@ -484,11 +585,11 @@ export function StatusViewerModal({
               <input
                 type="text"
                 value={replyText}
-                onFocus={() => setPaused(true)}
-                onBlur={() => setPaused(false)}
+                onFocus={() => setReplyFocused(true)}
+                onBlur={() => setReplyFocused(false)}
                 onChange={(e) => setReplyText(e.target.value)}
                 placeholder={replyNotice || `Reply to ${authorName || 'status'}...`}
-                className="w-full rounded-full bg-white/10 backdrop-blur-md border border-white/15 pl-10 pr-4 py-2 text-xs sm:text-sm text-white placeholder:text-white/50 outline-none focus:border-emerald-400"
+                className="w-full rounded-full bg-white/10 border border-white/15 pl-10 pr-4 py-2 text-xs sm:text-sm text-white placeholder:text-white/50 outline-none focus:border-emerald-400"
               />
             </div>
             <button

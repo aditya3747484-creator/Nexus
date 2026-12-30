@@ -1,5 +1,5 @@
 // Nexus Studio — Centralized Floating Element Manager
-// Coordinates disguise button, pet widget, mini-player, and overlays so nothing overlaps.
+// Coordinates disguise button, pet widget, mini-player, and overlays without flicker.
 
 let initialized = false;
 let overlayCount = 0;
@@ -31,23 +31,30 @@ export function initFloatingManager() {
   root.setAttribute('data-nx-keyboard', 'closed');
   root.setAttribute('data-nx-overlay', 'closed');
 
-  // Detect small-phone compact viewport for smart pet defaults
   const syncViewport = () => {
-    const isSmallPhone = window.innerWidth < 430;
-    root.setAttribute('data-nx-small-phone', isSmallPhone ? 'true' : 'false');
+    root.setAttribute('data-nx-small-phone', window.innerWidth < 430 ? 'true' : 'false');
   };
   syncViewport();
   window.addEventListener('resize', syncViewport, { passive: true });
 
-  // Detect mobile software keyboard via visualViewport
   if (window.visualViewport) {
     let baseHeight = window.visualViewport.height;
+    let kbTimer = null;
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => {
+        baseHeight = window.visualViewport?.height || window.innerHeight;
+        root.setAttribute('data-nx-keyboard', 'closed');
+      }, 250);
+    }, { passive: true });
+
     const onResize = () => {
-      const current = window.visualViewport.height;
-      // Refresh baseline when orientation changes
-      if (current > baseHeight) baseHeight = current;
-      const keyboardOpen = baseHeight - current > 140;
-      root.setAttribute('data-nx-keyboard', keyboardOpen ? 'open' : 'closed');
+      if (kbTimer) clearTimeout(kbTimer);
+      kbTimer = setTimeout(() => {
+        const current = window.visualViewport?.height || window.innerHeight;
+        if (current > baseHeight) baseHeight = current;
+        const keyboardOpen = baseHeight - current > 160;
+        root.setAttribute('data-nx-keyboard', keyboardOpen ? 'open' : 'closed');
+      }, 60);
     };
     window.visualViewport.addEventListener('resize', onResize, { passive: true });
   }

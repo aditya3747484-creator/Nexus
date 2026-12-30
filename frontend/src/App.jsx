@@ -225,6 +225,8 @@ import FloatingNotesWidget from './components/FloatingNotesWidget.jsx';
 import FloatingDisguiseButton from './components/FloatingDisguiseButton.jsx';
 import StudioHome from './components/StudioHome.jsx';
 import StudioLauncherDrawer from './components/StudioLauncherDrawer.jsx';
+import ShortcutPalette from './components/ShortcutPalette.jsx';
+import { loadShortcuts, matchShortcutAction } from './utils/shortcuts.js';
 import { loadStudioPrefs, subscribeStudioPrefs } from './utils/uiExperience.js';
 import { setFloatingOverlayOpen } from './utils/floatingManager.js';
 import NexCallOverlay from './components/NexCallOverlay.jsx';
@@ -253,18 +255,70 @@ export default function App() {
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return sessionStorage.getItem('nexus_active_tab') || 'home';
+    } catch {
+      return 'home';
+    }
+  });
+
+  const [showShortcutPalette, setShowShortcutPalette] = useState(false);
+  const [shortcutBindings, setShortcutBindings] = useState(() => loadShortcuts());
+
+  useEffect(() => {
+    const onShortcutsChanged = (e) => setShortcutBindings(e.detail || loadShortcuts());
+    window.addEventListener('nexus-shortcuts-changed', onShortcutsChanged);
+    return () => window.removeEventListener('nexus-shortcuts-changed', onShortcutsChanged);
+  }, []);
+
+  const runShortcutAction = (actionId) => {
+    const canOpenEco = userRef.current?.role === 'admin' || userRef.current?.nexecoAllowed === true;
+    switch (actionId) {
+      case 'palette':
+        setShowShortcutPalette((v) => !v);
+        break;
+      case 'home':
+        setActiveTab('home');
+        break;
+      case 'chat':
+        setActiveTab('chat');
+        setTimeout(() => {
+          const el = document.querySelector('[data-studio-view="chat"] textarea, [data-studio-view="chat"] input[type="text"]');
+          el?.focus?.();
+        }, 120);
+        break;
+      case 'gallery':
+        setActiveTab('gallery');
+        break;
+      case 'music':
+        setActiveTab('music');
+        break;
+      case 'settings':
+        setActiveTab('settings');
+        break;
+      case 'launcher':
+        setShowMobileSidebar((v) => !v);
+        break;
+      case 'disguise':
+        nexcallManager.endCall('disguised').catch(() => {});
+        setStealthLocked(true);
+        break;
+      case 'nexeco':
+        if (canOpenEco) {
+          setNexEcoInitialMod('notes');
+          setActiveTab('nexeco');
+        }
+        break;
+      default:
+        break;
+    }
+  };
+
   useEffect(() => {
     const onGlobalKey = (e) => {
-      const canOpenEco = userRef.current?.role === 'admin' || userRef.current?.nexecoAllowed === true;
-      if (!canOpenEco) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (isStealthRef.current) return;
+      const actionId = matchShortcutAction(e, shortcutBindings);
+      if (actionId) {
         e.preventDefault();
-        setNexEcoInitialMod('search');
-        setActiveTab('nexeco');
-      } else if (e.altKey && e.key.toLowerCase() === 'e') {
-        e.preventDefault();
-        setNexEcoInitialMod('notes');
-        setActiveTab('nexeco');
+        runShortcutAction(actionId);
       }
     };
     const onOpenEcoEvt = () => {
@@ -279,11 +333,7 @@ export default function App() {
       window.removeEventListener('keydown', onGlobalKey);
       window.removeEventListener('nexus:open-nexeco', onOpenEcoEvt);
     };
-  }, []);
-    } catch {
-      return 'home';
-    }
-  });
+  }, [shortcutBindings]);
   const [showMobileMore, setShowMobileMore] = useState(false);
   const [showMobileSidebar, setShowMobileSidebar] = useState(false);
   const [studioExperience, setStudioExperience] = useState(() => loadStudioPrefs().experience);
@@ -291,8 +341,11 @@ export default function App() {
   useEffect(() => subscribeStudioPrefs((p) => setStudioExperience(p.experience)), []);
   const [hideMobileTopBar, setHideMobileTopBar] = useState(false);
   const lastScrollPosRef = useRef(0);
+  const lastScrollElRef = useRef(null);
+  const topBarLockUntilRef = useRef(0);
 
   useEffect(() => {
+    let rafId = null;
     const onScrollCapture = (e) => {
       if (window.innerWidth >= 768) {
         setHideMobileTopBar(false);
@@ -300,21 +353,50 @@ export default function App() {
       }
       const target = e.target;
       if (!target || typeof target.scrollTop !== 'number') return;
-      // Ignore horizontal scrollers or tiny nested boxes
-      if (target.scrollHeight - target.clientHeight < 120) return;
-      const top = target.scrollTop;
-      const delta = top - lastScrollPosRef.current;
-      lastScrollPosRef.current = top;
-      if (top <= 24) {
-        setHideMobileTopBar(false);
-      } else if (delta > 10 && top > 60) {
-        setHideMobileTopBar(true);
-      } else if (delta < -10) {
-        setHideMobileTopBar(false);
+      if (target.scrollHeight - target.clientHeight < 180) return;
+      // Ignore synthetic scroll rebound fired while the header animates
+      if (Date.now() < topBarLockUntilRef.current) {
+        lastScrollPosRef.current = target.scrollTop;
+        return;
       }
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        if (lastScrollElRef.current !== target) {
+          lastScrollElRef.current = target;
+          lastScrollPosRef.current = target.scrollTop;
+          return;
+        }
+        const top = target.scrollTop;
+        const delta = top - lastScrollPosRef.current;
+        if (Math.abs(delta) < 6) return;
+        lastScrollPosRef.current = top;
+        if (top <= 16) {
+          setHideMobileTopBar((prev) => {
+            if (!prev) return prev;
+            topBarLockUntilRef.current = Date.now() + 340;
+            return false;
+          });
+        } else if (delta > 22 && top > 88) {
+          setHideMobileTopBar((prev) => {
+            if (prev) return prev;
+            topBarLockUntilRef.current = Date.now() + 340;
+            return true;
+          });
+        } else if (delta < -28) {
+          setHideMobileTopBar((prev) => {
+            if (!prev) return prev;
+            topBarLockUntilRef.current = Date.now() + 340;
+            return false;
+          });
+        }
+      });
     };
     window.addEventListener('scroll', onScrollCapture, true);
-    return () => window.removeEventListener('scroll', onScrollCapture, true);
+    return () => {
+      window.removeEventListener('scroll', onScrollCapture, true);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, []);
 
   useEffect(() => {
@@ -3028,6 +3110,16 @@ export default function App() {
           </button>
         </nav>
       ))}
+
+      {!isStealth && (
+        <ShortcutPalette
+          open={showShortcutPalette}
+          onClose={() => setShowShortcutPalette(false)}
+          bindings={shortcutBindings}
+          onAction={runShortcutAction}
+          canOpenEco={user?.role === 'admin' || user?.nexecoAllowed === true}
+        />
+      )}
 
       {/* Mobile Slide-Out Sidebar Drawer (opened by tapping Nexus logo) */}
       {showMobileSidebar && !isStealth && studioExperience === 'studio' && (

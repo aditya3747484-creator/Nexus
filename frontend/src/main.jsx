@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
 import './index.css';
 import './styles/nexus-studio.css';
+import './styles/mobile-perf.css';
 import { initStudioPrefs } from './utils/uiExperience.js';
 
 import { initFloatingManager } from './utils/floatingManager.js';
@@ -58,7 +59,7 @@ async function redirectIfFedoraReachable() {
   if (new URLSearchParams(window.location.search).has('stay')) return false;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
     const res = await fetch(`${FEDORA_URL}/api/health`, {
       mode: 'cors',
@@ -75,7 +76,8 @@ async function redirectIfFedoraReachable() {
         return true;
       }
     }
-  } catch {
+  } catch (err) {
+    console.warn('[Nexus Entry] Fedora unreachable, booting Secondary:', err?.message || err);
     // Fedora offline — seed Secondary fallback cleanly for fresh Incognito sessions
     try {
       const existing = JSON.parse(localStorage.getItem('nexus_secondary_config') || 'null');

@@ -1,0 +1,65 @@
+/* Nexus Mobile Performance & Story Progress Optimizations (v317) */
+
+@keyframes nxStoryFill {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+
+.nx-story-progress {
+  width: 0%;
+  animation-name: nxStoryFill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+/* Kill 300ms mobile tap delay on interactive controls */
+button, a, [role="button"], input, select, textarea {
+  touch-action: manipulation;
+}
+
+/* Smoother, contained scrolling on mobile browsers */
+main,
+[data-studio-view="chat"],
+[data-studio-view="gallery"] {
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Phone GPU relief: stacked large backdrop-blur layers are the #1 cause of lag on mobile.
+   Keep crisp translucency with a lightweight blur on coarse-pointer / narrow screens. */
+@media (max-width: 768px), (pointer: coarse) {
+  .backdrop-blur-2xl,
+  .backdrop-blur-xl,
+  .backdrop-blur-lg {
+    -webkit-backdrop-filter: blur(6px) !important;
+    backdrop-filter: blur(6px) !important;
+  }
+
+  .backdrop-blur-md,
+  .backdrop-blur-sm,
+  .backdrop-blur {
+    -webkit-backdrop-filter: blur(4px) !important;
+    backdrop-filter: blur(4px) !important;
+  }
+
+  /* Keep floating controls crisp and fast without heavy multi-pass shadows */
+  [data-floating="disguise"] {
+    will-change: transform;
+  }
+
+  /* Reduce expensive ambient animation repaints while keeping UI smooth */
+  .nx-ambient-blob,
+  .nx-glass-orb {
+    animation-duration: 0s !important;
+    filter: blur(28px) !important;
+    opacity: 0.35 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -19,7 +19,8 @@ import {
   Smartphone,
   Wifi,
   WifiOff,
-  Download
+  Download,
+  Keyboard
 } from 'lucide-react';
 import { loadDisguiseSettings, saveDisguiseSettings } from '../utils/disguise.js';
 import { loadCustomWallpaper, saveCustomWallpaper, compressWallpaperFile } from '../utils/wallpaper.js';
@@ -31,6 +32,7 @@ import { subscribeToWebPush, sendTestWebPush } from '../utils/pushClient.js';
 import { NEXUS_THEMES } from '../utils/themes.js';
 import { NEXUS_LAYOUTS } from '../utils/layouts.js';
 import SelectYourUiPanel from './SelectYourUiPanel.jsx';
+import ShortcutsSettingsPanel from './ShortcutsSettingsPanel.jsx';
 import { AMBIENT_EFFECTS } from './ChatEffects.jsx';
 import HubMascotAvatar, { HUB_SKINS, loadHubSkin, saveHubSkin, triggerHubSkinUltimate } from './HubMascotSkins.jsx';
 import AccountSettings from './AccountSettings.jsx';
@@ -172,6 +174,12 @@ export default function SettingsPrivacyView({
       title: 'Appearance',
       desc: 'Midnight, Paper, AMOLED, Warm & System',
       icon: Palette
+    },
+    {
+      id: 'shortcuts',
+      title: 'Shortcuts',
+      desc: 'Customize keyboard shortcuts & Ctrl+K palette',
+      icon: Keyboard
     },
     {
       id: 'sync',
@@ -542,6 +550,12 @@ export default function SettingsPrivacyView({
                   </div>
                 )}
               </div>
+            </div>
+          )}
+
+          {activeSection === 'shortcuts' && (
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
+              <ShortcutsSettingsPanel />
             </div>
           )}
 
