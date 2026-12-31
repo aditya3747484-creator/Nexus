@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Phone,
   PhoneOff,
@@ -12,7 +12,9 @@ import {
   ShieldCheck,
   GripHorizontal,
   Monitor,
-  MonitorOff
+  MonitorOff,
+  Maximize,
+  Minimize
 } from 'lucide-react';
 import { nexcallManager } from '../utils/nexcallManager.js';
 
@@ -63,11 +65,25 @@ function AudioTrackSink({ track }) {
 
 export default function NexCallOverlay() {
   const [call, setCall] = useState(nexcallManager.state);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [pipPos, setPipPos] = useState(() => ({
     x: typeof window !== 'undefined' ? Math.max(12, window.innerWidth - 196) : 20,
     y: 78
   }));
   const dragRef = useRef({ active: false, startX: 0, startY: 0, origX: 0, origY: 0 });
+  const containerRef = useRef(null);
+  const hideTimerRef = useRef(null);
+
+  const revealControls = useCallback(() => {
+    setControlsVisible(true);
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    if (call.status === 'connected' && call.remoteVideoTrack) {
+      hideTimerRef.current = setTimeout(() => {
+        setControlsVisible(false);
+      }, 3000);
+    }
+  }, [call.status, call.remoteVideoTrack]);
 
   useEffect(() => {
     const unsub = nexcallManager.subscribe(setCall);
@@ -78,12 +94,40 @@ export default function NexCallOverlay() {
     };
   }, []);
 
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  useEffect(() => {
+    if (call.status === 'connected' && call.remoteVideoTrack && !call.isMinimized) {
+      revealControls();
+    } else {
+      setControlsVisible(true);
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    }
+    return () => {
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    };
+  }, [call.status, call.remoteVideoTrack, call.isMinimized, revealControls]);
+
+  const toggleBrowserFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement && containerRef.current?.requestFullscreen) {
+        await containerRef.current.requestFullscreen();
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {}
+  };
+
   // Phone back-gesture / browser back button minimizes full-screen call to Floating PiP
   useEffect(() => {
-    const isFullScreen =
+    const isFull =
       (call.status === 'outgoing' || call.status === 'connecting' || call.status === 'connected') &&
       !call.isMinimized;
-    if (!isFullScreen) return undefined;
+    if (!isFull) return undefined;
 
     try {
       window.history.pushState({ nexcallFullscreen: true }, '');
@@ -251,52 +295,28 @@ export default function NexCallOverlay() {
     );
   }
 
-  // Full-Screen Active / Outgoing Call UI
+  // WhatsApp-style Edge-to-Edge Full-Screen Active / Outgoing Call UI
   const partnerInitial = String(call.partner?.displayName || 'P').charAt(0).toUpperCase();
+  const hasRemoteVideo = Boolean(call.remoteVideoTrack);
+  const showChrome = !hasRemoteVideo || controlsVisible;
+
   return (
     <>
       {audioSinks}
-      <div className="fixed inset-0 z-[95] bg-gradient-to-b from-slate-950 via-zinc-900 to-black text-white flex flex-col justify-between">
-        {/* Top Bar */}
-        <div className="flex items-center justify-between px-4 pt-5 pb-3 z-10">
-          <button
-            type="button"
-            onClick={() => nexcallManager.setMinimized(true)}
-            className="p-2.5 rounded-full bg-white/10 hover:bg-white/20"
-            title="Minimize to PiP"
-            aria-label="Minimize to PiP"
-          >
-            <Minimize2 className="h-5 w-5" />
-          </button>
-
-          <div className="text-center">
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>{call.e2eeActive ? 'Media E2EE Active' : 'Encrypted Transport'}</span>
-            </div>
-            <div className="text-xs text-zinc-400 tabular-nums mt-0.5">
-              {call.status === 'connected' ? formatDuration(call.durationSec) : call.status === 'outgoing' ? 'Ringing...' : 'Connecting...'}
-            </div>
-          </div>
-
-          {call.cameraEnabled ? (
-            <button
-              type="button"
-              onClick={() => nexcallManager.switchCamera()}
-              className="p-2.5 rounded-full bg-white/10 hover:bg-white/20"
-              title="Switch camera"
-            >
-              <RefreshCw className="h-5 w-5" />
-            </button>
-          ) : (
-            <div className="w-10" />
-          )}
-        </div>
-
-        {/* Center Video / Audio Avatar */}
-        <div className="relative flex-1 flex items-center justify-center overflow-hidden bg-black">
-          {call.remoteVideoTrack ? (
-            <VideoTrackView track={call.remoteVideoTrack} className="w-full h-full object-contain bg-black" />
+      <div
+        ref={containerRef}
+        onMouseMove={revealControls}
+        onClick={revealControls}
+        onDoubleClick={() => hasRemoteVideo && toggleBrowserFullscreen()}
+        className="fixed inset-0 z-[95] bg-black text-white overflow-hidden select-none"
+      >
+        {/* Edge-to-edge Video / Audio Avatar */}
+        <div className="absolute inset-0 flex items-center justify-center bg-black">
+          {hasRemoteVideo ? (
+            <VideoTrackView
+              track={call.remoteVideoTrack}
+              className="w-full h-full object-contain bg-black"
+            />
           ) : (
             <div className="text-center space-y-4">
               <div className="h-32 w-32 mx-auto rounded-full bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-4xl font-extrabold shadow-2xl ring-4 ring-white/10">
@@ -312,19 +332,91 @@ export default function NexCallOverlay() {
 
           {/* Local Camera Preview */}
           {call.localVideoTrack && call.cameraEnabled && (
-            <div className="absolute bottom-4 right-4 w-28 sm:w-36 aspect-[3/4] rounded-2xl overflow-hidden border border-white/25 shadow-2xl bg-black">
+            <div
+              className={`absolute right-4 w-28 sm:w-40 aspect-[3/4] md:aspect-video rounded-2xl overflow-hidden border border-white/25 shadow-2xl bg-black transition-all duration-300 ${
+                showChrome ? 'bottom-28' : 'bottom-5'
+              }`}
+            >
               <VideoTrackView track={call.localVideoTrack} muted mirror className="w-full h-full object-cover" />
             </div>
           )}
         </div>
 
-        {/* Bottom Controls */}
-        <div className="px-6 py-7 flex items-center justify-center gap-6 bg-gradient-to-t from-black/90 to-transparent">
+        {/* Floating Auto-Hiding Top Bar */}
+        <div
+          className={`absolute top-0 inset-x-0 flex items-center justify-between px-4 pt-5 pb-6 bg-gradient-to-b from-black/70 via-black/30 to-transparent z-20 transition-all duration-300 ${
+            showChrome ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-4 pointer-events-none'
+          }`}
+        >
           <button
             type="button"
-            onClick={() => nexcallManager.toggleMute()}
+            onClick={(e) => {
+              e.stopPropagation();
+              nexcallManager.setMinimized(true);
+            }}
+            className="p-2.5 rounded-full bg-black/40 hover:bg-black/65 backdrop-blur-sm"
+            title="Minimize to PiP"
+            aria-label="Minimize to PiP"
+          >
+            <Minimize2 className="h-5 w-5" />
+          </button>
+
+          <div className="text-center drop-shadow">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>{call.e2eeActive ? 'Media E2EE Active' : 'Encrypted Transport'}</span>
+            </div>
+            <div className="text-xs text-white/85 tabular-nums mt-0.5">
+              {call.status === 'connected' ? formatDuration(call.durationSec) : call.status === 'outgoing' ? 'Ringing...' : 'Connecting...'}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {hasRemoteVideo && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleBrowserFullscreen();
+                }}
+                className="p-2.5 rounded-full bg-black/40 hover:bg-black/65 backdrop-blur-sm hidden sm:flex"
+                title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen (or double-click video)'}
+              >
+                {isFullscreen ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
+              </button>
+            )}
+            {call.cameraEnabled ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  nexcallManager.switchCamera();
+                }}
+                className="p-2.5 rounded-full bg-black/40 hover:bg-black/65 backdrop-blur-sm"
+                title="Switch camera"
+              >
+                <RefreshCw className="h-5 w-5" />
+              </button>
+            ) : (
+              !hasRemoteVideo && <div className="w-10" />
+            )}
+          </div>
+        </div>
+
+        {/* Floating Auto-Hiding Bottom Controls */}
+        <div
+          className={`absolute bottom-0 inset-x-0 px-6 pb-7 pt-10 flex items-center justify-center gap-5 bg-gradient-to-t from-black/75 via-black/30 to-transparent z-20 transition-all duration-300 ${
+            showChrome ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6 pointer-events-none'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              nexcallManager.toggleMute();
+            }}
             className={`h-14 w-14 rounded-full flex items-center justify-center transition-colors ${
-              call.muted ? 'bg-white text-black' : 'bg-white/15 hover:bg-white/25'
+              call.muted ? 'bg-white text-black' : 'bg-white/20 hover:bg-white/30 backdrop-blur-sm'
             }`}
             title={call.muted ? 'Unmute' : 'Mute'}
           >
@@ -333,9 +425,12 @@ export default function NexCallOverlay() {
 
           <button
             type="button"
-            onClick={() => nexcallManager.toggleCamera()}
+            onClick={(e) => {
+              e.stopPropagation();
+              nexcallManager.toggleCamera();
+            }}
             className={`h-14 w-14 rounded-full flex items-center justify-center transition-colors ${
-              call.cameraEnabled ? 'bg-white text-black' : 'bg-white/15 hover:bg-white/25'
+              call.cameraEnabled ? 'bg-white text-black' : 'bg-white/20 hover:bg-white/30 backdrop-blur-sm'
             }`}
             title={call.cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
           >
@@ -344,9 +439,12 @@ export default function NexCallOverlay() {
 
           <button
             type="button"
-            onClick={() => nexcallManager.toggleScreenShare()}
+            onClick={(e) => {
+              e.stopPropagation();
+              nexcallManager.toggleScreenShare();
+            }}
             className={`h-14 w-14 rounded-full flex items-center justify-center transition-colors ${
-              call.screenShareEnabled ? 'bg-emerald-500 text-white' : 'bg-white/15 hover:bg-white/25'
+              call.screenShareEnabled ? 'bg-emerald-500 text-white' : 'bg-white/20 hover:bg-white/30 backdrop-blur-sm'
             }`}
             title={call.screenShareEnabled ? 'Stop sharing screen' : 'Share screen'}
           >
@@ -355,7 +453,10 @@ export default function NexCallOverlay() {
 
           <button
             type="button"
-            onClick={() => nexcallManager.endCall('hangup')}
+            onClick={(e) => {
+              e.stopPropagation();
+              nexcallManager.endCall('hangup');
+            }}
             className="h-14 w-16 rounded-full bg-rose-600 hover:bg-rose-500 flex items-center justify-center shadow-xl"
             title="End call"
           >

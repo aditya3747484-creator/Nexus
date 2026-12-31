@@ -1,5 +1,5 @@
 // Offline-ready Service Worker: caches app shell & hashed assets, falls back on network errors OR 502/503/504
-const CACHE_NAME = 'nexus-shell-v317';
+const CACHE_NAME = 'nexus-shell-v322';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -98,6 +98,7 @@ self.addEventListener('push', (event) => {
   const tag = data.tag || 'nexus-push';
   const url = data.url || '/';
 
+  const isBuzzer = tag === 'nexus-buzzer';
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
@@ -105,7 +106,10 @@ self.addEventListener('push', (event) => {
       badge: '/icon-192-v2.png',
       tag,
       renotify: true,
-      data: { url }
+      requireInteraction: isBuzzer,
+      vibrate: isBuzzer ? [500, 150, 500, 150, 800, 200, 800] : [200, 100, 200],
+      actions: isBuzzer ? [{ action: 'open-chat', title: 'Stop / Open Chat' }] : undefined,
+      data: { url: isBuzzer ? '/?buzzer=1' : url }
     })
   );
 });

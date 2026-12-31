@@ -230,6 +230,7 @@ import { loadShortcuts, matchShortcutAction } from './utils/shortcuts.js';
 import { loadStudioPrefs, subscribeStudioPrefs } from './utils/uiExperience.js';
 import { setFloatingOverlayOpen } from './utils/floatingManager.js';
 import NexCallOverlay from './components/NexCallOverlay.jsx';
+import { BuzzerRingOverlay } from './components/BuzzerOverlay.jsx';
 import NexCallHistoryView from './components/NexCallHistoryView.jsx';
 import { nexcallManager } from './utils/nexcallManager.js';
 import ChatEffects from './components/ChatEffects.jsx';
@@ -343,6 +344,7 @@ export default function App() {
   const lastScrollPosRef = useRef(0);
   const lastScrollElRef = useRef(null);
   const topBarLockUntilRef = useRef(0);
+  const scrollAccumRef = useRef(0);
 
   useEffect(() => {
     let rafId = null;
@@ -353,10 +355,11 @@ export default function App() {
       }
       const target = e.target;
       if (!target || typeof target.scrollTop !== 'number') return;
+      // Ignore horizontal strips (Stories carousel, filter pills, etc.)
       if (target.scrollHeight - target.clientHeight < 180) return;
-      // Ignore synthetic scroll rebound fired while the header animates
       if (Date.now() < topBarLockUntilRef.current) {
         lastScrollPosRef.current = target.scrollTop;
+        scrollAccumRef.current = 0;
         return;
       }
       if (rafId) return;
@@ -365,28 +368,42 @@ export default function App() {
         if (lastScrollElRef.current !== target) {
           lastScrollElRef.current = target;
           lastScrollPosRef.current = target.scrollTop;
+          scrollAccumRef.current = 0;
           return;
         }
         const top = target.scrollTop;
         const delta = top - lastScrollPosRef.current;
-        if (Math.abs(delta) < 6) return;
+        if (Math.abs(delta) < 3) return;
         lastScrollPosRef.current = top;
-        if (top <= 16) {
+
+        if (top <= 20) {
+          scrollAccumRef.current = 0;
           setHideMobileTopBar((prev) => {
             if (!prev) return prev;
-            topBarLockUntilRef.current = Date.now() + 340;
+            topBarLockUntilRef.current = Date.now() + 380;
             return false;
           });
-        } else if (delta > 22 && top > 88) {
+          return;
+        }
+
+        // Accumulate distance in one direction; reset on reversal to filter thumb jitter
+        if ((delta > 0 && scrollAccumRef.current < 0) || (delta < 0 && scrollAccumRef.current > 0)) {
+          scrollAccumRef.current = 0;
+        }
+        scrollAccumRef.current += delta;
+
+        if (scrollAccumRef.current > 46 && top > 80) {
+          scrollAccumRef.current = 0;
           setHideMobileTopBar((prev) => {
             if (prev) return prev;
-            topBarLockUntilRef.current = Date.now() + 340;
+            topBarLockUntilRef.current = Date.now() + 380;
             return true;
           });
-        } else if (delta < -28) {
+        } else if (scrollAccumRef.current < -34) {
+          scrollAccumRef.current = 0;
           setHideMobileTopBar((prev) => {
             if (!prev) return prev;
-            topBarLockUntilRef.current = Date.now() + 340;
+            topBarLockUntilRef.current = Date.now() + 380;
             return false;
           });
         }
@@ -403,6 +420,18 @@ export default function App() {
     setHideMobileTopBar(false);
     lastScrollPosRef.current = 0;
   }, [activeTab]);
+
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('buzzer') === '1') {
+        setActiveTab('chat');
+        sp.delete('buzzer');
+        const nextUrl = window.location.pathname + (sp.toString() ? `?${sp.toString()}` : '') + window.location.hash;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    } catch {}
+  }, []);
 
   useEffect(() => {
     setFloatingOverlayOpen(showMobileSidebar);
@@ -2246,7 +2275,7 @@ export default function App() {
 
       {/* Mobile Top Header (hidden in full-screen tabs, rail/righthand, top-bar, and Disguise mode) */}
       {!isStealth && !isFullScreenTab && !isTopBarLayout && (
-        <header className={`relative z-10 md:hidden shrink-0 nx-surface px-3 flex items-center justify-between gap-2 transition-all duration-200 overflow-hidden ${hideMobileTopBar ? "max-h-0 py-0 opacity-0 border-b-0 pointer-events-none" : "max-h-20 py-2 opacity-100 border-b"}`}>
+        <header style={{ transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)" }} className={`relative z-10 md:hidden shrink-0 nx-surface px-3 flex items-center justify-between gap-2 transition-[max-height,opacity,padding,transform] duration-300 overflow-hidden will-change-transform ${hideMobileTopBar ? "max-h-0 py-0 opacity-0 -translate-y-2 border-b-0 pointer-events-none" : "max-h-20 py-2 opacity-100 translate-y-0 border-b"}`}>
           <button
             type="button"
             onClick={() => setShowMobileSidebar(true)}
@@ -2869,6 +2898,9 @@ export default function App() {
 
       {/* Global Floating Notes Widget (for messaging users) */}
       {user.role === 'user' && !isStealth && <NexCallOverlay />}
+      {!isStealth && user?.role === 'user' && (
+        <BuzzerRingOverlay socket={getSocket()} onOpenChat={() => setActiveTab('chat')} />
+      )}
 
       {user.role === 'user' && !isStealth && (
         <FloatingNotesWidget

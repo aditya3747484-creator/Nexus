@@ -11,89 +11,93 @@ import {
   Rocket,
   Check,
   Pause,
-  Play
+  Play,
+  BellRing,
+  Video,
+  Keyboard,
+  Heart
 } from 'lucide-react';
 
-export const APP_VERSION = 'v20 (Build 272)';
-export const WELCOME_TOUR_HIDE_KEY = 'nexus_hide_welcome_v20_b272';
+export const APP_VERSION = 'v21 (Build 320)';
+export const WELCOME_TOUR_HIDE_KEY = 'nexus_hide_welcome_v21_b320';
 
 const SLIDES = [
   {
     icon: Sparkles,
-    badge: 'What’s New',
+    badge: 'What’s New • v21',
     accent: 'from-indigo-500 via-violet-500 to-fuchsia-500',
-    glow: 'bg-violet-500/25',
-    title: 'Welcome to Nexus v20',
-    subtitle: 'Build 272 brings a faster, cleaner, phone-first Nexus—redesigned for smooth scrolling, instant media, and real cloud speed.',
+    glow: 'bg-violet-500/30',
+    title: 'Welcome to Nexus v21',
+    subtitle: 'Build 320 brings the Buzzer system, WhatsApp-style full-screen video calls, Instagram-style status replies, custom keyboard shortcuts, and smoother phone speed.',
     highlights: [
-      'Unified frosted-glass theme across Home, Together, Collections, Settings & NexAI.',
-      'Reorganized 4-group sidebar on both PC and Phone: Connect, Watch & Listen, Space & Memories, and System.',
-      'Smarter mobile PWA performance with stacked blurs toned down on phones while keeping desktop rich.'
+      'Everything upgraded for both PC (bed-friendly keyboard control) and Phone (smoother scrolling & lighter GPU blur).',
+      'Smart Cloudflare Pages entry now auto-returns to Fedora the moment your main server wakes up.',
+      'Rebuilt animations and touch polish across Home, Chat, Status, and NexCall.'
     ]
   },
   {
-    icon: Film,
-    badge: 'Reels Theater',
-    accent: 'from-rose-500 via-pink-500 to-orange-500',
-    glow: 'bg-pink-500/25',
-    title: 'Turbo Reels & Shorts',
-    subtitle: 'Built to feel like a real standalone Reels app—light on memory, unmuted by default, and always ready for the next swipe.',
+    icon: BellRing,
+    badge: 'New • Buzzer',
+    accent: 'from-rose-500 via-red-500 to-amber-500',
+    glow: 'bg-rose-500/30',
+    title: 'One-Tap Partner Buzzer',
+    subtitle: 'Need your partner in Chat right now? Arm Buzzer in the Hub and ring their phone or PC with an unmistakable alarm.',
     highlights: [
-      'Lean 2-video engine: keeps your current Short and 1 pre-buffered next Short ready with proper YouTube handshake.',
-      'YouTube Settings & Quality gear stays visible by default (toggle CC anytime for Clean View).',
-      'New Saved tab right inside Reels, direct E2EE Share to Chat, and 5,000-ID + title cache so watched videos stay hidden.'
+      'Always-visible Buzzer button right inside the Chat header beside Voice and Video calls.',
+      'Live looping alarm, vibration loop, and full-screen “Stop & Open Chat” alert with 60s safety auto-stop.',
+      'High-priority Web Push wakes locked phones and plays a notification chime when alerts are allowed.'
     ]
   },
   {
-    icon: Images,
-    badge: 'Cloud Gallery',
+    icon: Video,
+    badge: 'NexCall • PC',
     accent: 'from-sky-500 via-cyan-500 to-emerald-500',
-    glow: 'bg-cyan-500/25',
-    title: 'Fast Cloud Gallery & Zoom',
-    subtitle: 'Scroll through hundreds of shared photos and videos without lag—full quality opens only when you tap.',
+    glow: 'bg-sky-500/30',
+    title: 'Full-Screen Video Calls',
+    subtitle: 'Video calls on PC now feel just like WhatsApp Desktop—clean edge-to-edge video with zero wasted bars.',
     highlights: [
-      'Smart 360px cached thumbnails load lazily in the grid so mobile memory stays super light.',
-      'Video poster cards stop background video downloads until you tap Play, with smoother mobile playback & Retry.',
-      'Built-in pinch, double-tap, wheel, and button zoom (up to 4x) with drag-to-pan, swipe nav, and a position counter.'
+      'Remote video fills 100% of the screen with translucent floating top and bottom controls.',
+      'Controls auto-hide smoothly after 3 seconds of mouse stillness and reappear on any move or tap.',
+      'Double-click the video (or tap the Fullscreen icon) for true borderless fullscreen.'
+    ]
+  },
+  {
+    icon: Heart,
+    badge: 'Status • Stories',
+    accent: 'from-pink-500 via-rose-500 to-purple-500',
+    glow: 'bg-pink-500/30',
+    title: 'Instagram-Style Status',
+    subtitle: 'Tapping through 24h stories and reacting feels instant, smooth, and actually lands in Chat.',
+    highlights: [
+      'Tapping an emoji reaction now saves it on the story AND sends it straight into Chat with a green “Sent to Chat!” toast.',
+      'Full-height left/right tap zones + bigger 44×44px arrows so forward/back never misses on phones.',
+      'Fixed the stuck-paused mobile touch bug and added smooth 6.5s animated progress bars + arrow keys.'
+    ]
+  },
+  {
+    icon: Keyboard,
+    badge: 'Lazy Mode',
+    accent: 'from-amber-500 via-orange-500 to-rose-500',
+    glow: 'bg-amber-500/30',
+    title: 'Custom Keyboard Shortcuts',
+    subtitle: 'Sitting in bed with the mouse far away? Jump anywhere in Nexus with two taps on the keyboard.',
+    highlights: [
+      'Press Ctrl+K anywhere for the fast Quick Command Palette—type “ch”, “ga”, “mu”, or “di” and hit Enter.',
+      'Built-in defaults: Alt+H Home, Alt+C Chat, Alt+G Gallery, Alt+M Music, Alt+S Settings, Alt+L Launcher, Alt+D Disguise.',
+      'Customize every shortcut anytime in Settings → Shortcuts (saved automatically to your browser).'
     ]
   },
   {
     icon: Smartphone,
-    badge: 'Phone First',
-    accent: 'from-amber-500 via-orange-500 to-rose-500',
-    glow: 'bg-amber-500/25',
-    title: 'Cleaner Mobile Navigation',
-    subtitle: 'Everything you actually use is now one thumb-tap away—zero overlapping bars or crowded menus.',
-    highlights: [
-      'Replaced the old More button with Reels across every mobile bar (Home · Chat · NexTune · Nextube · Reels).',
-      'Non-overlapping 2-row Reels top bar on phones so Mute never collides with For You.',
-      'Global effects (snow, rain, stars) pause and Miss Nat calms down inside Reels so playback stays silky smooth.'
-    ]
-  },
-  {
-    icon: ShieldCheck,
-    badge: 'AI & Security',
+    badge: 'Phone Smoothness',
     accent: 'from-emerald-500 via-teal-500 to-cyan-500',
-    glow: 'bg-emerald-500/25',
-    title: 'DeepSeek AI & Nexus Guardian',
-    subtitle: 'More brainpower for NexAI and stronger protection & cleaning tools under the hood.',
+    glow: 'bg-emerald-500/30',
+    title: 'Faster, Jitter-Free Mobile',
+    subtitle: 'Major mobile GPU & scroll tuning so Nexus stays crisp, cool, and responsive on every phone.',
     highlights: [
-      'Native DeepSeek Chat & Reasoner support wired into the NexAI Worker alongside Gemini.',
-      'Nexus Guardian dashboard: Scan → Preview → Confirm cleaning, security event monitoring, and live server watch.',
-      'Faster Render Secondary keep-alive checks every 4 minutes with automatic startup wake-up.'
-    ]
-  },
-  {
-    icon: Rocket,
-    badge: 'All Set',
-    accent: 'from-fuchsia-500 via-violet-500 to-indigo-500',
-    glow: 'bg-fuchsia-500/25',
-    title: 'Ready to Explore!',
-    subtitle: 'Tap the version badge in the sidebar anytime to replay this tour. Here’s to your fastest Nexus yet.',
-    highlights: [
-      'Swipe between slides or use ← / → arrow keys on PC.',
-      'Keep private files encrypted in your personal corner—synced across Fedora, Cloud Relay & Android APK.',
-      'Tip: After every update, close and reopen the phone app (or Ctrl+Shift+R on PC) to grab the latest build.'
+      'Auto-hiding mobile top bar now uses a cumulative scroll accumulator—no more bouncing or dancing while scrolling.',
+      'Floating red Disguise eye ALWAYS stays visible and tappable even when the Chat keyboard pops open.',
+      'Lighter mobile backdrop-blur layers and instant touch response eliminate lag and 300ms tap delays.'
     ]
   }
 ];
@@ -197,8 +201,8 @@ export default function WelcomeTourModal({ open, onClose }) {
           to { width: 100%; }
         }
         .nx-tour-fade { animation: nxTourFade 220ms ease-out both; }
-        .nx-tour-slide-next { animation: nxTourSlideNext 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-        .nx-tour-slide-prev { animation: nxTourSlidePrev 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+        .nx-tour-slide-next { animation: nxTourSlideNext 440ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+        .nx-tour-slide-prev { animation: nxTourSlidePrev 440ms cubic-bezier(0.16, 1, 0.3, 1) both; }
         .nx-tour-float { animation: nxTourFloat 3.6s ease-in-out infinite; }
         .nx-tour-pop { animation: nxTourPop 360ms cubic-bezier(0.22, 1, 0.36, 1) both; }
         .nx-tour-bar { animation: nxTourBar ${AUTO_MS}ms linear both; }

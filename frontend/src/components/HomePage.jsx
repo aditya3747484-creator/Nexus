@@ -31,6 +31,7 @@ import { apiFetch } from '../api/client.js';
 import { APP_VERSION } from '../utils/appVersion.js';
 import { subscribeServerStatus, checkServerHealthNow, getServerStatus } from '../utils/serverHealth.js';
 import { StatusCreatorModal, StatusViewerModal } from './StatusModal.jsx';
+import { HubBuzzerToggle } from './BuzzerOverlay.jsx';
 import { nexcallManager } from '../utils/nexcallManager.js';
 import MoodDropdown from './MoodDropdown.jsx';
 
@@ -521,6 +522,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                 <span>Live Monitor</span>
               </button>
             )}
+            <HubBuzzerToggle />
             <div className="grid grid-cols-2 sm:inline-flex flex-1 sm:flex-initial sm:w-auto items-center gap-1 p-1 rounded-2xl border border-[var(--nx-border)] nx-card">
               <button
                 type="button"

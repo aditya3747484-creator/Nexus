@@ -353,6 +353,24 @@ export function StatusViewerModal({
         method: 'POST',
         body: JSON.stringify({ emoji: nextEmoji || '' })
       });
+      // Instagram-style: also send the emoji reaction right into Chat!
+      if (nextEmoji) {
+        const snippet = current.statusType === 'text'
+          ? (current.textContent || '').slice(0, 60)
+          : (current.caption || 'photo status').slice(0, 60);
+        const clientMessageId = typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `srx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        await apiFetch('/api/messages', {
+          method: 'POST',
+          body: JSON.stringify({
+            body: `${nextEmoji} Reacted to your status${snippet ? ` ("${snippet}")` : ''}`,
+            clientMessageId
+          })
+        });
+        setReplyNotice(`Sent ${nextEmoji} to Chat!`);
+        setTimeout(() => setReplyNotice(''), 2000);
+      }
     } catch {}
   };
 
@@ -522,6 +540,15 @@ export function StatusViewerModal({
           <ChevronRight className="h-5 w-5" />
         </button>
       </div>
+
+      {/* Insta-style reply/reaction sent toast */}
+      {replyNotice && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-44 flex justify-center z-40">
+          <span className="px-4 py-1.5 rounded-full bg-emerald-500 text-black text-xs font-bold shadow-xl">
+            {replyNotice}
+          </span>
+        </div>
+      )}
 
       {/* Floating reaction burst */}
       {floatingEmoji && (

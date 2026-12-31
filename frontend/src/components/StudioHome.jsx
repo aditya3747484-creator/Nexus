@@ -25,6 +25,7 @@ import { apiFetch } from '../api/client.js';
 import { getSocket } from '../utils/socket.js';
 import { subscribeServerStatus, getServerStatus } from '../utils/serverHealth.js';
 import { StatusCreatorModal, StatusViewerModal } from './StatusModal.jsx';
+import { HubBuzzerToggle } from './BuzzerOverlay.jsx';
 import { nexcallManager } from '../utils/nexcallManager.js';
 import { loadStudioPrefs, subscribeStudioPrefs } from '../utils/uiExperience.js';
 
@@ -280,6 +281,11 @@ export default function StudioHome({ currentUser, onNavigate }) {
             </div>
           </div>
         </section>
+
+        {/* Hub Buzzer Arm/Disarm Toggle */}
+        <div className="flex items-center justify-end">
+          <HubBuzzerToggle />
+        </div>
 
         {/* Latest Announcement Pill (only shown when present) */}
         {latestAnn && (
