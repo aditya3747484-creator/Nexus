@@ -9,6 +9,7 @@ buzzerRouter.use(requireMessagingUser);
 // Track which users have their buzzer armed (enabled) and any active ring
 const enabledByUser = new Map(); // userId -> boolean
 const activeRings = new Map();   // targetUserId -> { fromUserId, fromName, startedAt }
+const pendingSpeechByUser = new Map(); // targetUserId -> { text, fromName, sentAt }
 
 function clearRing(targetUserId) {
   activeRings.delete(targetUserId);
@@ -151,12 +152,28 @@ buzzerRouter.post('/say', async (req, res, next) => {
       sentAt: new Date().toISOString()
     };
 
-    if (io && partner?.id) {
-      io.to(`user:${partner.id}`).emit('missnat:say', payload);
+    if (partner?.id) {
+      pendingSpeechByUser.set(partner.id, payload);
+      if (io) {
+        io.to(`user:${partner.id}`).emit('missnat:say', payload);
+      }
     }
 
     return res.json({ ok: true, deliveredToPartner: Boolean(partner?.id), ...payload });
   } catch (err) {
     return next(err);
   }
+});
+
+// GET /api/buzzer/say/pending — Fetch & clear any waiting miss Nat message for this user
+buzzerRouter.get('/say/pending', (req, res) => {
+  const pending = pendingSpeechByUser.get(req.user.id) || null;
+  if (pending) {
+    pendingSpeechByUser.delete(req.user.id);
+    const ageMs = Date.now() - new Date(pending.sentAt).getTime();
+    if (Number.isFinite(ageMs) && ageMs < 6 * 60 * 60 * 1000) {
+      return res.json({ ok: true, message: pending });
+    }
+  }
+  return res.json({ ok: true, message: null });
 });

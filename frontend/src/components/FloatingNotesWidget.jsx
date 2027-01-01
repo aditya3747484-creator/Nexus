@@ -475,12 +475,15 @@ export default function FloatingNotesWidget({
   const pokeCountRef = useRef(0);
   const pokeResetRef = useRef(null);
   const speechTimerRef = useRef(null);
+  const speechLockUntilRef = useRef(0);
   const angryTimerRef = useRef(null);
   const lastUltimateUnreadRef = useRef(0);
 
   const activeSkinMeta = getHubSkinMeta(hubSkinId);
 
-  const showTempSpeech = useCallback((msg, ms = 2400) => {
+  const showTempSpeech = useCallback((msg, ms = 2400, { priority = false } = {}) => {
+    if (!priority && Date.now() < speechLockUntilRef.current) return;
+    if (priority) speechLockUntilRef.current = Date.now() + ms;
     setSkinSpeech(msg);
     if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
     speechTimerRef.current = setTimeout(() => setSkinSpeech(''), ms);
@@ -787,9 +790,20 @@ export default function FloatingNotesWidget({
     socket.on('status:live_updated', onLiveUpdated);
     const onMissNatSay = (payload) => {
       if (payload?.text) {
-        showTempSpeech(`💌 ${payload.text}`, 7000);
+        showTempSpeech(`💌 ${payload.text}`, 12000, { priority: true });
       }
     };
+    const checkPendingSpeech = () => {
+      apiFetch('/api/buzzer/say/pending')
+        .then((res) => {
+          if (res?.message?.text) {
+            showTempSpeech(`💌 ${res.message.text}`, 12000, { priority: true });
+          }
+        })
+        .catch(() => {});
+    };
+    checkPendingSpeech();
+    window.addEventListener('focus', checkPendingSpeech);
     socket.on('missnat:say', onMissNatSay);
     socket.on('message:new', onNewMsg);
 
@@ -813,6 +827,7 @@ export default function FloatingNotesWidget({
       document.removeEventListener('visibilitychange', syncVisibilityPresence);
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('focus', syncVisibilityPresence);
+      window.removeEventListener('focus', checkPendingSpeech);
       socket.off('status:live_updated', onLiveUpdated);
       socket.off('missnat:say', onMissNatSay);
       socket.off('message:new', onNewMsg);
