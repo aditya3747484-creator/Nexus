@@ -19,7 +19,8 @@
     "@capacitor/app": "^6.0.2",
     "@capacitor/network": "^6.0.3",
     "@capacitor/preferences": "^6.0.3",
-    "@capacitor/status-bar": "^6.0.2"
+    "@capacitor/status-bar": "^6.0.2",
+    "@capacitor/push-notifications": "^6.0.2"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",

@@ -1,4 +1,5 @@
 import webpush from 'web-push';
+import { sendFcmNotification } from './fcmPush.js';
 import { pool } from '../db/pool.js';
 
 let vapidPromise = null;
@@ -74,16 +75,36 @@ export async function sendPushToUser(userId, { title = 'New Message • Nexus', 
   let sent = 0;
   const errors = [];
   for (const sub of rows) {
-    const payload = JSON.stringify(
-      sub.disguised
-        ? {
-            title: 'Nexus Music',
-            body: sub.notif_text || 'A new song was added',
-            tag: 'nexus-music-update',
-            url: '/'
+    const msg = sub.disguised
+      ? {
+          title: 'Nexus Music',
+          body: sub.notif_text || 'A new song was added',
+          tag: 'nexus-music-update',
+          url: '/'
+        }
+      : { title, body, tag, url };
+
+    if (String(sub.endpoint || '').startsWith('fcm://')) {
+      const fcmToken = sub.endpoint.slice('fcm://'.length).trim();
+      if (!fcmToken) continue;
+      try {
+        const res = await sendFcmNotification(fcmToken, msg);
+        if (res.ok) {
+          sent += 1;
+        } else {
+          if (!res.skipped) errors.push(`FCM: ${res.error}`);
+          if (res.shouldDelete) {
+            await pool.query('DELETE FROM push_subscriptions WHERE id = $1', [sub.id]).catch(() => {});
           }
-        : { title, body, tag, url }
-    );
+        }
+      } catch (err) {
+        console.error('FCM error:', err?.message || err);
+        errors.push(`FCM: ${err?.message || 'Push failed'}`);
+      }
+      continue;
+    }
+
+    const payload = JSON.stringify(msg);
     try {
       await webpush.sendNotification(
         {
