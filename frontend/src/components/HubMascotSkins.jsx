@@ -671,7 +671,7 @@ export default function HubMascotAvatar({
       {/* Live dynamic mini speech bubble */}
       {!preview && speechText && (
         <span
-          className={`pointer-events-none absolute -top-9 right-0 whitespace-nowrap px-2.5 py-1 rounded-2xl text-[10px] font-bold shadow-xl border backdrop-blur-md transition-all ${emotionMeta.bubbleClass}`}
+          className={`pointer-events-none absolute bottom-full mb-1.5 right-0 w-max max-w-[230px] whitespace-normal break-words text-center leading-snug px-3 py-1.5 rounded-2xl text-[11px] font-bold shadow-xl border backdrop-blur-md transition-all z-10 ${emotionMeta.bubbleClass}`}
         >
           {speechText}
         </span>

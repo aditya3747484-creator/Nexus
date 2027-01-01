@@ -135,3 +135,28 @@ buzzerRouter.post('/stop', async (req, res, next) => {
     return next(err);
   }
 });
+
+// POST /api/buzzer/say — Print a live message in your partner's miss Nat speech bubble
+buzzerRouter.post('/say', async (req, res, next) => {
+  try {
+    const text = String(req.body?.text || '').trim().slice(0, 140);
+    if (!text) return res.status(400).json({ error: 'Message cannot be empty.' });
+
+    const partner = await getPartnerUser(req.user.id);
+    const io = req.app.get('io');
+    const payload = {
+      text,
+      fromUserId: req.user.id,
+      fromName: req.user.displayName || req.user.username || 'Partner',
+      sentAt: new Date().toISOString()
+    };
+
+    if (io && partner?.id) {
+      io.to(`user:${partner.id}`).emit('missnat:say', payload);
+    }
+
+    return res.json({ ok: true, deliveredToPartner: Boolean(partner?.id), ...payload });
+  } catch (err) {
+    return next(err);
+  }
+});
