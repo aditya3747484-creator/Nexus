@@ -18,17 +18,17 @@ import {
   Heart
 } from 'lucide-react';
 
-export const APP_VERSION = 'v22 (Build 332)';
-export const WELCOME_TOUR_HIDE_KEY = 'nexus_hide_welcome_v22_b332';
+export const APP_VERSION = 'v22.1 (Build 339)';
+export const WELCOME_TOUR_HIDE_KEY = 'nexus_hide_welcome_v22_1_b339';
 
 const SLIDES = [
   {
     icon: Sparkles,
-    badge: 'Final Edition • v22',
+    badge: 'Final Edition • v22.1',
     accent: 'from-indigo-500 via-violet-500 to-fuchsia-500',
     glow: 'bg-violet-500/30',
-    title: 'Welcome to Nexus v22',
-    subtitle: 'Build 332 marks the complete final release — 20 days of building on free-tier limits, polished for both phone and PC with rock-solid sync, themes, and speed.',
+    title: 'Welcome to Nexus v22.1',
+    subtitle: 'Build 339 marks the complete final release — 20 days of building on free-tier limits, polished for both phone and PC with rock-solid sync, themes, and speed.',
     highlights: [
       'Everything upgraded for both PC (bed-friendly keyboard control) and Phone (smoother scrolling & lighter GPU blur).',
       'Smart Cloudflare Pages entry now auto-returns to Fedora the moment your main server wakes up.',

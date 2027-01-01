@@ -3,7 +3,7 @@ import { CheckCircle2, Heart, Sparkles, X } from 'lucide-react';
 
 export const PROJECT_COMPLETE_HIDE_KEY = 'nexus_project_complete_hide_v22_b332';
 
-export default function ProjectCompleteModal({ open, onClose, versionLabel = 'v22 (Build 332)' }) {
+export default function ProjectCompleteModal({ open, onClose, versionLabel = 'v22.1 (Build 339)' }) {
   const [dontShowAgain, setDontShowAgain] = useState(false);
 
   const handleClose = useCallback(() => {
