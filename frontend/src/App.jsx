@@ -236,6 +236,8 @@ import { nexcallManager } from './utils/nexcallManager.js';
 import ChatEffects from './components/ChatEffects.jsx';
 import WelcomeTourModal, { APP_VERSION, WELCOME_TOUR_HIDE_KEY } from './components/WelcomeTourModal.jsx';
 import NewYearSurpriseModal, { NEW_YEAR_SEEN_KEY } from './components/NewYearSurpriseModal.jsx';
+import ProjectCompleteModal, { PROJECT_COMPLETE_HIDE_KEY } from './components/ProjectCompleteModal.jsx';
+import DedicationWatermark from './components/DedicationWatermark.jsx';
 import EmojiBurstOverlay from './components/EmojiBurstOverlay.jsx';
 import { triggerEmojiBurst } from './utils/emojiBurst.js';
 
@@ -459,6 +461,9 @@ export default function App() {
       const isNewYearDay = now.getFullYear() === 2027 && now.getMonth() === 0 && now.getDate() === 1;
       return isNewYearDay && localStorage.getItem(NEW_YEAR_SEEN_KEY) !== '1';
     } catch { return false; }
+  });
+  const [showProjectComplete, setShowProjectComplete] = useState(() => {
+    try { return localStorage.getItem(PROJECT_COMPLETE_HIDE_KEY) !== '1'; } catch { return false; }
   });
   const [customWallpaper, setCustomWallpaper] = useState(() => loadCustomWallpaper());
   const [appEffect, setAppEffect] = useState(() => {
@@ -2907,6 +2912,14 @@ export default function App() {
           onOpenChat={() => setActiveTab('chat')}
         />
       )}
+      {!isStealth && !showWelcomeTour && !showNewYearSurprise && showProjectComplete && (
+        <ProjectCompleteModal
+          open={showProjectComplete}
+          versionLabel={APP_VERSION}
+          onClose={() => setShowProjectComplete(false)}
+        />
+      )}
+      {!isStealth && <DedicationWatermark />}
       {user.role === 'user' && !isStealth && <NexCallOverlay />}
       {!isStealth && user?.role === 'user' && (
         <BuzzerRingOverlay socket={getSocket()} onOpenChat={() => setActiveTab('chat')} />

@@ -18,17 +18,17 @@ import {
   Heart
 } from 'lucide-react';
 
-export const APP_VERSION = 'v21 (Build 320)';
-export const WELCOME_TOUR_HIDE_KEY = 'nexus_hide_welcome_v21_b320';
+export const APP_VERSION = 'v22 (Build 332)';
+export const WELCOME_TOUR_HIDE_KEY = 'nexus_hide_welcome_v22_b332';
 
 const SLIDES = [
   {
     icon: Sparkles,
-    badge: 'What’s New • v21',
+    badge: 'Final Edition • v22',
     accent: 'from-indigo-500 via-violet-500 to-fuchsia-500',
     glow: 'bg-violet-500/30',
-    title: 'Welcome to Nexus v21',
-    subtitle: 'Build 320 brings the Buzzer system, WhatsApp-style full-screen video calls, Instagram-style status replies, custom keyboard shortcuts, and smoother phone speed.',
+    title: 'Welcome to Nexus v22',
+    subtitle: 'Build 332 marks the complete final release — 20 days of building on free-tier limits, polished for both phone and PC with rock-solid sync, themes, and speed.',
     highlights: [
       'Everything upgraded for both PC (bed-friendly keyboard control) and Phone (smoother scrolling & lighter GPU blur).',
       'Smart Cloudflare Pages entry now auto-returns to Fedora the moment your main server wakes up.',
@@ -43,7 +43,7 @@ const SLIDES = [
     title: 'One-Tap Partner Buzzer',
     subtitle: 'Need your partner in Chat right now? Arm Buzzer in the Hub and ring their phone or PC with an unmistakable alarm.',
     highlights: [
-      'Always-visible Buzzer button right inside the Chat header beside Voice and Video calls.',
+      'Both Buzzer controls now live cleanly inside miss Nat — keeping the Home screen and Chat header uncluttered.',
       'Live looping alarm, vibration loop, and full-screen “Stop & Open Chat” alert with 60s safety auto-stop.',
       'High-priority Web Push wakes locked phones and plays a notification chime when alerts are allowed.'
     ]
