@@ -327,31 +327,36 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-            echo "Wrote android/app/google-services.json"
-            python3 - << 'PY'
-            from pathlib import Path
-            root_bg = Path('android/build.gradle')
-            rtxt = root_bg.read_text()
-            if 'com.google.gms:google-services' not in rtxt:
-                rtxt = rtxt.replace(
-                    "classpath 'com.android.tools.build:gradle:",
-                    "classpath 'com.google.gms:google-services:4.4.2'\n        classpath 'com.android.tools.build:gradle:",
-                    1
-                )
-                root_bg.write_text(rtxt)
-                print("Added google-services classpath to android/build.gradle")
-            app_bg = Path('android/app/build.gradle')
-            atxt = app_bg.read_text()
-            if "com.google.gms.google-services" not in atxt:
-                atxt += "\napply plugin: 'com.google.gms.google-services'\n"
-                app_bg.write_text(atxt)
-                print("Applied google-services plugin to android/app/build.gradle")
-            PY
-          else
-            echo "GOOGLE_SERVICES_JSON secret not set; skipping FCM config"
-          fi
+          python3 - << 'PY'
+          import os
+          from pathlib import Path
+
+          gs = os.environ.get('GOOGLE_SERVICES_JSON', '').strip()
+          if not gs:
+              print('GOOGLE_SERVICES_JSON secret not set; skipping FCM config')
+              raise SystemExit(0)
+
+          Path('android/app/google-services.json').write_text(gs)
+          print('Wrote android/app/google-services.json')
+
+          root_bg = Path('android/build.gradle')
+          rtxt = root_bg.read_text()
+          if 'com.google.gms:google-services' not in rtxt:
+              rtxt = rtxt.replace(
+                  "classpath 'com.android.tools.build:gradle:",
+                  "classpath 'com.google.gms:google-services:4.4.2'\n        classpath 'com.android.tools.build:gradle:",
+                  1
+              )
+              root_bg.write_text(rtxt)
+              print('Added google-services classpath to android/build.gradle')
+
+          app_bg = Path('android/app/build.gradle')
+          atxt = app_bg.read_text()
+          if 'com.google.gms.google-services' not in atxt:
+              atxt += "\napply plugin: 'com.google.gms.google-services'\n"
+              app_bg.write_text(atxt)
+              print('Applied google-services plugin to android/app/build.gradle')
+          PY
 
       - name: Apply Nexus Infinity launcher icon to APK
         working-directory: frontend
