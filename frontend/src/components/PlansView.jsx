@@ -624,8 +624,8 @@ export default function PlansView({ currentUser }) {
                     className="w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs outline-none"
                   />
                   <div className="grid grid-cols-2 gap-2">
-                    <input type="date" value={evDate} onChange={(e) => setEvDate(e.target.value)} className="rounded-xl border border-white/10 bg-black/30 px-2.5 py-1.5 text-xs outline-none" />
-                    <input type="time" value={evTime} onChange={(e) => setEvTime(e.target.value)} className="rounded-xl border border-white/10 bg-black/30 px-2.5 py-1.5 text-xs outline-none" />
+                    <input type="date" value={evDate} onChange={(e) => setEvDate(e.target.value)} className="rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1.5 text-xs text-[var(--nx-text)] outline-none" />
+                    <input type="time" value={evTime} onChange={(e) => setEvTime(e.target.value)} className="rounded-xl border border-[var(--nx-border)] nx-subtle px-2.5 py-1.5 text-xs text-[var(--nx-text)] outline-none" />
                   </div>
                   <div className="flex flex-wrap gap-1">
                     {EVENT_TAGS.map((tag) => (

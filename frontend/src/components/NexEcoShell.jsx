@@ -1789,7 +1789,7 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
                         </div>
 
                         {/* Footer stats & backlinks */}
-                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] nx-text-muted pt-1 border-t border-white/10">
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] nx-text-muted pt-1 border-t border-[var(--nx-border)]">
                           <div className="flex items-center gap-3">
                             <span>{noteStats.words} words</span>
                             <span>{noteStats.chars} chars</span>
@@ -1807,7 +1807,7 @@ export default function NexEcoShell({ onBackToNexus, initialModule = 'notes' }) 
                                   key={bl.id}
                                   type="button"
                                   onClick={() => openNote(bl)}
-                                  className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 hover:bg-violet-500/25"
+                                  className="px-1.5 py-0.5 rounded bg-violet-500/15 text-[var(--nx-accent)] hover:bg-violet-500/25"
                                 >
                                   [[{bl.title}]]
                                 </button>

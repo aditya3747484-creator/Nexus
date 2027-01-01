@@ -1589,3 +1589,40 @@ html:not(.has-wallpaper) .nx-card-interactive:hover {
     animation: none !important;
   }
 }
+
+
+/* === Theme Contrast Safety (v334) === */
+.nx-surface,
+.nx-card,
+.nx-subtle {
+  color: var(--nx-text);
+}
+
+.nx-surface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.nx-surface textarea,
+.nx-surface select,
+.nx-card input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.nx-card textarea,
+.nx-card select,
+.nx-subtle input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.nx-subtle textarea,
+.nx-subtle select {
+  color: var(--nx-text);
+}
+
+.nx-surface input::placeholder,
+.nx-surface textarea::placeholder,
+.nx-card input::placeholder,
+.nx-card textarea::placeholder,
+.nx-subtle input::placeholder,
+.nx-subtle textarea::placeholder {
+  color: var(--nx-text-muted);
+  opacity: 0.78;
+}
+
+.nx-surface select option,
+.nx-card select option,
+.nx-subtle select option {
+  background-color: var(--nx-surface);
+  color: var(--nx-text);
+}

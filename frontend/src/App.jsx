@@ -237,7 +237,6 @@ import ChatEffects from './components/ChatEffects.jsx';
 import WelcomeTourModal, { APP_VERSION, WELCOME_TOUR_HIDE_KEY } from './components/WelcomeTourModal.jsx';
 import NewYearSurpriseModal, { NEW_YEAR_SEEN_KEY } from './components/NewYearSurpriseModal.jsx';
 import ProjectCompleteModal, { PROJECT_COMPLETE_HIDE_KEY } from './components/ProjectCompleteModal.jsx';
-import DedicationWatermark from './components/DedicationWatermark.jsx';
 import EmojiBurstOverlay from './components/EmojiBurstOverlay.jsx';
 import { triggerEmojiBurst } from './utils/emojiBurst.js';
 
@@ -2919,7 +2918,6 @@ export default function App() {
           onClose={() => setShowProjectComplete(false)}
         />
       )}
-      {!isStealth && <DedicationWatermark />}
       {user.role === 'user' && !isStealth && <NexCallOverlay />}
       {!isStealth && user?.role === 'user' && (
         <BuzzerRingOverlay socket={getSocket()} onOpenChat={() => setActiveTab('chat')} />

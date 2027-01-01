@@ -588,6 +588,53 @@ export default function FloatingNotesWidget({
   const [chatDraft, setChatDraft] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const customLinesKey = `nexus_missnat_lines_${currentUser?.id || 'default'}`;
+  const [customLines, setCustomLines] = useState(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(`nexus_missnat_lines_${currentUser?.id || 'default'}`) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  });
+  const [customLineInput, setCustomLineInput] = useState('');
+  const customLinesRef = useRef(customLines);
+  useEffect(() => {
+    customLinesRef.current = customLines;
+    try {
+      localStorage.setItem(customLinesKey, JSON.stringify(customLines));
+    } catch {}
+  }, [customLines, customLinesKey]);
+
+  const sendMissNatSpeech = useCallback((text) => {
+    if (!text) return;
+    setOpen(false);
+    setTimeout(() => {
+      showTempSpeech(`💌 ${text}`, 6500);
+    }, 120);
+    apiFetch('/api/buzzer/say', {
+      method: 'POST',
+      body: { text }
+    }).catch(() => {});
+  }, [showTempSpeech]);
+
+  const handleAddCustomLine = useCallback((e) => {
+    e?.preventDefault?.();
+    const cleaned = customLineInput.trim();
+    if (!cleaned) return;
+    setCustomLines((prev) => [{ id: `${Date.now()}`, text: cleaned }, ...prev].slice(0, 50));
+    setCustomLineInput('');
+    sendMissNatSpeech(cleaned);
+  }, [customLineInput, sendMissNatSpeech]);
+
+  const handleSayCustomLine = useCallback((text) => {
+    if (!text) return;
+    sendMissNatSpeech(text);
+  }, [sendMissNatSpeech]);
+
+  const handleDeleteCustomLine = useCallback((id) => {
+    setCustomLines((prev) => prev.filter((item) => item.id !== id));
+  }, []);
 
   // Unpredictable autonomous emotion engine (switches every 9–22 seconds)
   useEffect(() => {
@@ -600,8 +647,12 @@ export default function FloatingNotesWidget({
           const next = pickRandomEmotion(prev);
           if (!open && unreadChatCount === 0) {
             const meta = HUB_EMOTIONS[next] || HUB_EMOTIONS.happy;
-            const line = meta.lines[Math.floor(Math.random() * meta.lines.length)];
-            showTempSpeech(`${meta.emoji} ${line}`, 3600);
+            const saved = customLinesRef.current || [];
+            const useCustom = saved.length > 0 && Math.random() < 0.65;
+            const line = useCustom
+              ? saved[Math.floor(Math.random() * saved.length)].text
+              : meta.lines[Math.floor(Math.random() * meta.lines.length)];
+            showTempSpeech(useCustom ? `💌 ${line}` : `${meta.emoji} ${line}`, useCustom ? 4600 : 3600);
             // Never fire full-screen attack FX while user is inside Chat
             if (next === 'furious' && !isInChatTab && Math.random() < 0.45) {
               triggerUltimateFX(hubSkinId, `${meta.emoji} ${line}`);
@@ -729,6 +780,12 @@ export default function FloatingNotesWidget({
       setUnreadChatCount((c) => c + 1);
     };
     socket.on('status:live_updated', onLiveUpdated);
+    const onMissNatSay = (payload) => {
+      if (payload?.text) {
+        showTempSpeech(`💌 ${payload.text}`, 7000);
+      }
+    };
+    socket.on('missnat:say', onMissNatSay);
     socket.on('message:new', onNewMsg);
 
     const syncVisibilityPresence = () => {
@@ -752,6 +809,7 @@ export default function FloatingNotesWidget({
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('focus', syncVisibilityPresence);
       socket.off('status:live_updated', onLiveUpdated);
+      socket.off('missnat:say', onMissNatSay);
       socket.off('message:new', onNewMsg);
     };
   }, [currentUser.id]);
@@ -1377,7 +1435,7 @@ export default function FloatingNotesWidget({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl nx-surface border border-[var(--nx-border)] shadow-2xl overflow-hidden animate-modal-in flex flex-col max-h-[84vh]"
+            style={{ color: "var(--nx-text)" }} className="w-full max-w-md rounded-3xl nx-surface border border-[var(--nx-border)] shadow-2xl overflow-hidden animate-modal-in flex flex-col max-h-[84vh]"
           >
             {/* Header + Tabs (exact order: Chat, Music, Alerts, Live View, Notes, Sounds) */}
             <div className="px-3.5 py-2.5 border-b border-[var(--nx-border)] flex items-center justify-between gap-2">
@@ -1550,7 +1608,66 @@ export default function FloatingNotesWidget({
 
             {/* Body */}
             {hubTab === 'notes' && (
-              <div className="p-4 space-y-4 overflow-y-auto">
+              <div className="p-4 space-y-4 overflow-y-auto" style={{ color: 'var(--nx-text)' }}>
+                {/* Custom miss Nat Screen Messages */}
+                <div className="rounded-2xl border border-[var(--nx-border)] nx-subtle p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider nx-text-muted">
+                      <Heart className="h-3.5 w-3.5 text-rose-500 fill-rose-500" />
+                      miss Nat Messages ({customLines.length})
+                    </span>
+                    <span className="text-[10px] nx-text-muted">Says them on screen</span>
+                  </div>
+                  <form onSubmit={handleAddCustomLine} className="flex gap-1.5">
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={customLineInput}
+                      onChange={(e) => setCustomLineInput(e.target.value)}
+                      placeholder="Write a message for miss Nat to say..."
+                      className="flex-1 rounded-xl border border-[var(--nx-border)] bg-transparent px-3 py-2 text-xs text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-text-muted)] focus:border-[var(--nx-accent)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!customLineInput.trim()}
+                      className="px-3 py-2 rounded-xl nx-accent-bg text-xs font-semibold disabled:opacity-40 shrink-0"
+                      title="Save & say now"
+                    >
+                      Say
+                    </button>
+                  </form>
+                  {customLines.length > 0 && (
+                    <div className="space-y-1.5 max-h-32 overflow-y-auto pr-0.5">
+                      {customLines.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[var(--nx-border)] nx-card px-2.5 py-1.5 text-xs"
+                        >
+                          <span className="min-w-0 flex-1 truncate text-[var(--nx-text)]">{item.text}</span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleSayCustomLine(item.text)}
+                              className="px-2 py-0.5 rounded-lg nx-accent-pill text-[10px] font-semibold hover:opacity-85"
+                              title="Show on screen now"
+                            >
+                              Say
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCustomLine(item.id)}
+                              className="p-1 rounded-lg nx-text-muted hover:text-rose-500"
+                              title="Delete message"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
                 {/* Shared Live Busy Note */}
                 <div className="rounded-2xl border border-[var(--nx-border)] bg-black/[0.02] dark:bg-white/[0.03] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between">
@@ -1585,7 +1702,7 @@ export default function FloatingNotesWidget({
                         value={noteInput}
                         onChange={(e) => setNoteInput(e.target.value)}
                         placeholder="Quick status note for your partner..."
-                        className="flex-1 rounded-xl border border-[var(--nx-border)] bg-transparent px-3 py-2 text-xs outline-none focus:border-[var(--nx-accent)]"
+                        className="flex-1 rounded-xl border border-[var(--nx-border)] bg-transparent px-3 py-2 text-xs text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-text-muted)] focus:border-[var(--nx-accent)]"
                       />
                       <button
                         type="submit"
@@ -1649,7 +1766,7 @@ export default function FloatingNotesWidget({
                       value={newTitle}
                       onChange={(e) => setNewTitle(e.target.value)}
                       placeholder="Title (optional)"
-                      className="w-full bg-transparent text-xs font-semibold outline-none placeholder:nx-text-muted"
+                      className="w-full bg-transparent text-xs font-semibold text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-text-muted)]"
                     />
                     <textarea
                       rows={3}
@@ -1661,7 +1778,7 @@ export default function FloatingNotesWidget({
                         }
                       }}
                       placeholder="Write a note, reminder, or thought... (Ctrl+Enter to save)"
-                      className="w-full resize-none bg-transparent text-xs leading-relaxed outline-none placeholder:nx-text-muted"
+                      className="w-full resize-none bg-transparent text-xs leading-relaxed text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-text-muted)]"
                     />
                     <div className="flex justify-end">
                       <button
