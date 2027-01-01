@@ -4,6 +4,7 @@ import App from './App.jsx';
 import './index.css';
 import './styles/nexus-studio.css';
 import './styles/mobile-perf.css';
+import './styles/classic-home-clean.css';
 import { initStudioPrefs } from './utils/uiExperience.js';
 
 import { initFloatingManager } from './utils/floatingManager.js';

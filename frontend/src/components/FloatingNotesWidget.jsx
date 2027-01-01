@@ -27,6 +27,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
+import { HubBuzzerToggle, ChatBuzzerButton } from './BuzzerOverlay.jsx';
 import { getLocalQueue, removeFromLocalQueue, clearLocalQueue, subscribeLocalQueue } from '../utils/musicQueue.js';
 import { resolveApiUrl } from '../utils/serverConfig.js';
 import { loadE2eeState, encryptText, decryptText, isEncryptedPayload } from '../utils/e2ee.js';
@@ -1050,11 +1051,60 @@ export default function FloatingNotesWidget({
         setOpen(false);
       }
     };
+    // Native non-passive touch drag guard for mobile Chrome / Android WebView
+    const elTouch = btnRef.current;
+    let tActive = false, tMoved = false, tSX = 0, tSY = 0, tOX = 0, tOY = 0, tLast = null;
+    const onTS = (ev) => {
+      if (!elTouch || ev.touches.length !== 1) return;
+      const t = ev.touches[0];
+      const r = elTouch.getBoundingClientRect();
+      tActive = true; tMoved = false;
+      tSX = t.clientX; tSY = t.clientY;
+      tOX = r.left; tOY = r.top;
+      tLast = { x: r.left, y: r.top };
+      elTouch.style.transition = 'none';
+      elTouch.style.willChange = 'transform';
+    };
+    const onTM = (ev) => {
+      if (!tActive || ev.touches.length !== 1) return;
+      const t = ev.touches[0];
+      const dx = t.clientX - tSX;
+      const dy = t.clientY - tSY;
+      if (!tMoved && Math.hypot(dx, dy) > 5) tMoved = true;
+      if (!tMoved) return;
+      ev.preventDefault();
+      const next = clampPosition(tOX + dx, tOY + dy);
+      tLast = next;
+      elTouch.style.transform = `translate3d(${next.x - tOX}px, ${next.y - tOY}px, 0)`;
+    };
+    const onTE = () => {
+      if (!tActive) return;
+      tActive = false;
+      if (elTouch) {
+        elTouch.style.transform = '';
+        elTouch.style.transition = '';
+        elTouch.style.willChange = '';
+      }
+      if (tMoved && tLast) {
+        dragRef.current.suppressClick = true;
+        setPos(tLast);
+        try { localStorage.setItem('nexus_floating_btn_pos', JSON.stringify(tLast)); } catch {}
+      }
+    };
+    elTouch?.addEventListener('touchstart', onTS, { passive: true });
+    elTouch?.addEventListener('touchmove', onTM, { passive: false });
+    elTouch?.addEventListener('touchend', onTE);
+    elTouch?.addEventListener('touchcancel', onTE);
+
     window.addEventListener('resize', onResize);
     window.addEventListener('nexus:open-notes', onOpenNotes);
     window.addEventListener('nexus:hub-speech', onHubSpeech);
     window.addEventListener('keydown', onGlobalKey);
     return () => {
+      elTouch?.removeEventListener('touchstart', onTS);
+      elTouch?.removeEventListener('touchmove', onTM);
+      elTouch?.removeEventListener('touchend', onTE);
+      elTouch?.removeEventListener('touchcancel', onTE);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('nexus:open-notes', onOpenNotes);
       window.removeEventListener('nexus:hub-speech', onHubSpeech);
@@ -1064,43 +1114,87 @@ export default function FloatingNotesWidget({
 
   const handlePointerDown = (e) => {
     if (e.button !== undefined && e.button !== 0) return;
-    const rect = btnRef.current?.getBoundingClientRect();
+    e.stopPropagation();
+    const el = btnRef.current;
+    const rect = el?.getBoundingClientRect();
     const origX = pos ? pos.x : rect ? rect.left : window.innerWidth - 90;
     const origY = pos ? pos.y : rect ? rect.top : 56;
     dragRef.current = {
       active: true,
       moved: false,
+      pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       origX,
       origY,
-      lastPos: pos
+      lastPos: { x: origX, y: origY },
+      rafId: null
     };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (el) {
+      el.style.transition = 'none';
+      el.style.willChange = 'transform';
+    }
+    // Window listeners ensure drag NEVER drops even when finger/mouse moves fast
+    const onWinMove = (ev) => handlePointerMove(ev);
+    const onWinUp = () => {
+      window.removeEventListener('pointermove', onWinMove);
+      window.removeEventListener('pointerup', onWinUp);
+      window.removeEventListener('pointercancel', onWinUp);
+      handlePointerUp();
+    };
+    window.addEventListener('pointermove', onWinMove, { passive: false });
+    window.addEventListener('pointerup', onWinUp);
+    window.addEventListener('pointercancel', onWinUp);
   };
 
   const handlePointerMove = (e) => {
-    if (!dragRef.current.active) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    if (!dragRef.current.moved && Math.hypot(dx, dy) > 6) {
-      dragRef.current.moved = true;
+    const d = dragRef.current;
+    if (!d.active) return;
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
+    if (!d.moved && Math.hypot(dx, dy) > 5) {
+      d.moved = true;
     }
-    if (dragRef.current.moved) {
-      const next = clampPosition(dragRef.current.origX + dx, dragRef.current.origY + dy);
-      dragRef.current.lastPos = next;
-      setPos(next);
-    }
+    if (!d.moved) return;
+    if (e.cancelable) e.preventDefault();
+    const next = clampPosition(d.origX + dx, d.origY + dy);
+    d.lastPos = next;
+    const tx = next.x - d.origX;
+    const ty = next.y - d.origY;
+    // GPU-only direct DOM transform: ZERO React re-renders while dragging!
+    if (d.rafId) return;
+    d.rafId = requestAnimationFrame(() => {
+      d.rafId = null;
+      if (btnRef.current) {
+        btnRef.current.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+      }
+    });
   };
 
   const handlePointerUp = () => {
-    if (!dragRef.current.active) return;
-    const wasMoved = dragRef.current.moved;
-    const finalPos = dragRef.current.lastPos;
-    dragRef.current.active = false;
-    dragRef.current.suppressClick = wasMoved;
+    const d = dragRef.current;
+    if (!d.active) return;
+    if (d.rafId) {
+      cancelAnimationFrame(d.rafId);
+      d.rafId = null;
+    }
+    const wasMoved = d.moved;
+    const finalPos = d.lastPos;
+    const pid = d.pointerId;
+    d.active = false;
+    d.suppressClick = wasMoved;
+    const el = btnRef.current;
+    if (el) {
+      try { el.releasePointerCapture?.(pid); } catch {}
+      el.style.transform = '';
+      el.style.transition = '';
+      el.style.willChange = '';
+    }
     if (wasMoved && finalPos) {
-      localStorage.setItem('nexus_floating_btn_pos', JSON.stringify(finalPos));
+      setPos(finalPos);
+      try {
+        localStorage.setItem('nexus_floating_btn_pos', JSON.stringify(finalPos));
+      } catch {}
     }
   };
 
@@ -1208,7 +1302,8 @@ export default function FloatingNotesWidget({
             handleBtnClick();
           }
         }}
-        style={pos ? { left: `${pos.x}px`, top: `${pos.y}px` } : undefined}
+        data-draggable="true"
+        style={pos ? { left: `${pos.x}px`, top: `${pos.y}px`, touchAction: "none" } : { touchAction: "none" }}
         title={`${activeSkinMeta.name} · Click to open ${activeSkinMeta.hubTitle} · Drag to move anywhere`}
         aria-label={`${activeSkinMeta.name} — Open ${activeSkinMeta.hubTitle} (Notes, Music & Quick Chat)`}
         className={`group fixed z-50 touch-none select-none cursor-grab active:cursor-grabbing bg-transparent border-0 p-0 outline-none transition-transform hover:scale-105 focus-visible:scale-105 ${
@@ -1442,6 +1537,15 @@ export default function FloatingNotesWidget({
               >
                 <X className="h-4 w-4" />
               </button>
+            </div>
+
+            {/* Quick Partner Buzzer Strip (inside miss Nat) */}
+            <div className="px-3 py-2 border-b border-[var(--nx-border)] flex items-center justify-between gap-2 bg-black/[0.02] dark:bg-white/[0.02] shrink-0">
+              <span className="text-[10px] font-semibold uppercase tracking-wider nx-text-muted">Buzzer</span>
+              <div className="flex items-center gap-1.5">
+                <HubBuzzerToggle />
+                <ChatBuzzerButton />
+              </div>
             </div>
 
             {/* Body */}

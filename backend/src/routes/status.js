@@ -307,8 +307,8 @@ statusRouter.post('/stories/:id/react', async (req, res, next) => {
 
     const { rows } = await pool.query(
       `UPDATE user_statuses
-       SET partner_reaction = $1,
-           partner_reacted_at = CASE WHEN $1 IS NULL THEN NULL ELSE NOW() END,
+       SET partner_reaction = $1::text,
+           partner_reacted_at = CASE WHEN $1::text IS NULL THEN NULL ELSE NOW() END,
            viewed_by_partner_at = COALESCE(viewed_by_partner_at, NOW())
        WHERE id = $2 AND user_id <> $3 AND expires_at > NOW()
        RETURNING id, user_id, partner_reaction, partner_reacted_at, viewed_by_partner_at`,

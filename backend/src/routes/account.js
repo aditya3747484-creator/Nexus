@@ -192,7 +192,7 @@ accountRouter.patch('/preferences', async (req, res, next) => {
 
     await pool.query(
       `INSERT INTO audit_logs (actor_id, actor_type, action, target_type, target_id, ip_approx)
-       VALUES ($1, $2, 'preferences_updated', 'user', $1, $3)`,
+       VALUES ($1::uuid, $2, 'preferences_updated', 'user', $1::text, $3)`,
       [req.user.id, req.user.role, getApproxIp(req)]
     );
 

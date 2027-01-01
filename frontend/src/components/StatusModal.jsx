@@ -259,6 +259,7 @@ export function StatusViewerModal({
   // Keep latest callbacks in refs so parent re-renders don't reset timers or break forward/back
   const onCloseRef = useRef(onClose);
   const onMarkViewedRef = useRef(onMarkViewed);
+  const holdStartRef = useRef(0);
   onCloseRef.current = onClose;
   onMarkViewedRef.current = onMarkViewed;
 
@@ -348,30 +349,33 @@ export function StatusViewerModal({
       setFloatingEmoji({ emoji: nextEmoji, key: Date.now() });
       setTimeout(() => setFloatingEmoji(null), 1100);
     }
+    // Save reaction badge (non-blocking so Chat reply always goes through!)
+    apiFetch(`/api/status/stories/${current.id}/react`, {
+      method: 'POST',
+      body: JSON.stringify({ emoji: emoji || '' })
+    }).catch(() => {});
+
     try {
-      await apiFetch(`/api/status/stories/${current.id}/react`, {
+      // Instagram-style: send the emoji reaction straight into Chat!
+      const snippet = current.statusType === 'text'
+        ? (current.textContent || '').slice(0, 60)
+        : (current.caption || 'photo status').slice(0, 60);
+      const clientMessageId = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `srx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await apiFetch('/api/messages', {
         method: 'POST',
-        body: JSON.stringify({ emoji: nextEmoji || '' })
+        body: JSON.stringify({
+          body: `${emoji} Reacted to your status${snippet ? ` ("${snippet}")` : ''}`,
+          clientMessageId
+        })
       });
-      // Instagram-style: also send the emoji reaction right into Chat!
-      if (nextEmoji) {
-        const snippet = current.statusType === 'text'
-          ? (current.textContent || '').slice(0, 60)
-          : (current.caption || 'photo status').slice(0, 60);
-        const clientMessageId = typeof crypto !== 'undefined' && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `srx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        await apiFetch('/api/messages', {
-          method: 'POST',
-          body: JSON.stringify({
-            body: `${nextEmoji} Reacted to your status${snippet ? ` ("${snippet}")` : ''}`,
-            clientMessageId
-          })
-        });
-        setReplyNotice(`Sent ${nextEmoji} to Chat!`);
-        setTimeout(() => setReplyNotice(''), 2000);
-      }
-    } catch {}
+      setReplyNotice(`Sent ${emoji} to Chat!`);
+      setTimeout(() => setReplyNotice(''), 2200);
+    } catch (err) {
+      setReplyNotice(err?.message ? `Could not send: ${err.message}` : 'Could not send reaction to Chat.');
+      setTimeout(() => setReplyNotice(''), 2600);
+    }
   };
 
   const handleSendReply = async (e) => {
@@ -469,8 +473,15 @@ export function StatusViewerModal({
         </div>
       </div>
 
-      {/* Story content */}
-      <div className="relative flex-1 flex items-center justify-center overflow-hidden">
+      {/* Story content — hold anywhere to pause! */}
+      <div
+        className="relative flex-1 flex items-center justify-center overflow-hidden touch-none"
+        onPointerDown={() => { holdStartRef.current = Date.now(); setPaused(true); }}
+        onPointerUp={() => setPaused(false)}
+        onPointerCancel={() => setPaused(false)}
+        onPointerLeave={() => setPaused(false)}
+        onContextMenu={(e) => e.preventDefault()}
+      >
         {current.statusType === 'text' ? (
           <div className={`w-full h-full flex items-center justify-center p-8 ${getBgClass(current.bgColor)}`}>
             <p className="text-white text-xl sm:text-2xl font-semibold text-center max-w-lg whitespace-pre-wrap">
@@ -499,6 +510,7 @@ export function StatusViewerModal({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
+            if (Date.now() - holdStartRef.current > 260) return;
             goPrev();
           }}
           className="absolute inset-y-0 left-0 w-1/3 z-20 cursor-pointer bg-transparent focus:outline-none"
@@ -508,6 +520,7 @@ export function StatusViewerModal({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
+            if (Date.now() - holdStartRef.current > 260) return;
             goNext();
           }}
           className="absolute inset-y-0 right-0 w-1/3 z-20 cursor-pointer bg-transparent focus:outline-none"

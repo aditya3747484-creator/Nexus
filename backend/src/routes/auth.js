@@ -417,7 +417,7 @@ authRouter.post('/recovery/reset', recoveryRateLimiter, async (req, res, next) =
 
     await client.query(
       `INSERT INTO audit_logs (actor_id, actor_type, action, target_type, target_id, ip_approx)
-       VALUES ($1, $2, 'password_recovered', 'user', $1, $3)`,
+       VALUES ($1::uuid, $2, 'password_recovered', 'user', $1::text, $3)`,
       [user.id, user.role, getApproxIp(req)]
     );
 

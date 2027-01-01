@@ -1418,7 +1418,7 @@ export function startSecondaryKeepAliveWorker() {
   if (process.env.RENDER || process.env.IS_SECONDARY_SERVER) return;
   workerStarted = true;
 
-  const TWO_MIN_MS = 2 * 60 * 1000;
+  const SYNC_INTERVAL_MS = 7 * 60 * 1000; // 7-min auto-sync
   const FOUR_MIN_MS = 4 * 60 * 1000; // Well under Render's 15-min idle spin-down
 
   async function sendKeepAlivePing(reason = 'interval') {
@@ -1461,10 +1461,7 @@ export function startSecondaryKeepAliveWorker() {
     } catch {
       // Ignore transient background errors
     }
-  }, TWO_MIN_MS);
+  }, SYNC_INTERVAL_MS);
 
-  // 3. Light 4-minute keep-alive ping (keeps Render awake with huge safety margin vs 15-min sleep)
-  setInterval(() => {
-    sendKeepAlivePing('interval');
-  }, FOUR_MIN_MS);
+  // 3. Keep-alive ping removed (handled by external cron bot)
 }

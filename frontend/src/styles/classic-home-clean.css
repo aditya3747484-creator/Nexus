@@ -1,0 +1,53 @@
+/* Nexus Classic Home — Airy, Box-Free Open Layout (v328)
+   Strictly scoped to .nx-classic-home so Studio UI and all other tabs stay untouched. */
+
+.nx-classic-home {
+  --nx-ch-divider: color-mix(in srgb, var(--nx-border) 80%, transparent);
+}
+
+/* Flatten heavy outer card boxes into open, borderless sections with subtle hairline dividers */
+.nx-classic-home .rounded-3xl.border.nx-card,
+.nx-classic-home .rounded-2xl.sm\:rounded-3xl.border.nx-card {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding-left: 0.25rem !important;
+  padding-right: 0.25rem !important;
+  border-bottom: 1px solid var(--nx-ch-divider) !important;
+}
+
+/* Keep the floating Hub|Updates toggle pill crisp & subtle */
+.nx-classic-home .grid.grid-cols-2.nx-card {
+  background: var(--nx-subtle) !important;
+  border: 1px solid var(--nx-ch-divider) !important;
+  border-radius: 9999px !important;
+  padding: 0.2rem !important;
+}
+
+/* Keep inner quick-action buttons as soft borderless tiles instead of harsh outlined boxes */
+.nx-classic-home section button.rounded-2xl.border,
+.nx-classic-home section a.rounded-2xl.border {
+  border-color: transparent !important;
+  background: color-mix(in srgb, var(--nx-subtle) 85%, transparent) !important;
+  border-radius: 1.15rem !important;
+  transition: transform 150ms ease, background 150ms ease;
+}
+
+.nx-classic-home section button.rounded-2xl.border:active,
+.nx-classic-home section a.rounded-2xl.border:active {
+  transform: scale(0.97);
+}
+
+/* Airy spacing between open sections */
+.nx-classic-home .space-y-4 > *,
+.nx-classic-home .space-y-5 > * {
+  --tw-space-y-reverse: 0;
+}
+
+@media (max-width: 768px) {
+  .nx-classic-home {
+    padding-left: 0.75rem !important;
+    padding-right: 0.75rem !important;
+  }
+}

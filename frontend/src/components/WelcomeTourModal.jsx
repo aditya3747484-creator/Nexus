@@ -223,11 +223,11 @@ export default function WelcomeTourModal({ open, onClose }) {
             else handlePrev();
           }
         }}
-        className="relative w-full max-w-xl rounded-3xl border border-white/15 bg-[#0c0d16]/95 text-white shadow-[0_32px_90px_rgba(0,0,0,0.75)] overflow-hidden"
+        style={{ backgroundColor: "var(--nx-surface)", color: "var(--nx-text)", borderColor: "var(--nx-border-strong)" }} className="relative w-full max-w-xl rounded-3xl border shadow-[0_32px_90px_rgba(0,0,0,0.45)] overflow-hidden"
       >
         {/* Ambient moving glow */}
-        <div className={`pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full blur-3xl transition-colors duration-500 ${slide.glow}`} />
-        <div className={`pointer-events-none absolute -bottom-24 -left-24 h-56 w-56 rounded-full blur-3xl opacity-60 transition-colors duration-500 ${slide.glow}`} />
+        <div className={`pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full blur-3xl opacity-25 transition-colors duration-500 ${slide.glow}`} />
+        <div className={`pointer-events-none absolute -bottom-24 -left-24 h-56 w-56 rounded-full blur-3xl opacity-20 transition-colors duration-500 ${slide.glow}`} />
 
         {/* Story-style Segmented Progress Bars */}
         <div className="relative z-10 flex items-center gap-1.5 px-4 pt-3.5 pb-1">
@@ -237,9 +237,9 @@ export default function WelcomeTourModal({ open, onClose }) {
               type="button"
               onClick={() => { setAutoPlay(false); goTo(i, i >= step ? 'next' : 'prev'); }}
               aria-label={`Go to slide ${i + 1}`}
-              className="flex-1 h-1 rounded-full bg-white/15 overflow-hidden"
+              style={{ backgroundColor: "var(--nx-border)" }} className="flex-1 h-1 rounded-full overflow-hidden"
             >
-              {i < step && <div className="h-full w-full bg-white/85 rounded-full" />}
+              {i < step && <div style={{ backgroundColor: "var(--nx-text)" }} className="h-full w-full opacity-60 rounded-full" />}
               {i === step && (
                 <div
                   key={`bar-${animKey}-${autoPlay}`}
@@ -261,7 +261,7 @@ export default function WelcomeTourModal({ open, onClose }) {
                 type="button"
                 onClick={() => setAutoPlay((p) => !p)}
                 title={autoPlay ? 'Pause slideshow' : 'Resume slideshow'}
-                className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 transition-colors"
+                style={{ backgroundColor: "var(--nx-subtle)", color: "var(--nx-text)" }} className="p-1.5 rounded-full hover:opacity-80 transition-opacity"
               >
                 {autoPlay ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 fill-current" />}
               </button>
@@ -270,7 +270,7 @@ export default function WelcomeTourModal({ open, onClose }) {
               type="button"
               onClick={handleClose}
               aria-label="Close"
-              className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 transition-colors"
+              style={{ backgroundColor: "var(--nx-subtle)", color: "var(--nx-text)" }} className="p-1.5 rounded-full hover:opacity-80 transition-opacity"
             >
               <X className="h-4 w-4" />
             </button>
@@ -289,16 +289,16 @@ export default function WelcomeTourModal({ open, onClose }) {
               <Icon className="h-7 w-7 sm:h-8 sm:w-8 text-white" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight leading-tight text-white">
+              <h2 style={{ color: "var(--nx-text)" }} className="text-xl sm:text-2xl font-extrabold tracking-tight leading-tight">
                 {slide.title}
               </h2>
-              <p className="text-[11px] font-semibold text-zinc-400 mt-0.5">
+              <p style={{ color: "var(--nx-text-muted)" }} className="text-[11px] font-semibold mt-0.5">
                 {APP_VERSION} · Slide {step + 1} of {SLIDES.length}
               </p>
             </div>
           </div>
 
-          <p className="text-xs sm:text-sm leading-relaxed text-zinc-200/95">
+          <p style={{ color: "var(--nx-text)" }} className="text-xs sm:text-sm leading-relaxed opacity-90">
             {slide.subtitle}
           </p>
 
@@ -306,8 +306,8 @@ export default function WelcomeTourModal({ open, onClose }) {
             {slide.highlights.map((text, idx) => (
               <li
                 key={idx}
-                style={{ animationDelay: `${80 + idx * 75}ms` }}
-                className="nx-tour-pop flex items-start gap-2.5 rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs sm:text-[13px] text-zinc-100 leading-snug"
+                style={{ animationDelay: `${80 + idx * 75}ms`, backgroundColor: "var(--nx-subtle)", borderColor: "var(--nx-border)", color: "var(--nx-text)" }}
+                className="nx-tour-pop flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 text-xs sm:text-[13px] leading-snug"
               >
                 <span className={`mt-0.5 h-4 w-4 rounded-full bg-gradient-to-br ${slide.accent} flex items-center justify-center shrink-0`}>
                   <Check className="h-2.5 w-2.5 text-white stroke-[3]" />
@@ -319,8 +319,8 @@ export default function WelcomeTourModal({ open, onClose }) {
         </div>
 
         {/* Footer Controls */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-5 sm:px-7 py-4 border-t border-white/10 bg-black/25">
-          <label className="inline-flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
+        <div style={{ borderColor: "var(--nx-border)", backgroundColor: "var(--nx-subtle)" }} className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-5 sm:px-7 py-4 border-t">
+          <label style={{ color: "var(--nx-text-muted)" }} className="inline-flex items-center gap-2 text-[11px] cursor-pointer select-none">
             <input
               type="checkbox"
               checked={dontShowAgain}
@@ -335,7 +335,7 @@ export default function WelcomeTourModal({ open, onClose }) {
               type="button"
               onClick={() => { setAutoPlay(false); handlePrev(); }}
               disabled={step === 0}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-white/15 bg-white/[0.06] hover:bg-white/15 text-xs font-semibold disabled:opacity-30 transition-colors"
+              style={{ borderColor: "var(--nx-border-strong)", color: "var(--nx-text)", backgroundColor: "var(--nx-surface)" }} className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border text-xs font-semibold disabled:opacity-35 transition-opacity hover:opacity-85"
             >
               <ChevronLeft className="h-4 w-4" /> Back
             </button>

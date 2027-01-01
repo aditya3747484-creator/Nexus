@@ -47,7 +47,6 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { nexcallManager } from '../utils/nexcallManager.js';
-import { ChatBuzzerButton } from './BuzzerOverlay.jsx';
 import { resolveApiUrl } from '../utils/serverConfig.js';
 import EmojiPicker from './EmojiPicker.jsx';
 import ChatEffects from './ChatEffects.jsx';
@@ -2297,7 +2296,6 @@ export default function ChatView({ currentUser, embedded = false, floatingBanner
 
           {partner?.id && (
             <>
-              <ChatBuzzerButton />
               <button
                 type="button"
                 onClick={() => nexcallManager.startCall({ partner, callType: 'audio', conversationId: 'direct' })}

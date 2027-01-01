@@ -98,7 +98,7 @@ app.use(
   })
 );
 
-app.use('/api/auth', createRateLimiter({ name: 'auth', windowMs: 15 * 60_000, max: 35 }));
+app.use('/api/auth', createRateLimiter({ name: 'auth', windowMs: 15 * 60_000, max: 150, skip: (r) => r.path === '/me' }));
 app.use('/api/admin', createRateLimiter({ name: 'admin', windowMs: 60_000, max: 140 }));
 app.use('/api', createRateLimiter({ name: 'api', windowMs: 60_000, max: 450, skip: (r) => r.path === '/health' }));
 

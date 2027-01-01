@@ -31,7 +31,6 @@ import { apiFetch } from '../api/client.js';
 import { APP_VERSION } from '../utils/appVersion.js';
 import { subscribeServerStatus, checkServerHealthNow, getServerStatus } from '../utils/serverHealth.js';
 import { StatusCreatorModal, StatusViewerModal } from './StatusModal.jsx';
-import { HubBuzzerToggle } from './BuzzerOverlay.jsx';
 import { nexcallManager } from '../utils/nexcallManager.js';
 import MoodDropdown from './MoodDropdown.jsx';
 
@@ -460,7 +459,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden nx-bg">
+    <div className="nx-classic-home flex-1 min-h-0 overflow-y-auto overflow-x-hidden nx-bg">
       <div className={`mx-auto p-3.5 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 ${
         layout === 'macos' || layout === 'minimal' || layout === 'pocket' ? 'pb-24 ' : ''
       }${
@@ -522,7 +521,6 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                 <span>Live Monitor</span>
               </button>
             )}
-            <HubBuzzerToggle />
             <div className="grid grid-cols-2 sm:inline-flex flex-1 sm:flex-initial sm:w-auto items-center gap-1 p-1 rounded-2xl border border-[var(--nx-border)] nx-card">
               <button
                 type="button"
@@ -576,7 +574,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
         {hubTab === 'announcements' ? (
           <div className="rounded-3xl border nx-card p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Megaphone className="h-4 w-4 nx-accent-text" />
                 <h2 className="text-sm sm:text-base font-bold">Nexus Announcements</h2>
               </div>
@@ -623,7 +621,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
             {/* 2. Partner Spotlight & 24-Hour Stories Row */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
               {/* Partner Connect Hero */}
-              <div className="lg:col-span-7 relative overflow-hidden rounded-2xl sm:rounded-3xl nx-banner border p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 shadow-md">
+              <div className="order-2 lg:order-1 lg:col-span-7 relative overflow-hidden rounded-2xl sm:rounded-3xl nx-banner border p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 shadow-md">
                 <div className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full bg-[var(--nx-accent)] opacity-15 blur-3xl" />
                 <div className="relative z-10 flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5 min-w-0">
@@ -631,7 +629,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                       {partnerStatus?.moodEmoji || '💜'}
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-base sm:text-lg font-bold truncate">
                           {partner ? partner.displayName : 'Your Private Space'}
                         </h2>
@@ -670,33 +668,14 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                     <Phone className="h-3.5 w-3.5 opacity-75 sm:hidden" />
                     Call Logs
                   </button>
-                  {partner?.id && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => nexcallManager.startCall({ partner, callType: 'audio', conversationId: 'direct' })}
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/25 text-xs font-semibold transition-colors sm:order-2"
-                      >
-                        <Phone className="h-3.5 w-3.5" />
-                        Voice Call
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => nexcallManager.startCall({ partner, callType: 'video', conversationId: 'direct' })}
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/25 text-xs font-semibold transition-colors sm:order-3"
-                      >
-                        <Video className="h-3.5 w-3.5" />
-                        Video Call
-                      </button>
-                    </>
-                  )}
+
                 </div>
               </div>
 
               {/* 24-Hour Stories Strip */}
-              <div className="lg:col-span-5 rounded-2xl sm:rounded-3xl border nx-card p-4 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-4">
+              <div className="order-1 lg:order-2 lg:col-span-5 rounded-2xl sm:rounded-3xl border nx-card p-4 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-4">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Radio className="h-4 w-4 nx-accent-text" />
                     <h2 className="text-sm font-semibold">24-Hour Stories</h2>
                     {partnerStories.some((s) => !s.viewedByPartnerAt) && (
@@ -717,7 +696,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
 
                 <div data-no-tab-swipe="true" className="grid grid-cols-2 sm:flex items-center gap-3 sm:gap-6 pb-1">
                   {/* My Story */}
-                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 sm:shrink-0">
+                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0 sm:shrink-0">
                     <div className="relative h-14 w-14 sm:h-16 sm:w-16 shrink-0">
                       <button
                         type="button"
@@ -758,7 +737,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
 
                   {/* Partner Story */}
                   {partner && (
-                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 sm:shrink-0">
+                    <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0 sm:shrink-0">
                       <button
                         type="button"
                         disabled={partnerStories.length === 0}
@@ -901,7 +880,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                 {/* Mood & Vibe */}
                 <div className="rounded-2xl sm:rounded-3xl border nx-card p-4 sm:p-5 space-y-3.5">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-2 text-sm font-bold">
+                    <span className="inline-flex flex-wrap items-center gap-2 text-sm font-bold">
                       <Smile className="h-4 w-4 text-fuchsia-500" />
                       Your Live Mood
                     </span>
@@ -1004,7 +983,7 @@ export default function HomePage({ currentUser, onNavigate, newJellyfinItem = nu
                   onClick={() => window.dispatchEvent(new CustomEvent('nexus:open-mobile-sidebar'))}
                   className="sm:hidden w-full flex items-center justify-between gap-2 px-4 py-3 rounded-2xl border border-[var(--nx-border)] nx-card text-xs font-semibold hover:border-[var(--nx-accent)] transition-colors"
                 >
-                  <span className="flex items-center gap-2">
+                  <span className="flex flex-wrap items-center gap-2">
                     <LayoutGrid className="h-4 w-4 nx-accent-text" />
                     <span>All Apps &amp; Tools</span>
                   </span>

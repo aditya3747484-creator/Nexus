@@ -235,6 +235,7 @@ import NexCallHistoryView from './components/NexCallHistoryView.jsx';
 import { nexcallManager } from './utils/nexcallManager.js';
 import ChatEffects from './components/ChatEffects.jsx';
 import WelcomeTourModal, { APP_VERSION, WELCOME_TOUR_HIDE_KEY } from './components/WelcomeTourModal.jsx';
+import NewYearSurpriseModal, { NEW_YEAR_SEEN_KEY } from './components/NewYearSurpriseModal.jsx';
 import EmojiBurstOverlay from './components/EmojiBurstOverlay.jsx';
 import { triggerEmojiBurst } from './utils/emojiBurst.js';
 
@@ -452,6 +453,13 @@ export default function App() {
     fromReply: false
   });
   const [showWelcomeTour, setShowWelcomeTour] = useState(false);
+  const [showNewYearSurprise, setShowNewYearSurprise] = useState(() => {
+    try {
+      const now = new Date();
+      const isNewYearDay = now.getFullYear() === 2027 && now.getMonth() === 0 && now.getDate() === 1;
+      return isNewYearDay && localStorage.getItem(NEW_YEAR_SEEN_KEY) !== '1';
+    } catch { return false; }
+  });
   const [customWallpaper, setCustomWallpaper] = useState(() => loadCustomWallpaper());
   const [appEffect, setAppEffect] = useState(() => {
     try {
@@ -2275,7 +2283,7 @@ export default function App() {
 
       {/* Mobile Top Header (hidden in full-screen tabs, rail/righthand, top-bar, and Disguise mode) */}
       {!isStealth && !isFullScreenTab && !isTopBarLayout && (
-        <header style={{ transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)" }} className={`relative z-10 md:hidden shrink-0 nx-surface px-3 flex items-center justify-between gap-2 transition-[max-height,opacity,padding,transform] duration-300 overflow-hidden will-change-transform ${hideMobileTopBar ? "max-h-0 py-0 opacity-0 -translate-y-2 border-b-0 pointer-events-none" : "max-h-20 py-2 opacity-100 translate-y-0 border-b"}`}>
+        <header style={{ transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)" }} className={`relative z-10 md:hidden shrink-0 nx-surface px-3 flex items-center justify-between gap-2 transition-[max-height,opacity,padding,transform] duration-300 overflow-hidden will-change-transform ${hideMobileTopBar ? "max-h-0 py-0 opacity-0 -translate-y-2 border-b-0 pointer-events-none" : "max-h-14 py-1 opacity-100 translate-y-0 border-b"}`}>
           <button
             type="button"
             onClick={() => setShowMobileSidebar(true)}
@@ -2290,13 +2298,8 @@ export default function App() {
                 <span className="w-1.5 h-[1px] rounded-full bg-[var(--nx-text)] opacity-80" />
               </span>
             </span>
-            <div className="min-w-0">
-              <div className="font-semibold text-sm leading-tight flex items-center gap-1">
-                <span>Nexus</span>
-              </div>
-              <div className="text-[10px] nx-text-muted truncate">
-                Tap logo for menu
-              </div>
+            <div className="min-w-0 flex items-center">
+              <span className="font-semibold text-sm leading-tight">Nexus</span>
             </div>
           </button>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -2897,6 +2900,13 @@ export default function App() {
       )}
 
       {/* Global Floating Notes Widget (for messaging users) */}
+      {user.role === 'user' && !isStealth && showNewYearSurprise && (
+        <NewYearSurpriseModal
+          userName={user.displayName || ''}
+          onClose={() => setShowNewYearSurprise(false)}
+          onOpenChat={() => setActiveTab('chat')}
+        />
+      )}
       {user.role === 'user' && !isStealth && <NexCallOverlay />}
       {!isStealth && user?.role === 'user' && (
         <BuzzerRingOverlay socket={getSocket()} onOpenChat={() => setActiveTab('chat')} />

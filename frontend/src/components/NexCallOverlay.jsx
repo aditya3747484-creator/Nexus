@@ -337,7 +337,7 @@ export default function NexCallOverlay() {
                 showChrome ? 'bottom-28' : 'bottom-5'
               }`}
             >
-              <VideoTrackView track={call.localVideoTrack} muted mirror className="w-full h-full object-cover" />
+              <VideoTrackView track={call.localVideoTrack} muted mirror={call.facingMode !== 'environment'} className="w-full h-full object-cover" />
             </div>
           )}
         </div>

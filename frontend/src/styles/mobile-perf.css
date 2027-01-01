@@ -13,8 +13,14 @@
 }
 
 /* Kill 300ms mobile tap delay on interactive controls */
-button, a, [role="button"], input, select, textarea {
+button, a, [role="button"]:not(.touch-none):not([data-draggable="true"]), input, select, textarea {
   touch-action: manipulation;
+}
+
+[data-draggable="true"] {
+  touch-action: none !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
 }
 
 /* Smoother, contained scrolling on mobile browsers */
