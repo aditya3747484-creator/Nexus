@@ -330,9 +330,84 @@ jobs:
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
             echo "Wrote android/app/google-services.json"
+            python3 - << 'PY'
+            from pathlib import Path
+            root_bg = Path('android/build.gradle')
+            rtxt = root_bg.read_text()
+            if 'com.google.gms:google-services' not in rtxt:
+                rtxt = rtxt.replace(
+                    "classpath 'com.android.tools.build:gradle:",
+                    "classpath 'com.google.gms:google-services:4.4.2'\n        classpath 'com.android.tools.build:gradle:",
+                    1
+                )
+                root_bg.write_text(rtxt)
+                print("Added google-services classpath to android/build.gradle")
+            app_bg = Path('android/app/build.gradle')
+            atxt = app_bg.read_text()
+            if "com.google.gms.google-services" not in atxt:
+                atxt += "\napply plugin: 'com.google.gms.google-services'\n"
+                app_bg.write_text(atxt)
+                print("Applied google-services plugin to android/app/build.gradle")
+            PY
           else
             echo "GOOGLE_SERVICES_JSON secret not set; skipping FCM config"
           fi
+
+      - name: Apply Nexus Infinity launcher icon to APK
+        working-directory: frontend
+        run: |
+          python3 -m pip install --quiet pillow || true
+          python3 - << 'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+
+          src_path = Path('public/icon-512-v2.png')
+          if not src_path.exists():
+              print('icon-512-v2.png not found; keeping default icon')
+              raise SystemExit(0)
+
+          src = Image.open(src_path).convert('RGBA')
+          bg_px = src.getpixel((4, 4))
+          bg_hex = f'#{bg_px[0]:02x}{bg_px[1]:02x}{bg_px[2]:02x}'
+
+          res_dir = Path('android/app/src/main/res')
+          densities = {
+              'mipmap-mdpi': (48, 108),
+              'mipmap-hdpi': (72, 162),
+              'mipmap-xhdpi': (96, 216),
+              'mipmap-xxhdpi': (144, 324),
+              'mipmap-xxxhdpi': (192, 432),
+          }
+
+          for folder, (legacy_sz, fg_sz) in densities.items():
+              d = res_dir / folder
+              d.mkdir(parents=True, exist_ok=True)
+
+              # Square launcher icon
+              sq = src.resize((legacy_sz, legacy_sz), Image.LANCZOS)
+              sq.save(d / 'ic_launcher.png', 'PNG')
+
+              # Circular round icon
+              mask = Image.new('L', (legacy_sz, legacy_sz), 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, legacy_sz - 1, legacy_sz - 1), fill=255)
+              rnd = Image.new('RGBA', (legacy_sz, legacy_sz), (0, 0, 0, 0))
+              rnd.paste(sq, (0, 0), mask)
+              rnd.save(d / 'ic_launcher_round.png', 'PNG')
+
+              # Adaptive icon foreground (safe inset so infinity mark never clips)
+              canvas = Image.new('RGBA', (fg_sz, fg_sz), bg_px)
+              inner = int(fg_sz * 0.72)
+              fg_logo = src.resize((inner, inner), Image.LANCZOS)
+              offset = (fg_sz - inner) // 2
+              canvas.paste(fg_logo, (offset, offset), fg_logo)
+              canvas.save(d / 'ic_launcher_foreground.png', 'PNG')
+
+          bg_xml = res_dir / 'values' / 'ic_launcher_background.xml'
+          if bg_xml.exists():
+              xml = '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">' + bg_hex + '</color>\n</resources>\n'
+              bg_xml.write_text(xml)
+          print(f'Applied Nexus Infinity icon across all mipmaps (bg={bg_hex})')
+          PY
 
       - name: Build Debug APK
         working-directory: frontend/android

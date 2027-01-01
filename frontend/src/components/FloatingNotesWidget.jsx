@@ -598,6 +598,7 @@ export default function FloatingNotesWidget({
     }
   });
   const [customLineInput, setCustomLineInput] = useState('');
+  const [customLineStatus, setCustomLineStatus] = useState('');
   const customLinesRef = useRef(customLines);
   useEffect(() => {
     customLinesRef.current = customLines;
@@ -606,17 +607,25 @@ export default function FloatingNotesWidget({
     } catch {}
   }, [customLines, customLinesKey]);
 
-  const sendMissNatSpeech = useCallback((text) => {
+  const sendMissNatSpeech = useCallback(async (text) => {
     if (!text) return;
-    setOpen(false);
-    setTimeout(() => {
-      showTempSpeech(`💌 ${text}`, 6500);
-    }, 120);
-    apiFetch('/api/buzzer/say', {
-      method: 'POST',
-      body: { text }
-    }).catch(() => {});
-  }, [showTempSpeech]);
+    setCustomLineStatus('Sending...');
+    try {
+      const res = await apiFetch('/api/buzzer/say', {
+        method: 'POST',
+        body: JSON.stringify({ text })
+      });
+      if (res?.deliveredToPartner) {
+        setCustomLineStatus('Sent to her miss Nat! ✓');
+      } else {
+        setCustomLineStatus('No partner account found.');
+      }
+      setTimeout(() => setCustomLineStatus(''), 3000);
+    } catch (err) {
+      setCustomLineStatus(err?.message || 'Could not send message.');
+      setTimeout(() => setCustomLineStatus(''), 4000);
+    }
+  }, []);
 
   const handleAddCustomLine = useCallback((e) => {
     e?.preventDefault?.();
@@ -647,12 +656,8 @@ export default function FloatingNotesWidget({
           const next = pickRandomEmotion(prev);
           if (!open && unreadChatCount === 0) {
             const meta = HUB_EMOTIONS[next] || HUB_EMOTIONS.happy;
-            const saved = customLinesRef.current || [];
-            const useCustom = saved.length > 0 && Math.random() < 0.65;
-            const line = useCustom
-              ? saved[Math.floor(Math.random() * saved.length)].text
-              : meta.lines[Math.floor(Math.random() * meta.lines.length)];
-            showTempSpeech(useCustom ? `💌 ${line}` : `${meta.emoji} ${line}`, useCustom ? 4600 : 3600);
+            const line = meta.lines[Math.floor(Math.random() * meta.lines.length)];
+            showTempSpeech(`${meta.emoji} ${line}`, 3600);
             // Never fire full-screen attack FX while user is inside Chat
             if (next === 'furious' && !isInChatTab && Math.random() < 0.45) {
               triggerUltimateFX(hubSkinId, `${meta.emoji} ${line}`);
@@ -1138,15 +1143,23 @@ export default function FloatingNotesWidget({
     const onTE = () => {
       if (!tActive) return;
       tActive = false;
-      if (elTouch) {
-        elTouch.style.transform = '';
-        elTouch.style.transition = '';
-        elTouch.style.willChange = '';
-      }
       if (tMoved && tLast) {
+        if (elTouch) {
+          elTouch.style.left = `${tLast.x}px`;
+          elTouch.style.top = `${tLast.y}px`;
+          elTouch.style.right = 'auto';
+          elTouch.style.bottom = 'auto';
+          elTouch.style.transform = '';
+          elTouch.style.transition = '';
+          elTouch.style.willChange = '';
+        }
         dragRef.current.suppressClick = true;
         setPos(tLast);
         try { localStorage.setItem('nexus_floating_btn_pos', JSON.stringify(tLast)); } catch {}
+      } else if (elTouch) {
+        elTouch.style.transform = '';
+        elTouch.style.transition = '';
+        elTouch.style.willChange = '';
       }
     };
     elTouch?.addEventListener('touchstart', onTS, { passive: true });
@@ -1171,6 +1184,7 @@ export default function FloatingNotesWidget({
   }, []);
 
   const handlePointerDown = (e) => {
+    if (e.pointerType === 'touch') return;
     if (e.button !== undefined && e.button !== 0) return;
     e.stopPropagation();
     const el = btnRef.current;
@@ -1364,7 +1378,7 @@ export default function FloatingNotesWidget({
         style={pos ? { left: `${pos.x}px`, top: `${pos.y}px`, touchAction: "none" } : { touchAction: "none" }}
         title={`${activeSkinMeta.name} · Click to open ${activeSkinMeta.hubTitle} · Drag to move anywhere`}
         aria-label={`${activeSkinMeta.name} — Open ${activeSkinMeta.hubTitle} (Notes, Music & Quick Chat)`}
-        className={`group fixed z-50 touch-none select-none cursor-grab active:cursor-grabbing bg-transparent border-0 p-0 outline-none transition-transform hover:scale-105 focus-visible:scale-105 ${
+        className={`group fixed z-50 touch-none select-none cursor-grab active:cursor-grabbing bg-transparent border-0 p-0 outline-none md:hover:scale-105 ${
           pos ? '' : 'bottom-20 right-3 md:bottom-5 md:right-6'
         }`}
       >
@@ -1616,7 +1630,7 @@ export default function FloatingNotesWidget({
                       <Heart className="h-3.5 w-3.5 text-rose-500 fill-rose-500" />
                       miss Nat Messages ({customLines.length})
                     </span>
-                    <span className="text-[10px] nx-text-muted">Says them on screen</span>
+                    <span className="text-[10px] nx-text-muted">{customLineStatus || "Shows on her screen"}</span>
                   </div>
                   <form onSubmit={handleAddCustomLine} className="flex gap-1.5">
                     <input
