@@ -901,7 +901,7 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
   const sinceIso = full
     ? new Date(0).toISOString()
     : cfg.last_sync_at
-      ? new Date(Math.max(0, new Date(cfg.last_sync_at).getTime() - 10 * 60 * 1000)).toISOString()
+      ? new Date(Math.max(0, new Date(cfg.last_sync_at).getTime() - 2 * 60 * 1000)).toISOString()
       : new Date(0).toISOString();
 
   const expResp = await fetch(`${baseUrl}/api/secondary/export?since=${encodeURIComponent(sinceIso)}`, {
@@ -978,11 +978,20 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
         pool.query(`SELECT id, user_id, video_id, watch_sec, completed, skipped, watched_at FROM nextube_history ORDER BY watched_at DESC LIMIT 200`).catch(() => ({ rows: [] })),
         pool.query(`SELECT user_id, video_id, liked, not_interested, saved_at FROM nextube_saved_videos`).catch(() => ({ rows: [] })),
         pool.query(`SELECT user_id, video_player_mode, updated_at FROM nextube_preferences`).catch(() => ({ rows: [] })),
-        pool.query(
-          `SELECT id, user_id, status_type, text_content, bg_color, caption, mime_type,
-                  encode(image_data, 'base64') AS image_base64,
-                  viewed_by_partner_at, created_at, expires_at
-           FROM user_statuses WHERE expires_at > NOW() ORDER BY created_at DESC LIMIT 50`
+        (full
+          ? pool.query(
+              `SELECT id, user_id, status_type, text_content, bg_color, caption, mime_type,
+                      encode(image_data, 'base64') AS image_base64,
+                      viewed_by_partner_at, created_at, expires_at
+               FROM user_statuses WHERE expires_at > NOW() ORDER BY created_at DESC LIMIT 50`
+            )
+          : pool.query(
+              `SELECT id, user_id, status_type, text_content, bg_color, caption, mime_type,
+                      encode(image_data, 'base64') AS image_base64,
+                      viewed_by_partner_at, created_at, expires_at
+               FROM user_statuses WHERE expires_at > NOW() AND created_at > $1 ORDER BY created_at DESC LIMIT 50`,
+              [sinceIso]
+            )
         ).catch(() => ({ rows: [] }))
       ]);
 
@@ -1038,8 +1047,14 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
       // Push soundboard clips & recent memories while under cap
       if (secondaryDbMb === null || secondaryDbMb < safeCapMb) {
         const [sbRes, memRes] = await Promise.all([
-          pool.query(`SELECT id, user_id, name, emoji, mime_type, audio_base64, created_at FROM soundboard_clips ORDER BY created_at DESC LIMIT 40`).catch(() => ({ rows: [] })),
-          pool.query(`SELECT id, created_by, title, caption, memory_date, mime_type, encode(image_data, 'base64') AS image_base64, created_at FROM memories ORDER BY memory_date DESC, created_at DESC LIMIT 40`).catch(() => ({ rows: [] }))
+          (full
+            ? pool.query(`SELECT id, user_id, name, emoji, mime_type, audio_base64, created_at FROM soundboard_clips ORDER BY created_at DESC LIMIT 40`)
+            : pool.query(`SELECT id, user_id, name, emoji, mime_type, audio_base64, created_at FROM soundboard_clips WHERE created_at > $1 ORDER BY created_at DESC LIMIT 40`, [sinceIso])
+          ).catch(() => ({ rows: [] })),
+          (full
+            ? pool.query(`SELECT id, created_by, title, caption, memory_date, mime_type, encode(image_data, 'base64') AS image_base64, created_at FROM memories ORDER BY memory_date DESC, created_at DESC LIMIT 40`)
+            : pool.query(`SELECT id, created_by, title, caption, memory_date, mime_type, encode(image_data, 'base64') AS image_base64, created_at FROM memories WHERE created_at > $1 ORDER BY memory_date DESC, created_at DESC LIMIT 40`, [sinceIso])
+          ).catch(() => ({ rows: [] }))
         ]);
         if (sbRes.rows.length > 0 || memRes.rows.length > 0) {
           const mediaMetaResp = await fetch(`${baseUrl}/api/secondary/import`, {
@@ -1059,14 +1074,24 @@ export async function runSecondarySyncAndTrim({ forcePrune = false, full = false
       let offset = 0;
       const BATCH = 20;
       while (secondaryDbMb === null || secondaryDbMb < safeCapMb) {
-        const msgBatch = await pool.query(
-          `SELECT id, sender_id, recipient_id, body, reply_to_id, client_message_id,
-                  is_edited, edited_at, is_deleted, deleted_at, created_at
-           FROM messages
-           ORDER BY created_at DESC
-           LIMIT $1 OFFSET $2`,
-          [BATCH, offset]
-        );
+        const msgBatch = full
+          ? await pool.query(
+              `SELECT id, sender_id, recipient_id, body, reply_to_id, client_message_id,
+                      is_edited, edited_at, is_deleted, deleted_at, created_at
+               FROM messages
+               ORDER BY created_at DESC
+               LIMIT $1 OFFSET $2`,
+              [BATCH, offset]
+            )
+          : await pool.query(
+              `SELECT id, sender_id, recipient_id, body, reply_to_id, client_message_id,
+                      is_edited, edited_at, is_deleted, deleted_at, created_at
+               FROM messages
+               WHERE created_at > $3
+               ORDER BY created_at DESC
+               LIMIT $1 OFFSET $2`,
+              [BATCH, offset, sinceIso]
+            );
         if (msgBatch.rows.length === 0) break;
 
         const batchIds = msgBatch.rows.map((r) => r.id);
@@ -1463,5 +1488,5 @@ export function startSecondaryKeepAliveWorker() {
     }
   }, SYNC_INTERVAL_MS);
 
-  // 3. Keep-alive ping removed (handled by external cron bot)
+  // 3. Keep-alive ping removed (handled by external cron bot to save Render bandwidth)
 }
